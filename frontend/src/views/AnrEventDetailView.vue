@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { anrApi } from '../api/anrApi'
 import { errorMessage, isAbortError } from '../api/http'
 import AnrStackPanel from '../components/AnrStackPanel.vue'
+import AnrDispatchTimelinePanel from '../components/AnrDispatchTimelinePanel.vue'
 import AppLayout from '../components/AppLayout.vue'
 import DetailTabs from '../components/DetailTabs.vue'
 import DiagnosticLogcat from '../components/DiagnosticLogcat.vue'
@@ -32,6 +33,7 @@ const activeTab = ref('main')
 /** ANR 详情分区按钮列表，顺序与采集现场一致。 */
 const detailTabs = [
   { key: 'main', label: '主线程 Java 栈' },
+  { key: 'dispatch', label: '消息调度时序图' },
   { key: 'trace', label: '系统 trace' },
   { key: 'anrInfo', label: 'ANR_INFO' },
   { key: 'logcat', label: '日志' },
@@ -133,6 +135,7 @@ onBeforeUnmount(() => {
       </section>
       <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="anr-detail" />
       <AnrStackPanel v-show="activeTab === 'main'" :key="`${event.metadata.eventId}-main`" id="anr-detail-panel-main" role="tabpanel" aria-labelledby="anr-detail-tab-main" tabindex="0" title="主线程 Java 栈" :event-id="event.metadata.eventId" :raw="event.anr.mainThreadStack" :truncated="event.anr.mainThreadStackTruncated" :view="event.mainThreadJava" />
+      <AnrDispatchTimelinePanel v-show="activeTab === 'dispatch'" :key="`${event.metadata.eventId}-dispatch`" id="anr-detail-panel-dispatch" role="tabpanel" aria-labelledby="anr-detail-tab-dispatch" tabindex="0" :active="activeTab === 'dispatch'" :timeline="event.anr.dispatchTimeline" :message="event.anr.message" :message-when-millis="event.anr.messageWhenMillis" />
       <AnrStackPanel v-show="activeTab === 'trace'" :key="`${event.metadata.eventId}-trace`" id="anr-detail-panel-trace" role="tabpanel" aria-labelledby="anr-detail-tab-trace" tabindex="0" title="系统 trace（采集片段）" :event-id="event.metadata.eventId" :raw="event.anr.trace?.text" :truncated="event.anr.trace?.truncated" :part="event.anr.trace" :view="event.traceJava" trace />
       <section v-show="activeTab === 'anrInfo'" id="anr-detail-panel-anrInfo" class="panel detail-card anr-info" role="tabpanel" aria-labelledby="anr-detail-tab-anrInfo" tabindex="0"><div class="panel-header"><div><h2>ANR_INFO</h2><p>系统进程错误状态提供的详细说明。<template v-if="event.anr.anrInfo?.capturedAt != null"> 采集于 {{ captureTime(event.anr.anrInfo.capturedAt) }}。</template></p></div><span class="badge">{{ partitionText(event.anr.anrInfo) }}</span></div><pre v-if="event.anr.anrInfo?.text" class="anr-pre">{{ event.anr.anrInfo.text }}</pre><p v-else class="subtitle">未取得可展示的系统说明。</p></section>
       <DiagnosticLogcat v-show="activeTab === 'logcat'" id="anr-detail-panel-logcat" role="tabpanel" aria-labelledby="anr-detail-tab-logcat" tabindex="0" :logcat="event.anr.diagnostics?.logcat ?? null" />

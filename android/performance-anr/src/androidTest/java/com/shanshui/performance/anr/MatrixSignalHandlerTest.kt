@@ -6,6 +6,7 @@ import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.shanshui.performance.LooperMonitor
 import com.shanshui.performance.anr.internal.SignalAnrTracer
 import com.shanshui.performance.network.NetworkConfig
 import com.shanshui.performance.network.TransportSession
@@ -17,6 +18,7 @@ import java.math.BigInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -34,6 +36,16 @@ class MatrixSignalHandlerTest {
         val application = ApplicationProvider.getApplicationContext<Application>()
         /** 与宿主正常初始化一致，在主线程安装并恢复 Matrix 处理器。 */
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        /** 显式持有已有的主线程监听，用于核对 ANR 的独立引用。 */
+        val monitorRef = AtomicReference<LooperMonitor>()
+        instrumentation.runOnMainSync { monitorRef.set(LooperMonitor.sMainMonitor) }
+        val monitor = monitorRef.get()
+        val baselineListeners = monitor.listenerCount
+        /** 默认关闭时不得启动新的调度监听。 */
+        val disabled = AnrComponent.start(application)
+        assertEquals(AnrInitStatus.DISABLED, disabled.initResult.status)
+        assertEquals(baselineListeners, monitor.listenerCount)
+        disabled.close()
         /** 启动前 SIGQUIT 与 debugger 信号的处理器状态。 */
         val previousSignalHandlers = caughtSignals() and MATRIX_SIGNAL_MASK
         /** 保存主线程创建的 SDK 句柄。 */
@@ -48,6 +60,7 @@ class MatrixSignalHandlerTest {
         val saved = CountDownLatch(1)
         try {
             assertTrue(handle.isAvailable)
+            assertEquals(baselineListeners + 1, monitor.listenerCount)
             assertEquals(MATRIX_SIGNAL_MASK, caughtSignals() and MATRIX_SIGNAL_MASK)
             /** 相同配置的借用方关闭时，不应关闭原有所有者的 Matrix 采集器。 */
             val borrowedRef = AtomicReference<AnrHandle>()
@@ -56,8 +69,10 @@ class MatrixSignalHandlerTest {
             }
             val borrowed = borrowedRef.get()
             assertTrue(borrowed.isAvailable)
+            assertEquals(baselineListeners + 1, monitor.listenerCount)
             instrumentation.runOnMainSync { borrowed.close() }
             assertTrue(handle.isAvailable)
+            assertEquals(baselineListeners + 1, monitor.listenerCount)
             assertEquals(MATRIX_SIGNAL_MASK, caughtSignals() and MATRIX_SIGNAL_MASK)
             /** 不同配置必须返回冲突，且不改变活动采集器。 */
             val conflict = AnrComponent.start(application, AnrConfig(enabled = true, maxReportCount = 19))
@@ -76,6 +91,7 @@ class MatrixSignalHandlerTest {
             assertEquals(AnrReportType.MANUAL_TRACE, summary.type)
             val report = (handle.reports.read(summary.id) as AnrReportResult.Success).value
             assertTrue(!report.trace.isNullOrEmpty())
+            assertNull(report.dispatchTimeline)
             /** 已保存的 Base64 与脱敏后的 trace 文本一致，独立文件已被消费。 */
             assertArrayEquals(report.trace!!.toByteArray(Charsets.UTF_8), Base64.decode(report.traceBase64, Base64.NO_WRAP))
             val activeDir = File(application.noBackupFilesDir, "performance-anr/active")
@@ -114,6 +130,7 @@ class MatrixSignalHandlerTest {
         } finally {
             instrumentation.runOnMainSync { handle.close() }
         }
+        assertEquals(baselineListeners, monitor.listenerCount)
         assertEquals(previousSignalHandlers, caughtSignals() and MATRIX_SIGNAL_MASK)
         /** 旧信号与 trace 已结束时可以在同一进程重新装配。 */
         val restartedRef = AtomicReference<AnrHandle>()

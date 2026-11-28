@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -78,6 +79,7 @@ class AnrPhysicalSignalTest {
             val report = (handle.reports.read(result.id) as AnrReportResult.Success).value
             assertTrue(report.javaStack.orEmpty().contains("AnrPhysicalSignalTest"))
             assertTrue(report.trace.isNullOrEmpty())
+            assertNull(report.dispatchTimeline)
             assertEquals(false, report.fromProcessErrorState)
             assertTrue(handle.reports.delete(result.id) is AnrReportResult.Success)
             /** 等待 Matrix 原有的两秒 handler 恢复窗口结束。 */

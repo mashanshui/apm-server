@@ -24,6 +24,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 
 /** 接入真实 ClickHouse 的 HTTP 和应用权限联合测试。 */
 @Testcontainers
@@ -77,18 +80,34 @@ class AnrClickHouseHttpTests extends AppIngestApiTestSupport {
                 """.formatted(System.currentTimeMillis());
         mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1));
+        /** 第二个事件携带可识别的调度快照，重复上报不能覆盖首次内容。 */
+        String timeline = "{\"status\":\"ok\",\"reasons\":[],\"truncated\":false,\"capturedAt\":1234,\"history\":[],"
+                + "\"running\":{\"type\":\"running\",\"startOffsetUs\":-200000,\"wallTimeUs\":200000,"
+                + "\"count\":1,\"handler\":\"example.FirstHandler\"}}";
+        String withTimeline = body.replace("http-anr", "http-anr-timeline")
+                .replace("\"mainThreadStackTruncated\":false", "\"mainThreadStackTruncated\":false,\"dispatchTimeline\":" + timeline);
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON).content(withTimeline))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1));
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON)
+                        .content(withTimeline.replace("FirstHandler", "ChangedHandler")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.duplicate").value(1));
         MockHttpSession session = (MockHttpSession) mvc.perform(post("/api/v1/auth/login").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"test@example.com\",\"password\":\"Test-password-123!\"}"))
                 .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
         String base = "/api/v1/apps/" + appId() + "/anrs";
         mvc.perform(get(base + "/overview").session(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.eventCount").value(1));
+                .andExpect(jsonPath("$.eventCount").value(2));
         mvc.perform(get(base + "/events/http-anr").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.anr.mainThreadStack").value("a.b(Source.java:1)"));
+        mvc.perform(get(base + "/events/http-anr-timeline").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.anr.dispatchTimeline.running.handler").value("example.FirstHandler"));
+        mvc.perform(get(base + "/events").session(session)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("FirstHandler"))));
         members.deleteAll();
         mvc.perform(get(base + "/overview").session(session)).andExpect(status().isNotFound());
         mvc.perform(get(base + "/events").session(session)).andExpect(status().isNotFound());
         mvc.perform(get(base + "/events/http-anr").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get(base + "/events/http-anr-timeline").session(session)).andExpect(status().isNotFound());
     }
 }

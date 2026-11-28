@@ -143,8 +143,10 @@ object AnrComponent {
             Log.w(TAG, "ANR 现场采集初始化失败：${failure.javaClass.simpleName}")
             null
         }
+        /** 同一 ANR 会话仅持有一份主线程调度监听。 */
+        val dispatchSession = AnrDispatchSession.start()
         /** 将 Matrix 实际回调映射为项目报告。 */
-        val sink = MatrixReportSink(reports, context, executor, listener, pipeline)
+        val sink = MatrixReportSink(reports, context, executor, listener, pipeline, dispatchSession)
         tracer.setSignalAnrDetectedListener(sink)
         tracer.setTraceFileListener(sink)
         startedOnce = true
@@ -153,6 +155,9 @@ object AnrComponent {
         } catch (failure: Throwable) {
             Log.w(TAG, "Matrix ANR 启动失败：${failure.javaClass.simpleName}")
             runCatching { tracer.onCloseTrace() }
+            runCatching { dispatchSession.close() }.onFailure {
+                Log.w(TAG, "ANR 消息调度监听释放失败：${it.javaClass.simpleName}")
+            }
             pipeline?.close()
             executor.shutdown()
             closeUnusedSession()
@@ -161,7 +166,7 @@ object AnrComponent {
 
         // Matrix 不返回 sigaction 和 hook 的完整安装结果，不能将其解释为全部来源已验证。
         val result = AnrInitResult(AnrInitStatus.DEGRADED, "matrix_hook_status_unverified")
-        val activeSession = ActiveSession(config, context, result, tracer, executor, listener, pipeline, target,
+        val activeSession = ActiveSession(config, context, result, tracer, executor, listener, pipeline, dispatchSession, target,
             if (ownsSession) session else null)
         active = activeSession
         Log.i(TAG, "Matrix ANR 启动流程完成，hook 状态待实际信号验证")
@@ -187,6 +192,9 @@ object AnrComponent {
         runCatching { handle.stopCollector() }.onFailure {
             Log.w(TAG, "Matrix ANR 关闭失败：${it.javaClass.simpleName}")
         }
+        runCatching { session.dispatchSession.close() }.onFailure {
+            Log.w(TAG, "ANR 消息调度监听释放失败：${it.javaClass.simpleName}")
+        }
         session.ownedTransport?.close()
         active = null
         Log.i(TAG, "Matrix ANR 关闭流程完成")
@@ -208,6 +216,8 @@ object AnrComponent {
         val listener: AtomicReference<AnrReportListener?>,
         /** 与采集器同生命周期的诊断和上传管道。 */
         val pipeline: AnrCapturePipeline?,
+        /** 按 ANR 会话持有的主线程调度监听。 */
+        val dispatchSession: AnrDispatchSession,
         /** 当前识别的上传目标摘要。 */
         val target: String?,
         /** 仅当独立接入时持有自建传输会话。 */
@@ -324,7 +334,12 @@ private class MatrixReportSink(
     private val listener: AtomicReference<AnrReportListener?>,
     /** 已判定 ANR 的诊断与上传管道。 */
     private val pipeline: AnrCapturePipeline?,
+    /** 当前信号所属会话的调度记录器。 */
+    private val dispatchSession: AnrDispatchSession,
 ) : SignalAnrTracer.SignalAnrDetectedListener, SignalAnrTracer.TraceFileListener {
+    /** 在 Matrix 的早期 Java 采样线程读取同次调度快照。 */
+    override fun onCaptureDispatchTimeline(): AnrDispatchTimeline = dispatchSession.snapshot()
+
     /** Matrix 外部 SIGQUIT 判定回调。 */
     override fun onAnrDetected(
         captureId: String,
@@ -336,6 +351,35 @@ private class MatrixReportSink(
         fromError: Boolean,
         cgroup: String,
         anrInfo: String?,
+    ) = saveAnr(captureId, occurredAt, stackTrace, message, whenMillis, foreground, fromError, cgroup, anrInfo, null)
+
+    /** 将早期冻结的调度快照与同次捕获一同交给报告线程。 */
+    override fun onAnrDetectedWithTimeline(
+        captureId: String,
+        occurredAt: Long,
+        stackTrace: String,
+        message: String?,
+        whenMillis: Long?,
+        foreground: Boolean,
+        fromError: Boolean,
+        cgroup: String,
+        anrInfo: String?,
+        timeline: AnrDispatchTimeline?,
+    ) = saveAnr(captureId, occurredAt, stackTrace, message, whenMillis, foreground, fromError, cgroup, anrInfo,
+        timeline ?: AnrDispatchTimeline("unavailable", listOf("interrupted")))
+
+    /** 在原有报告执行器中清理并保存一次确认结果。 */
+    private fun saveAnr(
+        captureId: String,
+        occurredAt: Long,
+        stackTrace: String,
+        message: String?,
+        whenMillis: Long?,
+        foreground: Boolean,
+        fromError: Boolean,
+        cgroup: String,
+        anrInfo: String?,
+        timeline: AnrDispatchTimeline?,
     ) {
         enqueue(AnrReportType.SIGNAL_ANR, captureId, occurredAt) { base ->
             /** 本地核心栈与系统说明的裁剪状态随报告保存。 */
@@ -345,7 +389,8 @@ private class MatrixReportSink(
                 message = message?.let { DiagnosticSanitizer.sanitize(it, 4 * 1024) }, messageWhenMillis = whenMillis,
                 foreground = foreground, fromProcessErrorState = fromError,
                 cgroup = DiagnosticSanitizer.sanitize(cgroup, 4 * 1024),
-                anrInfo = safeAnrInfo?.value, anrInfoTruncated = safeAnrInfo?.truncated)
+                anrInfo = safeAnrInfo?.value, anrInfoTruncated = safeAnrInfo?.truncated,
+                dispatchTimeline = timeline?.let(AnrDispatchBudget::sanitizeAndFit))
         }
     }
 

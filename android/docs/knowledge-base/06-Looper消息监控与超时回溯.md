@@ -1,9 +1,9 @@
 # Looper 消息监控与超时回溯
 
 
-## 2026-09-22 模块化说明
+## 模块归属
 
-当前 Looper 实现归属 `performance-metrics`，不依赖 JNI；仪器测试和跨 Android 版本兼容仍需独立验收。
+共享 `LooperMonitor`、`LooperDispatchCore` 和 `LooperPrinterHook` 位于 `performance-core`，不依赖 JNI；`MessageCollect` 和 `MessageTimeoutMonitor` 仍位于 `performance-metrics`。ANR 通过 Core 订阅，不依赖 Metrics。跨 Android 版本和厂商 ROM 的兼容仍需独立验收。
 [返回导航](README.md)
 
 ## 三个组件的分工
@@ -14,7 +14,7 @@
 | `MessageCollect` | start / getHistoryMessageQueue / destroy | 合并短消息、记录长消息与空闲间隔，读取时追加当前和 pending 消息 |
 | `MessageTimeoutMonitor` | INSTANCE 加显式监听注册；destroy | 协程检查执行中消息是否达到 5 秒，输出主线程堆栈 |
 
-`App` 触发 `LooperMonitor.sMainMonitor` 创建；`TestJankActivity` 在 `onResume` 注册卡顿示例监听，首页不注册。当前应用没有自动调用 `MessageCollect.start` 或注册 `MessageTimeoutMonitor`，统一 SDK 也不管理这些监听。
+`App` 触发 `LooperMonitor.sMainMonitor` 创建；`TestJankActivity` 在 `onResume` 注册卡顿示例监听，首页不注册。应用没有自动调用 `MessageCollect.start` 或注册 `MessageTimeoutMonitor`；启用 ANR 时会另行取得受管监听。
 
 ## Looper 回调机制
 
@@ -23,6 +23,8 @@
 `LooperPrinterHook` 包装并先转发原 Printer，再交给 `LooperDispatchCore.dispatch` 校验每条日志的 `>` / `<` 首字符。空日志和其他日志仅透传，不影响后续有效消息。包装使用实例级转发保护和监控器级重入保护，第三方保留旧包装时也只分发一次；原 Printer 自身的异常保持原有传播行为。
 
 `register` 按监听器身份去重。每条消息的 `beginNs/endNs` 均由 `SystemClock.elapsedRealtimeNanos()` 获取，所有监听器共享相同区间；忽略重复开始和孤立结束。`isValid()` 只在开始时判断，开始后变为无效仍会配对结束。中途加入者从下一条消息开始接收；注销、关闭以及 Printer 恢复时丢弃未完成状态，不补造结束回调。
+
+`subscribe` 为受管监听提供可重复关闭的引用句柄；同一监听对象的多个句柄共用转发器。最后一个受管句柄释放时，仅在没有通过 `of` 显式持有实例的情况下关闭共享实例。检测到 Printer 替换或反射失效时，支持 `CoverageListener` 的监听者收到覆盖断点通知。
 
 回调在目标 Looper 线程同步执行，但不持有监听集合锁；回调中可注册或注销。注销可以取消快照中尚未获准执行的成员，跨线程注销不等待已获准或正在执行的回调完成。单个监听器的普通 `Exception` 被记录并隔离，开始回调抛异常也保留配对结束机会；不吞掉虚拟机级 `Error`。监听器自行负责外部会话收尾，并避免磁盘、网络和重计算。
 
@@ -70,17 +72,17 @@ destroy → 取消协程作用域
 
 ## 与 Jank 的关系与取舍
 
-Jank 演示在消息结束后计算精确消息区间并导出；超时监控在消息仍执行时抓取当下堆栈。两条路径各自存在，当前没有自动融合。消息历史是进程内诊断信息，尚未进入 ZIP manifest 或服务端事件。
+Jank 演示在消息结束后计算精确消息区间并导出；超时监控在消息仍执行时抓取当下堆栈。两条路径各自存在，当前没有自动融合。`MessageCollect` 历史不进入 ZIP 或服务端；ANR 使用独立聚合器在确认事件中保存有界调度快照，见 [ANR 专题](18-ANR客户端采集与本地报告.md)。
 
 示例 `TestJankActivity` 持有 listener，在 `onPause` 注销、取消待执行计算并关闭尚未结束的 Rhea timing；每条正常消息结束都会关闭计时，仅超过 60ms 时输出诊断并导出；Printer 恢复丢失结束边界后，下次开始会先收尾旧会话。MessageCollect 的聚合历史与监控器逐条历史独立存储，不自动启动或相互替代。
 
 ## 源码与验证依据
 
-- [LooperMonitor](../../performance-metrics/src/main/java/com/shanshui/performance/LooperMonitor.kt)：共享实例、目标线程安装与关闭。
-- [LooperDispatchCore](../../performance-metrics/src/main/java/com/shanshui/performance/LooperDispatchCore.kt)：配对状态、监听快照与有界记录。
-- [LooperPrinterHook](../../performance-metrics/src/main/java/com/shanshui/performance/LooperPrinterHook.kt)：Printer 转发、重入保护、空闲检查及所有权恢复。
+- [LooperMonitor](../../performance-core/src/main/java/com/shanshui/performance/LooperMonitor.kt)：共享实例、目标线程安装与关闭。
+- [LooperDispatchCore](../../performance-core/src/main/java/com/shanshui/performance/LooperDispatchCore.kt)：配对状态、监听快照与有界记录。
+- [LooperPrinterHook](../../performance-core/src/main/java/com/shanshui/performance/LooperPrinterHook.kt)：Printer 转发、重入保护、空闲检查及所有权恢复。
 - [MessageCollect](../../performance-metrics/src/main/java/com/shanshui/performance/MessageCollect.kt)
 - [MessageTimeoutMonitor](../../performance-metrics/src/main/java/com/shanshui/performance/MessageTimeoutMonitor.kt)
 - [TestJankActivity](../../app/src/main/java/com/shanshui/performance/TestJankActivity.kt)
 
-新增 [LooperMonitorTest](../../performance-metrics/src/test/java/com/shanshui/performance/LooperMonitorTest.kt)、[LooperMonitorInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/LooperLifecycleInstrumentedTest.kt) 与 [LooperLifecycleInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/LooperLifecycleInstrumentedTest.kt)。实际执行结果见 [构建测试](11-构建测试与本地发布.md)；MessageCollect 聚合/pending、超时算法、跨版本反射兼容与系统 ANR 不属于这些用例的证明范围。
+[LooperMonitorTest](../../performance-core/src/test/java/com/shanshui/performance/LooperMonitorTest.kt)、[受管订阅设备测试](../../app/src/androidTest/java/com/shanshui/performance/LooperManagedSubscriptionInstrumentedTest.kt) 和 [LooperLifecycleInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/LooperLifecycleInstrumentedTest.kt) 分别覆盖核心状态、订阅所有权与页面生命周期。实际执行结果见 [构建测试](11-构建测试与本地发布.md)；MessageCollect 聚合/pending、超时算法和跨版本反射兼容不属于这些用例的证明范围。

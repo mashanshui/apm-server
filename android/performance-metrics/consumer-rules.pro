@@ -10,7 +10,3 @@
 -keepclassmembers class com.shanshui.performance.network.** {
     <fields>;
 }
-
-# 仪器测试跨 APK 直接访问 LooperMonitor 及其 Companion；保留公开类名和状态机成员。
--keep class com.shanshui.performance.LooperMonitor { *; }
--keep class com.shanshui.performance.LooperMonitor$Companion { *; }

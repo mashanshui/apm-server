@@ -103,11 +103,12 @@ class SmokeActivity : Activity() {
         val original = listenerField.get(null) as SignalAnrTracer.TraceFileListener
         tracer.setTraceFileListener(object : SignalAnrTracer.TraceFileListener {
             /** 按原样转发外部 SIGQUIT trace。 */
-            override fun onAnrTraceFile(path: String) = original.onAnrTraceFile(path)
+            override fun onAnrTraceFile(captureId: String, path: String, truncated: Boolean) =
+                original.onAnrTraceFile(captureId, path, truncated)
 
             /** 在 SDK 接受手动 trace 归档任务后记录测试阶段。 */
-            override fun onPrintTraceFile(path: String) {
-                original.onPrintTraceFile(path)
+            override fun onPrintTraceFile(path: String, truncated: Boolean) {
+                original.onPrintTraceFile(path, truncated)
                 Log.i(TAG, "ANR_KILL_TRACE_QUEUED")
             }
         })

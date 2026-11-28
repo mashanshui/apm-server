@@ -45,6 +45,8 @@ public class AnrEventProcessor implements AnrEventProcessing {
     private final CrashIngestConfiguration configuration;
     /** 共用诊断校验和脱敏。 */
     private final DiagnosticSupport diagnostics;
+    /** 消息调度分区的逐事件校验和清理。 */
+    private final AnrDispatchTimelineSupport dispatchTimeline;
     /** 事件存储。 */
     private final AnrRepository repository;
     /** 后台还原的非阻塞唤醒。 */
@@ -56,6 +58,7 @@ public class AnrEventProcessor implements AnrEventProcessing {
         this.mapper = mapper;
         this.configuration = configuration;
         this.diagnostics = diagnostics;
+        this.dispatchTimeline = new AnrDispatchTimelineSupport(mapper, diagnostics);
         this.repository = repository;
         this.wakeup = wakeup;
     }
@@ -69,7 +72,7 @@ public class AnrEventProcessor implements AnrEventProcessing {
                 payload.mainThreadStackTruncated(), diagnostics.sanitizeText(payload.message(), 4 * 1024),
                 payload.messageWhenMillis(), payload.foreground(), diagnostics.sanitizeText(payload.cgroup(), 4 * 1024),
                 sanitizePartition(payload.anrInfo(), 8 * 1024), sanitizePartition(payload.trace(), 96 * 1024),
-                diagnostics.sanitize(payload.diagnostics()));
+                diagnostics.sanitize(payload.diagnostics()), dispatchTimeline.sanitize(payload.dispatchTimeline()));
         var metadata = new EventMetadata(appId, command.packageName(),
                 command.eventId(), command.eventType(),
                 Instant.ofEpochMilli(command.occurredAt()), receivedAt, command.schemaVersion(),
@@ -151,6 +154,7 @@ public class AnrEventProcessor implements AnrEventProcessing {
         diagnostics.validate(value, issues);
         validateUnavailableDiagnostics(value, issues);
         limit(value, MAX_DIAGNOSTICS_BYTES, "通用诊断", issues);
+        dispatchTimeline.validate(payload.dispatchTimeline(), issues);
     }
 
     /** 未采集的通用分区不能携带数值或文本现场。 */

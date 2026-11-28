@@ -5,6 +5,7 @@ import com.shanshui.apmserver.platform.api.LimitedInputStream;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonToken;
+import tools.jackson.core.JsonParser;
 import com.shanshui.apmserver.ingest.api.IngestConfiguration;
 import com.shanshui.apmserver.ingest.api.BatchIngestResponse;
 import com.shanshui.apmserver.identity.api.AuthenticatedApp;
@@ -101,9 +102,9 @@ public class IngestController {
             var root = objectMapper.readTree(decoded);
             schemaValidator.validateBatch(root);
             EventBatchRequest batch = objectMapper.readValue(objectMapper.writeValueAsString(root), EventBatchRequest.class);
-            var eventBytes = eventByteLengths(decoded);
-            if (eventBytes.size() != batch.events().size()) throw new InvalidBatchException("事件计量结果与批次不一致");
-            return new EventBatchRequest(batch.requestId(), batch.events(), eventBytes);
+            var sizes = eventByteLengths(decoded);
+            if (sizes.events().size() != batch.events().size()) throw new InvalidBatchException("事件计量结果与批次不一致");
+            return new EventBatchRequest(batch.requestId(), batch.events(), sizes.events(), sizes.timelines());
         } catch (PayloadTooLargeException | UnsupportedMediaTypeException ex) {
             log.debug("batch decode rejected: type={}", ex.getClass().getSimpleName());
             throw ex;
@@ -114,8 +115,9 @@ public class IngestController {
     }
 
     /** 按原始 UTF-8 token 位置计量事件，保留转义和空白的实际线上开销。 */
-    private java.util.List<Long> eventByteLengths(byte[] decoded) {
+    private EventSizes eventByteLengths(byte[] decoded) {
         var sizes = new java.util.ArrayList<Long>();
+        var timelines = new java.util.ArrayList<Long>();
         boolean foundEvents = false;
         try (var parser = objectMapper.createParser(decoded)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) throw new InvalidBatchException("批次必须是对象");
@@ -127,18 +129,58 @@ public class IngestController {
                     foundEvents = true;
                     while (parser.nextToken() != JsonToken.END_ARRAY) {
                         long start = parser.currentTokenLocation().getByteOffset();
-                        parser.skipChildren();
+                        long timelineSize = readTimelineSize(parser);
                         long end = parser.currentLocation().getByteOffset();
                         if (start < 0 || end < start) throw new InvalidBatchException("无法计量事件大小");
                         sizes.add(end - start);
+                        timelines.add(timelineSize);
                     }
                 } else {
                     parser.skipChildren();
                 }
             }
         }
-        return java.util.List.copyOf(sizes);
+        return new EventSizes(java.util.List.copyOf(sizes), java.util.List.copyOf(timelines));
     }
+
+    /** 读取一个事件并测量其中调度分区，缺省时返回 -1。 */
+    private long readTimelineSize(JsonParser parser) {
+        if (parser.currentToken() != JsonToken.START_OBJECT) {
+            parser.skipChildren();
+            return -1;
+        }
+        long timelineSize = -1;
+        while (parser.nextToken() != JsonToken.END_OBJECT) {
+            String name = parser.currentName();
+            JsonToken value = parser.nextToken();
+            if ("anr".equals(name) && value == JsonToken.START_OBJECT) {
+                timelineSize = Math.max(timelineSize, readAnrTimelineSize(parser));
+            } else {
+                parser.skipChildren();
+            }
+        }
+        return timelineSize;
+    }
+
+    /** 按原始 token 起止位置计量分区，包含输入的转义和空白。 */
+    private long readAnrTimelineSize(JsonParser parser) {
+        long size = -1;
+        while (parser.nextToken() != JsonToken.END_OBJECT) {
+            String name = parser.currentName();
+            parser.nextToken();
+            long start = parser.currentTokenLocation().getByteOffset();
+            parser.skipChildren();
+            if ("dispatchTimeline".equals(name)) {
+                long end = parser.currentLocation().getByteOffset();
+                if (start < 0 || end < start) throw new InvalidBatchException("无法计量消息调度分区");
+                size = Math.max(size, end - start);
+            }
+        }
+        return size;
+    }
+
+    /** 保存与原事件索引一致的线上字节计量结果。 */
+    private record EventSizes(java.util.List<Long> events, java.util.List<Long> timelines) { }
 
     /** 识别唯一内容编码，普通 JSON 的既有形式继续接受。 */
     private boolean gzipEncoding(HttpServletRequest request) {

@@ -68,6 +68,22 @@ class AnrReportStoreTest {
         assertFalse(index.file.readText().contains("first trace"))
     }
 
+    /** 调度快照随确认报告提交，重启后读取和删除沿用原流程。 */
+    @Test
+    fun savesAndReadsDispatchTimelineAcrossStoreInstances() {
+        val id = UUID.randomUUID().toString()
+        val timeline = AnrDispatchTimeline("ok", capturedAt = 1234,
+            history = listOf(AnrDispatchRecord("short_group", -400_000, -100_000, 300_000, 0, 2)),
+            running = AnrDispatchRecord("running", -100_000, wallTimeUs = 100_000, count = 1))
+        val original = report(100, "", AnrReportType.SIGNAL_ANR).copy(id = id, captureId = id,
+            trace = null, dispatchTimeline = timeline)
+        assertTrue(store().save(original) is AnrReportResult.Success)
+        val restarted = store()
+        assertEquals(timeline, (restarted.read(id) as AnrReportResult.Success).value.dispatchTimeline)
+        assertTrue(restarted.delete(id) is AnrReportResult.Success)
+        assertEquals(AnrReportError.NOT_FOUND, (restarted.read(id) as AnrReportResult.Failure).error)
+    }
+
     /** 判定与 trace 回调无论先后均按同一采集身份关联。 */
     @Test
     fun associatesTraceInEitherCallbackOrder() {

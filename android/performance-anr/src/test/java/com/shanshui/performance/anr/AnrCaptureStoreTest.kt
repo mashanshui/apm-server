@@ -38,7 +38,11 @@ class AnrCaptureStoreTest {
         val root = Files.createTempDirectory("anr-capture").toFile()
         try {
             val store = AnrCaptureStore(root)
-            val record = capture("target-a")
+            /** 原进程采样的消息时序随核心一起持久化。 */
+            val base = capture("target-a")
+            val timeline = AnrDispatchTimeline("ok", capturedAt = 1234,
+                running = AnrDispatchRecord("running", -200_000, wallTimeUs = 200_000, count = 1))
+            val record = base.copy(report = base.report.copy(dispatchTimeline = timeline))
             assertTrue(store.begin(record))
             assertTrue(store.update(record.report.id) { it.copy(diagnostics = it.diagnostics.copy(
                 memory = CrashMemory(status = "ok", javaHeapUsedBytes = 0))) })
@@ -49,6 +53,7 @@ class AnrCaptureStoreTest {
             assertEquals(record.report.id, event.eventId)
             assertEquals(record.report.identity.sessionId, event.sessionId)
             assertEquals(record.report.identity.processId, event.processId)
+            assertEquals(timeline, event.anr.dispatchTimeline)
             assertEquals(0L, event.anr.diagnostics.memory?.javaHeapUsedBytes)
             assertEquals("interrupted", event.anr.anrInfo.reason)
             assertEquals("interrupted", event.anr.trace.reason)

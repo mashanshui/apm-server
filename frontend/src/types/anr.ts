@@ -46,6 +46,28 @@ export interface AnrTextPartition {
   /** trace 的固定来源。 */ source?: string | null
 }
 
+/** 相对于 SDK 现场采样点的一条主线程调度记录。 */
+export interface AnrDispatchRecord {
+  /** 短消息组、长消息、无调度间隔或执行中消息。 */ type: 'short_group' | 'long_message' | 'dispatch_gap' | 'running'
+  /** 相对采样点的开始时间，单位微秒。 */ startOffsetUs: number
+  /** 已完成记录的结束时间，单位微秒。 */ endOffsetUs?: number | null
+  /** 实际执行或间隔耗时，单位微秒。 */ wallTimeUs: number
+  /** 主线程 CPU 耗时，缺失时未取得。 */ cpuTimeMs?: number | null
+  /** 记录包含的消息数量。 */ count: number
+  /** 已清理的 Handler 类名。 */ handler?: string | null
+  /** 已清理的 Callback 类名。 */ callback?: string | null
+}
+
+/** 同一次 ANR 采样取得的有界调度快照。 */
+export interface AnrDispatchTimeline {
+  /** 快照的采集状态。 */ status: 'ok' | 'partial' | 'unavailable'
+  /** 已知缺口或不可用原因。 */ reasons?: string[] | null
+  /** 是否有记录因容量或字节预算被裁剪。 */ truncated: boolean
+  /** SDK 现场采样的 Unix 毫秒。 */ capturedAt?: number | null
+  /** 按时间升序排列的已完成记录。 */ history: AnrDispatchRecord[]
+  /** 现场采样时尚未结束的消息。 */ running?: AnrDispatchRecord | null
+}
+
 /** 后台 Java 还原结果和实际 mapping 来源。 */
 export interface AnrJavaView {
   /** 独立分区的处理状态。 */ status: 'pending' | 'failed' | 'partial' | 'symbolicated' | 'not_applicable'
@@ -69,6 +91,7 @@ export interface AnrEventDetail {
     source: AnrFilters['source']; mainThreadStack?: string | null; mainThreadStackTruncated: boolean
     message?: string | null; messageWhenMillis?: number | null; foreground?: boolean | null; cgroup?: string | null
     anrInfo?: AnrTextPartition | null; trace?: AnrTextPartition | null; diagnostics?: CrashDiagnostics | null
+    dispatchTimeline?: AnrDispatchTimeline | null
   }
   /** 主线程 Java 还原状态。 */ mainThreadJava: AnrJavaView
   /** trace 中 Java 帧还原状态。 */ traceJava: AnrJavaView

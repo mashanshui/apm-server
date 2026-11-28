@@ -9,22 +9,22 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 验证卡顿页独立管理监听，首页、暂停和销毁均不残留示例监听。 */
+/** 验证当前示例页面的生命周期不会改变独立 Looper 监听数量。 */
 @RunWith(AndroidJUnit4::class)
 class LooperLifecycleInstrumentedTest {
-    /** 验证重建和销毁过程不会重复注册主线程监听。 */
+    /** 当前卡顿页不注册 Looper 监听，重建和销毁应保留原有数量。 */
     @Test
-    fun recreationKeepsSingleListenerAndDestroyUnregisters() {
+    fun recreationPreservesExistingListeners() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
         val monitor = LooperMonitor.sMainMonitor
         val baseline = monitor.listenerCount
         val scenario = ActivityScenario.launch(TestJankActivity::class.java)
         try {
-            scenario.onActivity { assertEquals(baseline + 1, monitor.listenerCount) }
+            scenario.onActivity { assertEquals(baseline, monitor.listenerCount) }
             repeat(3) {
                 scenario.recreate()
-                scenario.onActivity { assertEquals(baseline + 1, monitor.listenerCount) }
+                scenario.onActivity { assertEquals(baseline, monitor.listenerCount) }
             }
             assertEquals(LooperMonitor.AttachmentState.ATTACHED, monitor.attachmentState)
         } finally { scenario.close() }
@@ -45,9 +45,9 @@ class LooperLifecycleInstrumentedTest {
         } finally { scenario.close() }
     }
 
-    /** 暂停时清理监听，恢复时只注册一次，避免后台或反复切换累积监听。 */
+    /** 暂停和恢复卡顿页均不影响其他监听。 */
     @Test
-    fun pausedJankPageUnregistersAndResumeRegistersOnce() {
+    fun pausedJankPagePreservesExistingListeners() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
         val monitor = LooperMonitor.sMainMonitor
@@ -55,13 +55,13 @@ class LooperLifecycleInstrumentedTest {
         val scenario = ActivityScenario.launch(TestJankActivity::class.java)
         try {
             repeat(2) {
-                scenario.onActivity { assertEquals(baseline + 1, monitor.listenerCount) }
+                scenario.onActivity { assertEquals(baseline, monitor.listenerCount) }
                 scenario.moveToState(Lifecycle.State.CREATED)
                 instrumentation.waitForIdleSync()
                 assertEquals(baseline, monitor.listenerCount)
                 scenario.moveToState(Lifecycle.State.RESUMED)
             }
-            scenario.onActivity { assertEquals(baseline + 1, monitor.listenerCount) }
+            scenario.onActivity { assertEquals(baseline, monitor.listenerCount) }
         } finally { scenario.close() }
         instrumentation.waitForIdleSync()
         assertEquals(baseline, monitor.listenerCount)

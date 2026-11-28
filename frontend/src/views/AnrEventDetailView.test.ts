@@ -84,17 +84,17 @@ describe('ANR 详情', () => {
     const wrapper = mount(AnrEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
     const tabs = wrapper.findAll('.detail-tabs button')
-    expect(tabs.map(tab => tab.text())).toEqual(['主线程 Java 栈', '系统 trace', 'ANR_INFO', '日志', '内存快照', 'FD 信息', '进程信息'])
+    expect(tabs.map(tab => tab.text())).toEqual(['主线程 Java 栈', '消息调度时序图', '系统 trace', 'ANR_INFO', '日志', '内存快照', 'FD 信息', '进程信息'])
     expect(tabs[0].attributes('aria-selected')).toBe('true')
     // jsdom 的计算样式存在缓存，v-show 显隐直接断言内联 display。
     const displayOf = (selector: string) => (wrapper.find(selector).element as HTMLElement).style.display
     const stackDisplay = (index: number) => (wrapper.findAll('.anr-stack')[index].element as HTMLElement).style.display
     expect(displayOf('.anr-stack')).toBe('')
     expect(stackDisplay(1)).toBe('none')
-    await tabs[1].trigger('click')
+    await tabs[2].trigger('click')
     expect(stackDisplay(0)).toBe('none')
     expect(stackDisplay(1)).toBe('')
-    await tabs[4].trigger('click')
+    await tabs[5].trigger('click')
     expect(displayOf('[aria-label="内存快照"]')).toBe('')
     expect(stackDisplay(1)).toBe('none')
     vi.mocked(anrApi.event).mockResolvedValue(detail('event-2'))
@@ -127,8 +127,60 @@ describe('ANR 详情', () => {
     await tabs[0].trigger('keydown', { key: 'ArrowRight' })
     expect(document.activeElement).toBe(tabs[1].element)
     expect(tabs[1].attributes('aria-selected')).toBe('true')
-    expect((wrapper.get('#anr-detail-panel-trace').element as HTMLElement).style.display).toBe('')
+    expect((wrapper.get('#anr-detail-panel-dispatch').element as HTMLElement).style.display).toBe('')
     expect((wrapper.get('#anr-detail-panel-main').element as HTMLElement).style.display).toBe('none')
     wrapper.unmount()
+  })
+
+  /** 更换事件后调度筛选和所选消息不会沿用上一次现场。 */
+  it('切换事件时重置消息调度状态', async () => {
+    const first = detail()
+    first.anr.dispatchTimeline = { status: 'ok', truncated: false, history: [
+      { type: 'long_message', startOffsetUs: -300000, endOffsetUs: 0, wallTimeUs: 300000, count: 1 },
+    ] }
+    vi.mocked(anrApi.event).mockResolvedValue(first)
+    const wrapper = mount(AnrEventDetailView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' },
+    } } })
+    await flushPromises()
+    await wrapper.get('#anr-detail-tab-dispatch').trigger('click')
+    await wrapper.get('#anr-detail-panel-dispatch input[type="checkbox"]').setValue(true)
+    const second = detail('event-2')
+    second.anr.dispatchTimeline = { status: 'ok', truncated: false, history: [
+      { type: 'short_group', startOffsetUs: -100000, endOffsetUs: 0, wallTimeUs: 100000, count: 1 },
+    ] }
+    vi.mocked(anrApi.event).mockResolvedValue(second)
+    route.params.eventId = 'event-2'; route.fullPath = '/apps/app-1/anrs/events/event-2'
+    await flushPromises()
+    await wrapper.get('#anr-detail-tab-dispatch').trigger('click')
+    expect((wrapper.get('#anr-detail-panel-dispatch input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.get('#anr-detail-panel-dispatch').text()).toContain('短消息组')
+  })
+
+  /** 切换事件后旧请求的迟到响应不得覆盖新事件的调度快照。 */
+  it('切换事件时忽略旧事件的迟到响应', async () => {
+    /** 延迟兑现的旧事件请求及其控制句柄。 */
+    let resolveFirst!: (value: AnrEventDetail) => void
+    const firstPending = new Promise<AnrEventDetail>(resolve => { resolveFirst = resolve })
+    const first = detail('event-1')
+    first.anr.dispatchTimeline = { status: 'ok', truncated: false, history: [
+      { type: 'long_message', startOffsetUs: -300_000, endOffsetUs: 0, wallTimeUs: 300_000, count: 1,
+        handler: 'example.StaleHandler' },
+    ] }
+    const second = detail('event-2')
+    second.anr.dispatchTimeline = { status: 'ok', truncated: false, history: [
+      { type: 'short_group', startOffsetUs: -100_000, endOffsetUs: 0, wallTimeUs: 100_000, count: 1 },
+    ] }
+    vi.mocked(anrApi.event).mockReturnValueOnce(firstPending).mockResolvedValueOnce(second)
+    const wrapper = mount(AnrEventDetailView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' },
+    } } })
+    route.params.eventId = 'event-2'; route.fullPath = '/apps/app-1/anrs/events/event-2'
+    await flushPromises()
+    resolveFirst(first)
+    await flushPromises()
+    await wrapper.get('#anr-detail-tab-dispatch').trigger('click')
+    expect(wrapper.get('#anr-detail-panel-dispatch').text()).toContain('短消息组')
+    expect(wrapper.get('#anr-detail-panel-dispatch').text()).not.toContain('StaleHandler')
   })
 })

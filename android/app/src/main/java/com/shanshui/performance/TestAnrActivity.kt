@@ -63,6 +63,12 @@ class TestAnrActivity : AppCompatActivity() {
             else Thread.sleep(15_000)
             Log.i(TAG, "受控输入 ANR 测试结束")
         })
+        if (BuildConfig.DEBUG && BuildConfig.PERFORMANCE_ANR_ACCEPTANCE) {
+            content.addView(button("触发连续长消息输入 ANR") {
+                // 测试探针只存在于 debug 源集，普通应用不会提供此入口。
+                Class.forName("com.shanshui.performance.AnrTimelineAcceptanceProbe").getMethod("schedule").invoke(null)
+            })
+        }
         content.addView(button("触发主线程死锁（需重启应用）") {
             Log.i(TAG, "开始受控主线程死锁测试")
             triggerDeadlock()

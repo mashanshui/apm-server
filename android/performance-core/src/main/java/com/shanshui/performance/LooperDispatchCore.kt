@@ -107,10 +107,23 @@ internal class LooperDispatchCore(private val clock: () -> Long, private val rep
         history.clear()
         clearRecent()
     }
-    /** Printer 丢失期间无法确认消息边界，恢复时丢弃未完成状态。 */
-    fun resetDispatch() = synchronized(lock) {
-        active = null
-        listeners.forEach { it.beginNs = null }
+    /** 丢弃不可信配对，返回在 Printer 锁外执行的覆盖中断通知。 */
+    fun resetDispatch(notifyGap: Boolean = true): () -> Unit {
+        val snapshot = synchronized(lock) {
+            active = null
+            listeners.forEach { it.beginNs = null }
+            if (notifyGap) listeners.toList() else emptyList()
+        }
+        return {
+            for (state in snapshot) {
+                if (!synchronized(lock) { !isClosed && listeners.contains(state) }) continue
+                try {
+                    (state.listener as? LooperMonitor.CoverageListener)?.onCoverageGap()
+                } catch (e: Exception) {
+                    report(e)
+                }
+            }
+        }
     }
     private fun append(queue: ArrayDeque<MessageRecord>, record: MessageRecord, capacity: Int) {
         if (queue.size >= capacity) queue.removeFirst()

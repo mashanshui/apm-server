@@ -8,6 +8,7 @@ import com.shanshui.apmserver.platform.api.ClickHouseHttpClient;
 import com.shanshui.apmserver.platform.api.ClickHouseProperties;
 import com.shanshui.apmserver.platform.api.EventStoreUnavailableException;
 import com.shanshui.apmserver.platform.api.QueryProperties;
+import com.shanshui.apmserver.platform.api.QueryBudget;
 import com.shanshui.apmserver.platform.api.QueryValidationException;
 import com.shanshui.apmserver.telemetry.api.EventMetadata;
 import org.junit.jupiter.api.Test;
@@ -45,7 +46,7 @@ class AnrClickHouseIntegrationTests {
         properties.setDatabase("default");
         properties.setUsername("apm_test");
         properties.setPassword("apm_test_password");
-        var client = new ClickHouseHttpClient(properties);
+        var client = new RecordingClient(properties);
         client.execute("CREATE DATABASE IF NOT EXISTS apm");
         String ddl;
         try (var stream = getClass().getResourceAsStream("/db/clickhouse/013_anr_events.sql")) {
@@ -58,7 +59,7 @@ class AnrClickHouseIntegrationTests {
         properties.setDatabase("apm");
         var repository = new ClickHouseAnrRepository(client, new ObjectMapper());
         UUID appId = UUID.randomUUID();
-        var initial = event(appId, "shared-id", "first");
+        var initial = eventWithTimeline(appId, "shared-id", "first", "first-handler");
         try (var executor = Executors.newFixedThreadPool(8)) {
             var calls = java.util.stream.IntStream.range(0, 16)
                     .mapToObj(index -> executor.submit(() -> repository.append(initial))).toList();
@@ -72,11 +73,14 @@ class AnrClickHouseIntegrationTests {
             assertThat(accepted).isEqualTo(1);
             assertThat(duplicate).isEqualTo(15);
         }
-        assertThat(repository.append(event(appId, "shared-id", "changed")).duplicate()).isEqualTo(1);
+        assertThat(repository.append(eventWithTimeline(appId, "shared-id", "changed", "changed-handler")).duplicate()).isEqualTo(1);
         assertThat(repository.find(appId, "shared-id").orElseThrow().payload().mainThreadStack()).isEqualTo("first");
+        assertThat(repository.find(appId, "shared-id").orElseThrow().payload().dispatchTimeline()
+                .path("running").path("handler").asText()).isEqualTo("first-handler");
         UUID otherApp = UUID.randomUUID();
         assertThat(repository.append(event(otherApp, "shared-id", "other")).accepted()).isEqualTo(1);
         assertThat(repository.find(otherApp, "shared-id").orElseThrow().payload().mainThreadStack()).isEqualTo("other");
+        assertThat(repository.find(otherApp, "shared-id").orElseThrow().payload().dispatchTimeline()).isNull();
 
         // 模拟服务端已写入而 HTTP 应答在数据库与服务之间丢失。
         var loseResponse = new AtomicBoolean(true);
@@ -146,6 +150,39 @@ class AnrClickHouseIntegrationTests {
         assertThatThrownBy(() -> query.events(UUID.randomUUID(), from, to, "1", "message_timeout", 1, page.nextCursor(), null))
                 .isInstanceOf(QueryValidationException.class);
         assertThat(query.event(queryApp, "a").anr().mainThreadStack()).isEqualTo("stack-a");
+        assertThat(client.overview).doesNotContain("payload_json", "metadata_json");
+        assertThat(client.list).doesNotContain("payload_json", "metadata_json");
+    }
+
+    /** 构造带执行中消息的事件，用于核对 JSON 往返和首次写入。 */
+    private AnrEvent eventWithTimeline(UUID appId, String id, String stack, String handler) {
+        var original = event(appId, id, stack);
+        var timeline = new ObjectMapper().readTree("""
+                {"status":"ok","reasons":[],"truncated":false,"capturedAt":1234,"history":[],
+                 "running":{"type":"running","startOffsetUs":-200000,"wallTimeUs":200000,"count":1}}
+                """);
+        ((tools.jackson.databind.node.ObjectNode) timeline.path("running")).put("handler", handler);
+        var payload = original.payload();
+        return new AnrEvent(original.metadata(), new AnrPayload(payload.source(), payload.mainThreadStack(),
+                payload.mainThreadStackTruncated(), payload.message(), payload.messageWhenMillis(), payload.foreground(),
+                payload.cgroup(), payload.anrInfo(), payload.trace(), payload.diagnostics(), timeline));
+    }
+
+    /** 记录受限查询以验证摘要 SQL 不读取正文。 */
+    private static final class RecordingClient extends ClickHouseHttpClient {
+        /** 最近一次概览 SQL。 */ private String overview;
+        /** 最近一次列表 SQL。 */ private String list;
+
+        /** 使用隔离数据库配置。 */
+        private RecordingClient(ClickHouseProperties properties) { super(properties); }
+
+        /** 记录摘要查询后继续执行实际 ClickHouse 请求。 */
+        @Override
+        public String executeQuery(String sql, QueryBudget budget) {
+            if (sql.startsWith("SELECT count() AS event_count")) overview = sql;
+            if (sql.startsWith("SELECT event_id, event_time")) list = sql;
+            return super.executeQuery(sql, budget);
+        }
     }
 
     /** 生成保留期内的合成事件。 */

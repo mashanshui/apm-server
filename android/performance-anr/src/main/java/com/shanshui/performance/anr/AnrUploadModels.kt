@@ -32,6 +32,7 @@ internal data class AnrUploadPayload(
     /** 系统错误说明。 */ val anrInfo: AnrTextPartition,
     /** ART 首次写入片段。 */ val trace: AnrTextPartition,
     /** Crash 共享的通用诊断。 */ val diagnostics: AnrDiagnostics,
+    /** 早期采样已取得的消息调度快照。 */ val dispatchTimeline: AnrDispatchTimeline? = null,
 )
 
 /** 采集过程中逐分区原子保存的材料。 */

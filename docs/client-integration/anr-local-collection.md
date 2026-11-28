@@ -24,6 +24,8 @@ val status = anr.initResult
 
 常规接入由系统信号触发，宿主无需调用 `printTrace()`。只启用采集时不会上传；手动 trace 和没有 ANR 判定的 trace 不产生上传事件。
 
+启用 ANR 后，同一会话会观察主线程消息调度；确认的 Signal ANR 报告可通过 `read(id)` 的 `dispatchTimeline` 查看采样时快照。它包含有限历史、执行中消息和实际采集状态，缺口或裁剪不会伪造完整现场。最后一个会话句柄关闭时释放该监听和内存记录，已保存报告仍可读取；不需要额外配置或引入 Metrics。字段、单位与状态含义见 [ANR API](../api/anr-api.md#消息调度分区)。
+
 ## 显式启用上传
 
 全量 SDK 在已有 `PerformanceConfig` 中传入 `anr = AnrConfig(enabled = true, uploadEnabled = true)`，并按[统一初始化](../../android/docs/knowledge-base/16-SDK配置指南.md#1-最小初始化)配置服务地址和 App Key。独立接入可以让组件创建并持有自己的传输会话：

@@ -30,6 +30,7 @@ import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 
+import com.shanshui.performance.anr.AnrDispatchTimeline;
 
 
 import java.io.BufferedReader;
@@ -93,6 +94,7 @@ public class SignalAnrTracer extends Tracer {
         /** 队首消息时间差，不可读时为空。 */ Long messageWhen;
         /** 判定时前后台状态。 */ boolean foreground;
         /** 本次 cgroup 文本。 */ String cgroup = "";
+        /** 同次早期 Java 采样得到的独立消息调度快照。 */ AnrDispatchTimeline dispatchTimeline;
         /** 有其他捕获重叠时不再关联系统说明。 */ boolean ambiguous;
     }
 
@@ -425,6 +427,13 @@ public class SignalAnrTracer extends Tracer {
             @Override
             public void run() {
                 try {
+                    if (capture.listener != null) {
+                        try {
+                            capture.dispatchTimeline = capture.listener.onCaptureDispatchTimeline();
+                        } catch (Exception | LinkageError failure) {
+                            MatrixLog.e(TAG, "消息调度快照不可用：%s", failure.getClass().getSimpleName());
+                        }
+                    }
                     capture.stack = Utils.getMainThreadJavaStackTrace();
                     capture.cgroup = readCgroup();
                     capture.foreground = AppForegroundUtil.isInterestingToUser();
@@ -545,8 +554,9 @@ public class SignalAnrTracer extends Tracer {
             if (capture.listener != null) {
                 if (isSigQuit) {
                     String info = error != null && isCaptureUnambiguous(capture.id) ? error.longMsg : null;
-                    capture.listener.onAnrDetected(capture.id, capture.occurredAt, capture.stack, capture.message,
-                            capture.messageWhen, capture.foreground, fromProcessErrorState, capture.cgroup, info);
+                    capture.listener.onAnrDetectedWithTimeline(capture.id, capture.occurredAt, capture.stack, capture.message,
+                            capture.messageWhen, capture.foreground, fromProcessErrorState, capture.cgroup, info,
+                            capture.dispatchTimeline);
                 } else {
                     capture.listener.onNativeBacktraceDetected(capture.stack, capture.message,
                             capture.messageWhen == null ? 0L : capture.messageWhen, fromProcessErrorState);
@@ -676,6 +686,17 @@ public class SignalAnrTracer extends Tracer {
     private static native void nativePrintTrace();
 
     public interface SignalAnrDetectedListener {
+        /** 在外部信号早期 Java 采样中读取同次调度快照。 */
+        default AnrDispatchTimeline onCaptureDispatchTimeline() { return null; }
+
+        /** 传递同次信号的调度快照，旧监听器沿用原判定回调。 */
+        default void onAnrDetectedWithTimeline(String captureId, long occurredAt, String stackTrace, String message,
+                                              Long messageWhen, boolean foreground, boolean fromProcessErrorState,
+                                              String cgroup, String anrInfo, AnrDispatchTimeline timeline) {
+            onAnrDetected(captureId, occurredAt, stackTrace, message, messageWhen, foreground,
+                    fromProcessErrorState, cgroup, anrInfo);
+        }
+
         /** 接收 Matrix 的 SIGQUIT ANR 判定结果。 */
         void onAnrDetected(String captureId, long occurredAt, String stackTrace, String message, Long messageWhen,
                            boolean foreground, boolean fromProcessErrorState, String cgroup, String anrInfo);

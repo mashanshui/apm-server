@@ -3,8 +3,11 @@ package com.shanshui.apmserver;
 import com.shanshui.apmserver.anr.internal.persistence.InMemoryAnrRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -15,6 +18,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPOutputStream;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -83,6 +88,117 @@ class AnrIngestionApiTests extends AppIngestApiTestSupport {
                 .andExpect(content().string(not(containsString("secret-input"))));
         assertThat(repository.find(appId(), "valid")).isPresent();
         assertThat(repository.find(appId(), "bad-source")).isEmpty();
+    }
+
+    /** 合法的调度快照按事件接收，CPU 真零、缺失和标识脱敏分别保留。 */
+    @Test
+    void acceptsAndSanitizesDispatchTimeline() throws Exception {
+        String original = withTimeline("timeline", validTimeline());
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey())
+                        .contentType(MediaType.APPLICATION_JSON).content(batch(original)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1))
+                .andExpect(content().string(not(containsString("secret-timeline"))));
+        var timeline = repository.find(appId(), "timeline").orElseThrow().payload().dispatchTimeline();
+        assertThat(timeline.path("history").get(0).path("cpuTimeMs").asLong()).isZero();
+        assertThat(timeline.path("history").get(1).has("cpuTimeMs")).isFalse();
+        assertThat(timeline.path("history").get(2).path("handler").asText()).doesNotContain("secret-timeline");
+        assertThat(timeline.path("running").has("cpuTimeMs")).isFalse();
+    }
+
+    /** 接收和拒绝调度分区时，日志与响应均不包含标识原文。 */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void omitsDispatchIdentifiersFromLogsAndResponses(CapturedOutput output) throws Exception {
+        /** 合法与非法事件使用同一个敏感标识，覆盖两种处理结果。 */
+        String accepted = withTimeline("log-accepted", validTimeline());
+        /** 以非法状态触发调度分区事件级拒绝。 */
+        String rejected = withTimeline("log-rejected", validTimeline().replace("\"status\":\"ok\"", "\"status\":\"unknown\""));
+        /** 在同一批次验证成功和失败日志。 */
+        String body = "{\"requestId\":\"timeline-log\",\"events\":[" + accepted + "," + rejected + "]}";
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1))
+                .andExpect(jsonPath("$.rejected").value(1))
+                .andExpect(content().string(not(containsString("secret-timeline"))));
+        assertThat(output.getAll()).contains("ANR 事件已处理").doesNotContain("secret-timeline");
+    }
+
+    /** 新分区的类型、顺序、数值或状态无效时只拒绝对应事件。 */
+    @Test
+    void rejectsMalformedTimelinesIndividuallyWithoutEchoingInputs() throws Exception {
+        String good = validTimeline();
+        List<String> invalid = List.of(
+                "42",
+                "{\"status\":\"ok\",\"truncated\":false,\"history\":{}}",
+                good.replace("\"startOffsetUs\":-1000000", "\"startOffsetUs\":-90000000000000000"),
+                good.replace("\"endOffsetUs\":-650000", "\"endOffsetUs\":1"),
+                good.replace("\"startOffsetUs\":-500000", "\"startOffsetUs\":-700000"),
+                good.replace("\"wallTimeUs\":300000", "\"wallTimeUs\":-1"),
+                good.replace("\"cpuTimeMs\":0", "\"cpuTimeMs\":-1"),
+                good.replace("\"type\":\"long_message\",\"count\":1", "\"type\":\"long_message\",\"count\":2"),
+                good.replace("\"startOffsetUs\":-500000,\"endOffsetUs\":-200000,\"wallTimeUs\":300000",
+                        "\"startOffsetUs\":-500000,\"endOffsetUs\":-200000,\"wallTimeUs\":200000"),
+                good.replace("\"type\":\"short_group\",\"count\":2,\"startOffsetUs\":-1000000,\"endOffsetUs\":-650000,\"wallTimeUs\":300000",
+                        "\"type\":\"short_group\",\"count\":1,\"startOffsetUs\":-1000000,\"endOffsetUs\":-650000,\"wallTimeUs\":150000"),
+                good.replace("\"type\":\"running\",\"count\":1", "\"type\":\"running\",\"count\":1,\"cpuTimeMs\":0"),
+                good.replace("\"status\":\"ok\"", "\"status\":\"unavailable\""),
+                good.replace("\"reasons\":[]", "\"reasons\":[\"coverage_gap\"]"),
+                good.replace("\"capturedAt\":1234", "\"capturedAt\":1234,\"secret-timeline\":1")
+        );
+        List<String> events = new ArrayList<>();
+        events.add(withTimeline("valid-timeline", good));
+        for (int index = 0; index < invalid.size(); index++) {
+            events.add(withTimeline("bad-timeline-" + index, invalid.get(index)));
+        }
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\":\"timeline-mixed\",\"events\":[" + String.join(",", events) + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1))
+                .andExpect(jsonPath("$.rejected").value(invalid.size()))
+                .andExpect(content().string(not(containsString("secret-timeline"))));
+    }
+
+    /** 原始转义字节超过分区上限时只拒绝对应事件。 */
+    @Test
+    void countsOriginalEscapedDispatchPartitionBytes() throws Exception {
+        String oversized = validTimeline().replace("token=secret-timeline", "\\u0078".repeat(3_000));
+        String body = "{\"requestId\":\"timeline-size\",\"events\":[" + withTimeline("small", validTimeline())
+                + "," + withTimeline("oversized", oversized) + "]}";
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1))
+                .andExpect(jsonPath("$.rejected").value(1))
+                .andExpect(jsonPath("$.errors[0].code").value("EVENT_TOO_LARGE"));
+    }
+
+    /** 旧事件和明确不可用的快照分别保持缺省与不可用状态。 */
+    @Test
+    void acceptsAbsentAndUnavailableTimelines() throws Exception {
+        String unavailable = "{\"status\":\"unavailable\",\"reasons\":[\"snapshot_busy\"],\"truncated\":false,\"history\":[]}";
+        String body = "{\"requestId\":\"missing\",\"events\":[" + event("old", "message_timeout", "safe")
+                + "," + withTimeline("unavailable", unavailable) + "]}";
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(2));
+        assertThat(repository.find(appId(), "old").orElseThrow().payload().dispatchTimeline()).isNull();
+        assertThat(repository.find(appId(), "unavailable").orElseThrow().payload().dispatchTimeline().path("status").asText())
+                .isEqualTo("unavailable");
+    }
+
+    /** 纳秒级阈值超出经微秒截取后可等于阈值，部分截断状态也可接收。 */
+    @Test
+    void acceptsRoundedThresholdsAndPartialCoverage() throws Exception {
+        String rounded = """
+                {"status":"ok","reasons":[],"truncated":false,"history":[
+                  {"type":"dispatch_gap","count":0,"startOffsetUs":-300000,"endOffsetUs":-200000,"wallTimeUs":100000},
+                  {"type":"long_message","count":1,"startOffsetUs":-200000,"endOffsetUs":0,"wallTimeUs":200000,"cpuTimeMs":0}]}
+                """;
+        String partial = "{\"status\":\"partial\",\"reasons\":[\"coverage_gap\",\"record_limit\"],"
+                + "\"truncated\":true,\"history\":[]}";
+        String body = "{\"requestId\":\"timeline-boundary\",\"events\":[" + withTimeline("rounded", rounded)
+                + "," + withTimeline("partial", partial) + "]}";
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(2));
     }
 
     /** 缺少 ANR 载荷或其他事件附带 ANR 均按事件级拒绝。 */
@@ -207,6 +323,23 @@ class AnrIngestionApiTests extends AppIngestApiTestSupport {
                  "lines":["token=secret-log"]}},"openFiles":{"status":"ok","truncated":false,"count":1,
                  "entries":[{"fd":10,"target":"/data/user/0/com.example.app/private"}]}}}}
                 """.formatted(id, System.currentTimeMillis(), source, trace);
+    }
+
+    /** 给合成 ANR 事件附加指定的调度 JSON。 */
+    private String withTimeline(String id, String timeline) {
+        return event(id, "message_timeout", "safe").replace("\"anr\":{\"source\"",
+                "\"anr\":{\"dispatchTimeline\":" + timeline + ",\"source\"");
+    }
+
+    /** 构造有短消息组、间隔、长消息和执行中消息的合法时序。 */
+    private String validTimeline() {
+        return """
+                {"status":"ok","reasons":[],"truncated":false,"capturedAt":1234,"history":[
+                  {"type":"short_group","count":2,"startOffsetUs":-1000000,"endOffsetUs":-650000,"wallTimeUs":300000,"cpuTimeMs":0},
+                  {"type":"dispatch_gap","count":0,"startOffsetUs":-650000,"endOffsetUs":-500000,"wallTimeUs":150000},
+                  {"type":"long_message","count":1,"startOffsetUs":-500000,"endOffsetUs":-200000,"wallTimeUs":300000,"handler":"token=secret-timeline"}],
+                  "running":{"type":"running","count":1,"startOffsetUs":-200000,"wallTimeUs":200000}}
+                """;
     }
 
     /** 构造单事件批次。 */

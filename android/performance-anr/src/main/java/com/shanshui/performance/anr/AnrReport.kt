@@ -92,6 +92,8 @@ data class AnrReport(
     @SerializedName("waitingThreadIds") val waitingThreadIds: List<Int>? = null,
     /** Matrix 锁解析返回的锁类型。 */
     @SerializedName("waitingLockTypes") val waitingLockTypes: List<String?>? = null,
+    /** 外部信号早期采样获得的消息调度快照。 */
+    @SerializedName("dispatchTimeline") val dispatchTimeline: AnrDispatchTimeline? = null,
 )
 
 /** 列表仅读取的报告摘要，不携带 trace 正文。 */

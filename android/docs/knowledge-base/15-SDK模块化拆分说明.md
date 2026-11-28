@@ -6,12 +6,12 @@
 
 | 模块 | 职责 | 主要依赖 |
 | --- | --- | --- |
-| `performance-core` | 应用元数据、运行身份、匿名设备 ID、共享事件上下文、原子文件和组件生命周期 | Android、Kotlin |
+| `performance-core` | 应用元数据、运行身份、匿名设备 ID、共享事件上下文、原子文件、组件生命周期和共享 Looper 监听 | Android、Kotlin |
 | `performance-transport` | OkHttp/Retrofit 会话、App-Key 认证、超时和通用网络结果 | `performance-core` |
 | `performance-crash` | JVM/Native Crash 配置、原生捕获、事件映射、文件队列和上传 | Core、Transport；自带原生回溯实现 |
 | `performance-anr` | Matrix 系统信号采集、私有报告、冻结与可选上传 | Core、Transport、ByteHook、ShadowHook |
 | `performance-jank` | Rhea 适配、卡顿事件、ZIP 队列和导出 | Core、Transport、Rhea |
-| `performance-metrics` | FPS、PSS/VSS/Java heap、Looper 监控及指标队列 | Core、Transport |
+| `performance-metrics` | FPS、PSS/VSS/Java heap、消息工具及指标队列 | Core、Transport |
 | `performance-leak` | Activity 泄漏检测、KOOM 准备/dump、report 队列和上传 | Core、Transport、KOOM |
 | `performance-native-tools` | NativeLib、线程/CPU/GC/Hook 工具、CMake 和 `arm64-v8a` JNI | Core、ShadowHook |
 | `performance-sdk` | 全量配置、默认初始化、组件编排、共享会话和公开句柄 | 上述业务模块 |

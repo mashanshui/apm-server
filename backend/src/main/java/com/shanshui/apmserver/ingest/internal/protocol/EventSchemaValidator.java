@@ -25,7 +25,7 @@ public class EventSchemaValidator {
             "frameSceneSummary", "foregroundSuspensionSummary", "memoryPeakSummary", "anr");
     /** ANR 核心信息及其独立诊断分区。 */
     private static final Set<String> ANR_FIELDS = Set.of("source", "mainThreadStack", "mainThreadStackTruncated",
-            "message", "messageWhenMillis", "foreground", "cgroup", "anrInfo", "trace", "diagnostics");
+            "message", "messageWhenMillis", "foreground", "cgroup", "anrInfo", "trace", "diagnostics", "dispatchTimeline");
     /** ANR 文本分区的字段。 */
     private static final Set<String> ANR_TEXT_FIELDS = Set.of("status", "reason", "truncated", "capturedAt", "text", "source");
     private static final Set<String> CRASH_FIELDS = Set.of("kind", "fatal", "throwableChain", "diagnostics", "nativeCrash");

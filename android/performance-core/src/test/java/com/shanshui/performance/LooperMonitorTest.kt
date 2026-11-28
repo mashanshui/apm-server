@@ -321,4 +321,58 @@ class LooperMonitorTest {
         access.current!!.println("< end")
         assertEquals(listOf("B:0", "B:60000", "E:60000:60000"), listener.events)
     }
+
+    /** 检测到覆盖恢复时通知监听器，并丢弃跨缺口的消息配对。 */
+    @Test fun detectedReplacementReportsCoverageGapBeforeNextMessage() {
+        val events = mutableListOf<String>()
+        val listener = object : LooperMonitor.CoverageListener {
+            override fun onMessageBegin(log: String, beginNs: Long) { events.add("begin") }
+            override fun onMessageEnd(log: String, beginNs: Long, endNs: Long) { events.add("end") }
+            override fun onCoverageGap() { events.add("gap") }
+        }
+        core.register(listener)
+        hook.install()
+        access.current!!.println("> start")
+        access.current = Printer { }
+        now = 60_000
+        hook.onIdle()
+        access.current!!.println("< orphan")
+        access.current!!.println("> next")
+        access.current!!.println("< end")
+        assertEquals(listOf("begin", "gap", "begin", "end"), events)
+    }
+
+    /** 恢复检查无法反射时，同样通知已知覆盖缺口。 */
+    @Test fun reflectionFailureAfterAttachmentReportsCoverageGap() {
+        var gaps = 0
+        core.register(object : LooperMonitor.CoverageListener {
+            override fun onMessageBegin(log: String, beginNs: Long) = Unit
+            override fun onMessageEnd(log: String, beginNs: Long, endNs: Long) = Unit
+            override fun onCoverageGap() { gaps++ }
+        })
+        hook.install()
+        access.fail = true
+        now = 60_000
+        hook.onIdle()
+        assertEquals(1, gaps)
+        assertEquals(AttachmentState.REFLECTION_UNAVAILABLE, hook.state)
+    }
+
+    /** 覆盖通知不持有 Printer 锁，监听器可等待其他线程关闭挂接。 */
+    @Test fun coverageCallbackDoesNotHoldPrinterLock() {
+        val closed = CountDownLatch(1)
+        core.register(object : LooperMonitor.CoverageListener {
+            override fun onMessageBegin(log: String, beginNs: Long) = Unit
+            override fun onMessageEnd(log: String, beginNs: Long, endNs: Long) = Unit
+            override fun onCoverageGap() {
+                Thread { hook.close(); closed.countDown() }.start()
+                assertTrue(closed.await(2, TimeUnit.SECONDS))
+            }
+        })
+        hook.install()
+        access.current = Printer { }
+        now = 60_000
+        hook.onIdle()
+        assertEquals(AttachmentState.CLOSED, hook.state)
+    }
 }

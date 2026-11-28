@@ -346,6 +346,8 @@ class AnrSdkIntegrationTest {
         /** 测试专属的无备份目录及无法作为目录使用的活动文件。 */
         val sandbox = File(application.cacheDir, "anr-init-failure-${UUID.randomUUID()}")
         val blocked = File(sandbox, "performance-anr/active")
+        /** 启动失败前的独立 Looper 监听数量。 */
+        val baselineListeners = LooperMonitor.sMainMonitor.listenerCount
         try {
             assertTrue(blocked.parentFile!!.mkdirs())
             blocked.writeText("not a directory")
@@ -357,6 +359,7 @@ class AnrSdkIntegrationTest {
             assertEquals("trace_directory_failed", failed.get().initResult.reason)
             assertFalse(failed.get().isAvailable)
             failed.get().close()
+            assertEquals(baselineListeners, LooperMonitor.sMainMonitor.listenerCount)
         } finally {
             sandbox.deleteRecursively()
         }

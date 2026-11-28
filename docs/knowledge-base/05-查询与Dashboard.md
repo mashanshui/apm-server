@@ -12,7 +12,7 @@ GET /api/v1/apps/{appId}/crashes/issues/{fingerprint}/events
 GET /api/v1/apps/{appId}/crashes/events/{eventId}
 ```
 
-ANR 独立提供概览、事件分页与详情；概览统计已接收事件和去重设备，详情保留原始诊断及可用的 Java 还原视图，不计算 ANR 率。筛选、权限与时间范围见 [ANR API](../api/anr-api.md)。
+ANR 独立提供概览、事件分页与详情；概览统计已接收事件和去重设备，详情保留原始诊断、可选消息调度时序及可用的 Java 还原视图，不计算 ANR 率。筛选、权限、时序字段与时间范围见 [ANR API](../api/anr-api.md)。
 
 当前已实现的服务端卡顿 Issue MVP 查询接口如下：
 

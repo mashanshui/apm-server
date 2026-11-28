@@ -115,6 +115,10 @@ public class BatchIngestionService implements EventIngestionService {
                         && request.eventBytes().get(index) > 256L * 1024) {
                     throw new EventValidationException(List.of(new ValidationIssue("EVENT_TOO_LARGE", "单事件超过大小上限")));
                 }
+                if (event != null && "anr".equals(event.eventType()) && request.dispatchTimelineBytes() != null
+                        && request.dispatchTimelineBytes().get(index) > 16L * 1024) {
+                    throw new EventValidationException(List.of(new ValidationIssue("EVENT_TOO_LARGE", "消息调度分区超过大小上限")));
+                }
                 SignalIngestResult processed = processEvent(appId, event, receivedAt);
                 acceptedEvents += processed.appendResult().accepted();
                 duplicateEvents += processed.appendResult().duplicate();

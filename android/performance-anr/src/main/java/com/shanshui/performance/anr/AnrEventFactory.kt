@@ -35,9 +35,16 @@ internal class AnrEventFactory(
                 mainThreadStack = stack.first, mainThreadStackTruncated = report.javaStackTruncated == true || stack.second,
                 message = fitString(report.message, AUXILIARY_BYTES).first, messageWhenMillis = report.messageWhenMillis,
                 foreground = report.foreground, cgroup = fitString(report.cgroup, AUXILIARY_BYTES).first,
-                anrInfo = info, trace = trace, diagnostics = diagnostics))
+                anrInfo = info, trace = trace, diagnostics = diagnostics,
+                dispatchTimeline = report.dispatchTimeline?.let(AnrDispatchBudget::sanitizeAndFit)))
         if (jsonBytes(event) > EVENT_BYTES) {
             event = event.copy(anr = event.anr.copy(diagnostics = trimDiagnostics(event.anr.diagnostics)))
+        }
+        // 极端情况下继续从调度历史最早一条开始收缩，保留执行中消息和核心栈。
+        while (jsonBytes(event) > EVENT_BYTES) {
+            val timeline = event.anr.dispatchTimeline ?: break
+            val trimmed = AnrDispatchBudget.trimOldest(timeline) ?: break
+            event = event.copy(anr = event.anr.copy(dispatchTimeline = trimmed))
         }
         require(jsonBytes(event) <= EVENT_BYTES) { "ANR core exceeds event budget" }
         return event

@@ -161,6 +161,8 @@ h2 { margin-bottom: 5px; color: var(--text-strong); font-size: 17px; }
 .breadcrumb-separator { color: var(--line-strong); }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .45fr); gap: 20px; }
 .detail-card { padding: 20px; }
+/* 详情卡片已有内边距，标题与卡片正文共用同一条对齐线。 */
+.detail-card > .panel-header { padding: 0 0 16px; }
 .meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .meta-item dt { margin-bottom: 5px; color: var(--muted); font-size: 11px; }
 .meta-item dd { margin: 0; overflow-wrap: anywhere; color: var(--text); font-size: 13px; }

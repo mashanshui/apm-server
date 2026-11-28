@@ -156,10 +156,40 @@ class AnrUploaderTest {
             val uploader = AnrUploader(store, "a", sender, clock = { now })
             uploader.flush()
             now += 30_000
-            uploader.flush()
+            /** 使用新存储实例模拟进程退出后的原事件重试。 */
+            val restarted = AnrCaptureStore(root)
+            AnrUploader(restarted, "a", sender, clock = { now }).flush()
             assertEquals(2, calls)
             assertTrue(store.eligible("a", Long.MAX_VALUE, 1).isEmpty())
         } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** 网络不可连接后重启队列，原事件和调度快照仍能被确认。 */
+    @Test
+    fun offlineRetryPreservesFrozenTimelineAcrossRestart() {
+        val server = MockWebServer()
+        server.start()
+        val url = server.url("/").toString()
+        server.shutdown()
+        val root = Files.createTempDirectory("anr-offline-restart").toFile()
+        val session = TransportSession.create(NetworkConfig(url, "test-only-key"))
+        try {
+            val target = anrTargetFingerprint(session)
+            val store = AnrCaptureStore(root)
+            val original = pending(store, target)
+            val sender = AnrHttpSender(session.retrofit.create(AnrIngestApi::class.java))
+            AnrUploader(store, target, sender, clock = { 1_000L }).flush()
+            val restarted = AnrCaptureStore(root)
+            assertEquals(original, restarted.eligible(target, Long.MAX_VALUE, 1).single().event)
+            AnrUploader(restarted, target, AnrBatchSender { request ->
+                assertEquals(original, request.events.single())
+                AnrSendResult.Success(AnrBatchResponse(request.requestId, 1, 0, 0, errors = emptyList()))
+            }, clock = { 31_000L }).flush()
+            assertTrue(restarted.eligible(target, Long.MAX_VALUE, 1).isEmpty())
+        } finally {
+            session.close()
             root.deleteRecursively()
         }
     }
@@ -273,6 +303,8 @@ class AnrUploaderTest {
             assertEquals("2", request.getHeader("X-Schema-Version"))
             val body = GZIPInputStream(request.body.inputStream()).bufferedReader().readText()
             assertTrue(body.contains("\"eventType\":\"anr\""))
+            assertTrue(body.contains("\"dispatchTimeline\""))
+            assertTrue(body.contains("\"capturedAt\":1234"))
             assertFalse(body.contains(key))
             assertTrue(store.eligible(target, Long.MAX_VALUE, 1).isEmpty())
         } finally {
@@ -288,7 +320,9 @@ class AnrUploaderTest {
         val identity = AnrReportIdentity("device", UUID.randomUUID().toString(), UUID.randomUUID().toString(),
             "com.example.app", "1.0", 1, "1.0-1", "debug", "test")
         val report = AnrReport(id, 100, AnrReportType.SIGNAL_ANR, identity, captureId = id,
-            javaStack = "sample.main(Main.kt:1)", fromProcessErrorState = false)
+            javaStack = "sample.main(Main.kt:1)", fromProcessErrorState = false,
+            dispatchTimeline = AnrDispatchTimeline("ok", capturedAt = 1234,
+                running = AnrDispatchRecord("running", -200_000, wallTimeUs = 200_000, count = 1)))
         assertTrue(store.begin(AnrCaptureRecord(report, target, "35", "model")))
         assertTrue(store.freeze(id))
         return store.eligible(target, Long.MAX_VALUE, 1).single().event
