@@ -124,7 +124,7 @@ onBeforeUnmount(() => {
 <template>
   <AppLayout :app-id="appId">
     <div class="breadcrumb"><RouterLink :to="{ name: 'anr-list', params: { appId }, query: route.query }">ANR</RouterLink><span class="breadcrumb-separator">/</span><span>事件详情</span></div>
-    <header class="page-header"><div><p class="eyebrow">ANR EVENT</p><h1>ANR 事件详情</h1><p class="subtitle">事件 ID <span class="fingerprint">{{ eventId }}</span> <button class="identity-copy-button" type="button" @click="copyEventId">复制</button></p><p v-if="copyStatus" role="status">{{ copyStatus }}</p></div><RouterLink class="button" :to="{ name: 'anr-list', params: { appId }, query: route.query }">返回列表</RouterLink></header>
+    <header class="page-header"><div><h1>ANR 事件详情</h1><p class="subtitle">事件 ID <span class="fingerprint">{{ eventId }}</span> <button class="identity-copy-button" type="button" @click="copyEventId">复制</button></p><p v-if="copyStatus" class="identity-feedback identity-feedback-success" role="status">{{ copyStatus }}</p></div><RouterLink class="button" :to="{ name: 'anr-list', params: { appId }, query: route.query }">返回列表</RouterLink></header>
     <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
     <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load" />
     <StatusMessage v-else-if="loading" kind="loading" message="正在加载 ANR 详情…" />

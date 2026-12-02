@@ -80,7 +80,6 @@ function statusFootnote(): string {
   <AppLayout :app-id="appId">
     <header class="page-header">
       <div>
-        <p class="eyebrow">APP / {{ appId }}</p>
         <h1>Crash</h1>
         <p class="subtitle">从整体趋势定位问题，再查看当前单份堆栈。临时问题按构建隔离，后台还原后归入正式问题。</p>
       </div>
@@ -161,15 +160,31 @@ function statusFootnote(): string {
           </div>
           <span class="badge" :class="`badge-${statusTone(currentStatus)}`">{{ statusLabel(currentStatus) }}</span>
         </div>
-        <div class="detail-card" style="padding-top: 8px">
+        <div class="status-summary-body">
           <div v-if="loading" class="loading-state" style="min-height: 150px"><p>正在计算统计…</p></div>
           <div v-else-if="currentStatus === 'no_data'" class="empty-state" style="min-height: 150px"><p>当前时间范围没有可用事件</p></div>
-          <div v-else-if="currentStatus === 'denominator_insufficient'" class="notice">
-            当前范围缺少有效的 app_start 会话分母。计数仍然可用，但崩溃率和无崩溃会话率不可计算。
-          </div>
-          <div v-else class="empty-state" style="min-height: 150px">
-            <p>比例使用去重后的启动会话作为分母。</p>
-          </div>
+          <template v-else>
+            <div v-if="currentStatus === 'denominator_insufficient'" class="notice" style="margin-bottom: 0">
+              当前范围缺少有效的 app_start 会话分母。计数仍然可用，但崩溃率和无崩溃会话率不可计算。
+            </div>
+            <div v-else class="status-summary-card">
+              <p>比例使用去重后的启动会话作为分母。</p>
+            </div>
+            <dl class="status-summary-list">
+              <div class="status-summary-row">
+                <dt>统计粒度</dt>
+                <dd>{{ filters.interval === 'hour' ? '按小时分桶' : '按天分桶' }}</dd>
+              </div>
+              <div class="status-summary-row">
+                <dt>数据源</dt>
+                <dd>{{ dataSourceLabel }}</dd>
+              </div>
+              <div class="status-summary-row">
+                <dt>已加载问题</dt>
+                <dd>{{ issues.length }} 个</dd>
+              </div>
+            </dl>
+          </template>
         </div>
       </section>
     </div>

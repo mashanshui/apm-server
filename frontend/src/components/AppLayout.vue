@@ -5,21 +5,34 @@ import { useAppStore } from '../stores/apps'
 import { useSessionStore } from '../stores/session'
 import { jankAppSwitchTarget } from '../utils/jankNavigation'
 
+/** 应用壳层入参：进入具体应用工作区时由路由页面提供 appId。 */
 const props = defineProps<{ appId?: string }>()
+/** 当前路由实例，用于导航高亮与查询参数透传。 */
 const route = useRoute()
+/** 路由器实例，用于切换应用和注销跳转。 */
 const router = useRouter()
+/** 应用列表与当前应用状态仓库。 */
 const apps = useAppStore()
+/** 登录会话状态仓库。 */
 const session = useSessionStore()
 
+/** 当前路由对应的应用元数据。 */
 const currentApp = computed(() => apps.apps.find((app) => app.appId === props.appId))
+/** Crash 模块及其深层页面激活态。 */
 const crashActive = computed(() => String(route.name ?? '').startsWith('crash-'))
 /** 详情页也保持 ANR 导航高亮。 */
 const anrActive = computed(() => String(route.name ?? '').startsWith('anr-'))
+/** 卡顿指标分析页面激活态。 */
 const jankMetricsActive = computed(() => route.name === 'jank-metrics')
+/** 内存指标分析页面激活态。 */
 const memoryMetricsActive = computed(() => route.name === 'memory-metrics')
+/** 内存泄漏问题页面激活态。 */
 const memoryLeaksActive = computed(() => route.name === 'memory-leaks')
+/** 卡顿问题及其深层页面激活态。 */
 const jankIssuesActive = computed(() => ['jank-issues', 'jank-issue-events', 'jank-event-detail'].includes(String(route.name ?? '')))
+/** 应用设置页面激活态。 */
 const settingsActive = computed(() => route.name === 'app-settings')
+/** 符号表管理页面激活态。 */
 const symbolsActive = computed(() => route.name === 'app-symbols')
 
 /** 卡顿分析分组的展开状态，允许在当前页面手动收起。 */
@@ -45,21 +58,26 @@ function toggleAnalysisGroup(group: 'jank' | 'memory') {
 
 onMounted(() => {
   if (session.isAuthenticated && apps.apps.length === 0) {
+    console.debug('[AppLayout] 初始化加载可访问应用列表')
     void apps.load()
   }
 })
 
 /** 切换应用时清除符号预填身份，卡顿保留可兼容查询上下文。 */
 function switchApp(event: Event) {
+  /** 下拉框选中的目标应用 ID。 */
   const nextAppId = (event.target as HTMLSelectElement).value
   if (!nextAppId || nextAppId === props.appId) return
   apps.clearCurrent()
+  /** 卡顿页面切换应用时的兼容跳转目标。 */
   const jankTarget = jankAppSwitchTarget(route.name, nextAppId, route.query)
+  /** 最终路由跳转目标。 */
   const target = anrActive.value
     ? { name: 'anr-list', params: { appId: nextAppId } }
     : route.name === 'app-symbols'
     ? { name: 'app-symbols', params: { appId: nextAppId } }
     : (jankTarget ?? { name: 'crash-overview', params: { appId: nextAppId } })
+  console.info('[AppLayout] 切换当前应用上下文', { from: props.appId, to: nextAppId, target })
   void router.push(target)
 }
 
@@ -67,6 +85,7 @@ function switchApp(event: Event) {
 async function logout() {
   try {
     await session.logout()
+    console.info('[AppLayout] 用户已注销并准备跳转登录页')
   } finally {
     apps.clear()
     await router.push({ name: 'login' })
@@ -78,7 +97,11 @@ async function logout() {
   <div class="app-shell">
     <aside class="app-sidebar">
       <RouterLink class="brand" :to="{ name: 'apps' }">
-        <div class="brand-mark">A</div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 13h4l2.5-6 4 11 2.5-5H21" />
+          </svg>
+        </div>
         <div class="brand-copy">
           <strong>Android APM</strong>
           <span>可观测性控制台</span>
@@ -88,11 +111,23 @@ async function logout() {
       <nav aria-label="主导航" class="sidebar-nav">
         <p class="nav-group-label">工作区</p>
         <RouterLink class="nav-link" :to="{ name: 'apps' }">
-          <span class="nav-icon">▦</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+          </span>
           <span>我的应用</span>
         </RouterLink>
         <RouterLink class="nav-link" :to="{ name: 'app-create' }">
-          <span class="nav-icon">＋</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+          </span>
           <span>创建应用</span>
         </RouterLink>
 
@@ -103,7 +138,11 @@ async function logout() {
             :class="{ 'router-link-active': crashActive }"
             :to="{ name: 'crash-overview', params: { appId: props.appId } }"
           >
-            <span class="nav-icon">⌁</span>
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+              </svg>
+            </span>
             <span>Crash</span>
           </RouterLink>
           <RouterLink
@@ -111,7 +150,12 @@ async function logout() {
             :class="{ 'router-link-active': anrActive }"
             :to="{ name: 'anr-list', params: { appId: props.appId } }"
           >
-            <span class="nav-icon">◷</span>
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+            </span>
             <span>ANR</span>
           </RouterLink>
           <button
@@ -122,9 +166,17 @@ async function logout() {
             aria-controls="jank-navigation"
             @click="toggleAnalysisGroup('jank')"
           >
-            <span class="nav-icon" aria-hidden="true">≋</span>
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12h3l2.5-6 4 12 2.5-6H21" />
+              </svg>
+            </span>
             <span>卡顿分析</span>
-            <span class="nav-group-chevron" :class="{ 'is-expanded': jankExpanded }" aria-hidden="true">›</span>
+            <span class="nav-group-chevron" :class="{ 'is-expanded': jankExpanded }" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </span>
           </button>
           <div id="jank-navigation" v-show="jankExpanded" class="nav-submenu">
             <RouterLink
@@ -146,9 +198,18 @@ async function logout() {
             aria-controls="memory-navigation"
             @click="toggleAnalysisGroup('memory')"
           >
-            <span class="nav-icon" aria-hidden="true">▥</span>
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+                <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+              </svg>
+            </span>
             <span>内存分析</span>
-            <span class="nav-group-chevron" :class="{ 'is-expanded': memoryExpanded }" aria-hidden="true">›</span>
+            <span class="nav-group-chevron" :class="{ 'is-expanded': memoryExpanded }" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </span>
           </button>
           <div id="memory-navigation" v-show="memoryExpanded" class="nav-submenu">
             <RouterLink
@@ -167,7 +228,12 @@ async function logout() {
             :class="{ 'router-link-active': settingsActive }"
             :to="{ name: 'app-settings', params: { appId: props.appId } }"
           >
-            <span class="nav-icon">⚙</span>
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+            </span>
             <span>应用设置</span>
           </RouterLink>
           <RouterLink
@@ -175,7 +241,12 @@ async function logout() {
             :class="{ 'router-link-active': symbolsActive }"
             :to="{ name: 'app-symbols', params: { appId: props.appId } }"
           >
-            <span class="nav-icon">↥</span>
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                <path d="M14 2v6h6M12 18v-6M9 15l3-3 3 3" />
+              </svg>
+            </span>
             <span>符号表管理</span>
           </RouterLink>
         </template>
@@ -190,9 +261,9 @@ async function logout() {
     <main class="app-main">
       <header class="app-topbar">
         <div class="topbar-context">
-          <span class="topbar-kicker">ANDROID APM</span>
+          <span class="topbar-kicker">控制台</span>
           <span class="topbar-separator">/</span>
-          <span>{{ props.appId ? (currentApp?.name || props.appId) : '应用工作区' }}</span>
+          <span class="topbar-app-name">{{ props.appId ? (currentApp?.name || props.appId) : '应用工作区' }}</span>
         </div>
         <div class="topbar-actions">
           <label v-if="props.appId" class="app-switcher">
@@ -208,7 +279,11 @@ async function logout() {
             <summary>
               <span class="user-avatar">{{ (session.user?.displayName || 'U').slice(0, 1).toUpperCase() }}</span>
               <span class="user-name">{{ session.user?.displayName || '当前用户' }}</span>
-              <span class="chevron">⌄</span>
+              <span class="chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </span>
             </summary>
             <div class="user-menu-panel">
               <p>{{ session.user?.email }}</p>

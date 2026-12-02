@@ -5,65 +5,60 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { CrashTrendPoint } from '../types/crash'
+import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
 import { formatDate } from '../utils/format'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
+/** Crash 趋势图入参：时间桶列表与当前查询粒度。 */
 const props = defineProps<{
   points: CrashTrendPoint[]
   interval: string
 }>()
 
+/** ECharts 挂载容器引用。 */
 const element = ref<HTMLDivElement | null>(null)
+/** 当前图表实例，卸载时统一释放。 */
 let chart: echarts.ECharts | null = null
 
-function renderChart() {
+/** 渲染 Crash 事件趋势折线与柔和面积填充。 */
+function renderChart(): void {
   if (!chart) {
     return
   }
+  /** 格式化后的时间横轴标签。 */
   const labels = props.points.map((point) => formatDate(point.bucketStart))
+  /** 各时间桶对应的唯一 Crash 事件数。 */
   const values = props.points.map((point) => point.stats.crashEvents)
   chart.setOption({
-    animationDuration: 420,
-    grid: { top: 18, right: 26, bottom: 34, left: 48 },
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: '#16223a',
-      borderColor: '#385174',
-      textStyle: { color: '#e8eef9' },
+    animationDuration: 360,
+    grid: { top: 20, right: 24, bottom: 34, left: 48 },
+    tooltip: buildAxisTooltip({
       formatter: (params: unknown) => {
         const item = Array.isArray(params) ? params[0] as { dataIndex: number; axisValue: string } : null
-        return item ? `${item.axisValue}<br/>Crash 事件：${values[item.dataIndex] ?? 0}` : ''
+        return item ? `${item.axisValue}<br/>Crash 事件：<strong>${values[item.dataIndex] ?? 0}</strong>` : ''
       },
-    },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: labels,
-      axisLine: { lineStyle: { color: '#304462' } },
-      axisLabel: { color: '#7e93b4', fontSize: 10 },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      splitLine: { lineStyle: { color: 'rgba(48, 68, 98, 0.45)' } },
-      axisLabel: { color: '#7e93b4', fontSize: 10 },
-    },
+    }),
+    xAxis: buildCategoryXAxis(labels),
+    yAxis: buildValueYAxis({ minInterval: 1 }),
     series: [{
       name: 'Crash 事件',
       type: 'line',
-      smooth: true,
+      smooth: 0.25,
       symbol: 'circle',
       symbolSize: 6,
+      showSymbol: values.length <= 24,
       data: values,
-      lineStyle: { color: '#65a7ff', width: 3 },
-      itemStyle: { color: '#8cc5ff', borderColor: '#0d172a', borderWidth: 2 },
-      areaStyle: { color: 'rgba(101, 167, 255, 0.15)' },
+      lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
+      itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 2 },
+      areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.16)', 'rgba(14, 98, 208, 0.01)') },
     }],
-  })
+  }, true)
+  console.debug('[TrendChart] Crash 趋势图已渲染', { points: values.length, interval: props.interval })
 }
 
-function resize() {
+/** 视口变化时同步调整画布尺寸。 */
+function resize(): void {
   chart?.resize()
 }
 
@@ -86,5 +81,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="element" class="chart" aria-label="Crash 趋势图" />
+  <div class="chart-wrap">
+    <div ref="element" class="chart" aria-label="Crash 趋势图" />
+  </div>
 </template>

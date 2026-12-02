@@ -48,7 +48,7 @@ const backToIssue = computed(() => contextFilters.value.fingerprint ? ({
 <template>
   <AppLayout :app-id="appId">
     <div class="breadcrumb"><RouterLink :to="backToIssues">卡顿问题分析</RouterLink><template v-if="backToIssue"><span class="breadcrumb-separator">/</span><RouterLink :to="backToIssue">Issue 事件</RouterLink></template><span class="breadcrumb-separator">/</span><span>事件详情</span></div>
-    <header class="page-header"><div><p class="eyebrow">JANK EVENT</p><h1>卡顿事件详情</h1><p class="subtitle">事件 ID <span class="fingerprint" :title="eventId">{{ eventId }}</span></p></div><RouterLink class="button" :to="backToIssue || backToIssues">返回列表</RouterLink></header>
+    <header class="page-header"><div><h1>卡顿事件详情</h1><p class="subtitle">事件 ID <span class="fingerprint" :title="eventId">{{ eventId }}</span></p></div><RouterLink class="button" :to="backToIssue || backToIssues">返回列表</RouterLink></header>
 
     <StatusMessage v-if="detail.error.value" kind="error" :message="detail.error.value" @retry="load" />
     <StatusMessage v-else-if="detail.loading.value" kind="loading" message="正在加载卡顿事件和采样证据…" />

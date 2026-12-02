@@ -5,34 +5,70 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { JankMetric, MetricTrendPoint } from '../types/jank'
+import { buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_PALETTE } from '../utils/chartTheme'
 import { formatDate } from '../utils/format'
 import { buildMetricChartData } from '../utils/jankMetricChart'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
+
+/** 卡顿指标趋势图入参：指标类型与多算法版本时间点。 */
 const props = defineProps<{ metric: JankMetric; points: MetricTrendPoint[] }>()
+/** ECharts 挂载容器引用。 */
 const element = ref<HTMLDivElement | null>(null)
+/** 当前图表实例。 */
 let chart: echarts.ECharts | null = null
+
+/** 渲染多算法版本平均值与分位数趋势，缺失时间桶保持断线。 */
 function render(): void {
   if (!chart) return
+  /** 整理后的时间桶与多序列数据。 */
   const data = buildMetricChartData(props.metric, props.points)
-  const series = data.series.map((item) => ({
+  /** 统一调色板后的折线序列。 */
+  const series = data.series.map((item, index) => ({
     name: item.name,
     type: 'line' as const,
     connectNulls: false,
     showSymbol: true,
+    symbol: 'circle',
     symbolSize: 5,
+    lineStyle: { width: 2 },
+    itemStyle: { color: CHART_PALETTE[index % CHART_PALETTE.length] },
     data: item.data,
   }))
   chart.setOption({
-    animationDuration: 360, grid: { top: 62, right: 28, bottom: 38, left: 58 }, tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', top: 8, textStyle: { color: '#516175', fontSize: 10 } },
-    xAxis: { type: 'category', boundaryGap: false, data: data.buckets.map(formatDate), axisLabel: { color: '#748398', fontSize: 10 } },
-    yAxis: { type: 'value', name: props.metric === 'fps' ? '帧/秒' : '秒/小时前台时长', splitLine: { lineStyle: { color: '#e8edf4' } }, axisLabel: { color: '#748398', fontSize: 10 } },
+    animationDuration: 340,
+    color: [...CHART_PALETTE],
+    grid: { top: 58, right: 24, bottom: 36, left: 56 },
+    tooltip: buildAxisTooltip(),
+    legend: {
+      type: 'scroll',
+      top: 8,
+      left: 12,
+      right: 12,
+      itemWidth: 12,
+      itemHeight: 8,
+      textStyle: { color: '#475569', fontSize: 11 },
+    },
+    xAxis: buildCategoryXAxis(data.buckets.map(formatDate)),
+    yAxis: buildValueYAxis({
+      name: props.metric === 'fps' ? '帧/秒' : '秒/小时前台时长',
+    }),
     series,
   }, true)
+  console.debug('[JankMetricTrendChart] 卡顿指标趋势图已渲染', { metric: props.metric, seriesCount: series.length })
 }
+
+/** 视口变化时同步调整图表尺寸。 */
 function resize(): void { chart?.resize() }
-onMounted(async () => { await nextTick(); if (element.value) { chart = echarts.init(element.value); render(); window.addEventListener('resize', resize) } })
+
+onMounted(async () => {
+  await nextTick()
+  if (element.value) {
+    chart = echarts.init(element.value)
+    render()
+    window.addEventListener('resize', resize)
+  }
+})
 watch(() => [props.metric, props.points], render, { deep: true })
 onBeforeUnmount(() => { window.removeEventListener('resize', resize); chart?.dispose(); chart = null })
 </script>

@@ -63,12 +63,12 @@ async function submit() {
   <AppLayout>
     <div class="breadcrumb"><RouterLink :to="{ name: 'apps' }">我的应用</RouterLink><span class="breadcrumb-separator">/</span><span>创建应用</span></div>
     <header class="page-header page-header-roomy">
-      <div><p class="eyebrow">WORKSPACE / NEW APP</p><h1>创建应用</h1><p class="subtitle">为一个 Android 应用建立独立的 Crash 与卡顿分析边界。</p></div>
+      <div><h1>创建应用</h1><p class="subtitle">为一个 Android 应用建立独立的 Crash 与卡顿分析边界。</p></div>
     </header>
 
     <div class="form-layout">
       <form class="panel app-form" @submit.prevent="submit">
-        <div class="panel-header form-panel-header"><div><h2>应用信息</h2><p>服务端会自动生成 UUID v4 格式的 appId；名称和描述可稍后在设置中修改。</p></div><span class="step-label">01 / 01</span></div>
+        <div class="panel-header form-panel-header"><div><h2>应用信息</h2><p>服务端会自动生成 UUID v4 格式的 appId；名称和描述可稍后在设置中修改。</p></div></div>
         <div v-if="error" class="form-alert" role="alert">{{ error }}</div>
         <div class="field"><label for="app-name">应用名称</label><input id="app-name" v-model="name" maxlength="100" placeholder="例如：测试 Demo" autocomplete="off"><small>可选；留空时使用 Android 包名作为显示名称。</small><p v-if="nameError" class="field-error" role="alert">{{ nameError }}</p></div>
         <div class="field"><label for="app-description">应用描述</label><textarea id="app-description" v-model="description" maxlength="500" rows="4" placeholder="简要说明这个应用或环境" autocomplete="off"></textarea><small>可选，最多 500 个字符。</small><p v-if="descriptionError" class="field-error" role="alert">{{ descriptionError }}</p></div>
@@ -76,7 +76,7 @@ async function submit() {
         <div class="form-actions"><RouterLink class="button" :to="{ name: 'apps' }">取消</RouterLink><button class="button button-primary" type="submit" :disabled="submitting">{{ submitting ? '正在创建…' : '创建应用' }}</button></div>
       </form>
 
-      <aside class="panel form-aside"><p class="eyebrow">APP WORKSPACE</p><h2>创建后你将拥有</h2><ul class="feature-list"><li><span>✓</span><div><strong>系统生成 appId</strong><p>每个应用拥有公开、不可变的 UUID v4 标识。</p></div></li><li><span>✓</span><div><strong>永久 appKey</strong><p>Key 与包名绑定，可在应用设置中随时查看。</p></div></li><li><span>✓</span><div><strong>独立分析边界</strong><p>Crash、卡顿数据和成员权限按应用隔离。</p></div></li></ul><div class="preview-card"><span class="preview-label">APP NAME</span><strong>{{ name.trim() || packageName.trim() || '我的应用' }}</strong><span class="preview-label">PACKAGE NAME</span><code>{{ packageName.trim() || 'com.example.app' }}</code></div></aside>
+      <aside class="panel form-aside"><h2>创建后你将拥有</h2><ul class="feature-list"><li><span>✓</span><div><strong>系统生成 appId</strong><p>每个应用拥有公开、不可变的 UUID v4 标识。</p></div></li><li><span>✓</span><div><strong>永久 appKey</strong><p>Key 与包名绑定，可在应用设置中随时查看。</p></div></li><li><span>✓</span><div><strong>独立分析边界</strong><p>Crash、卡顿数据和成员权限按应用隔离。</p></div></li></ul><div class="preview-card"><span class="preview-label">应用名称</span><strong>{{ name.trim() || packageName.trim() || '我的应用' }}</strong><span class="preview-label">Android 包名</span><code>{{ packageName.trim() || 'com.example.app' }}</code></div></aside>
     </div>
   </AppLayout>
 </template>

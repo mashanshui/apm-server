@@ -5,13 +5,20 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { MemoryMetric, MemoryPercentile, MemoryTrendPoint } from '../types/memory'
+import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
+
+/** 内存指标趋势图入参：指标类型、分位数与 UTC 分桶点位。 */
 const props = defineProps<{ metric: MemoryMetric; percentile: MemoryPercentile; points: MemoryTrendPoint[] }>()
+/** ECharts 挂载容器引用。 */
 const element = ref<HTMLDivElement | null>(null)
+/** 当前图表实例。 */
 let chart: echarts.ECharts | null = null
 
+/** 内存指标展示名称映射。 */
 const names: Record<MemoryMetric, string> = { pss: 'PSS', vss: 'VSS', java_heap: 'Java 堆' }
+/** 分位数对应的字节字段映射。 */
 const fields: Record<MemoryPercentile, keyof MemoryTrendPoint> = {
   p50: 'p50Bytes', p90: 'p90Bytes', p95: 'p95Bytes', p99: 'p99Bytes',
 }
@@ -25,21 +32,53 @@ function formatUtcDate(value: string): string {
   }).format(date)
 }
 
+/** 渲染内存运行峰值分位趋势，空桶保持断线不插值。 */
 function render(): void {
   if (!chart) return
+  /** 当前展示分位数对应的字段名。 */
   const field = fields[props.percentile]
   chart.setOption({
     animationDuration: 300,
-    grid: { top: 30, right: 28, bottom: 38, left: 68 },
-    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => value === null || value === undefined ? '—' : `${(Number(value) / 1_048_576).toFixed(2)} MiB` },
-    xAxis: { type: 'category', boundaryGap: false, data: props.points.map((point) => formatUtcDate(point.bucketStart)), axisLabel: { color: '#748398', fontSize: 10 } },
-    yAxis: { type: 'value', name: 'MiB', axisLabel: { color: '#748398', fontSize: 10, formatter: (value: number) => (value / 1_048_576).toFixed(1) }, splitLine: { lineStyle: { color: '#e8edf4' } } },
-    series: [{ name: `${names[props.metric]} ${props.percentile.toUpperCase()}`, type: 'line', connectNulls: false, showSymbol: true, symbolSize: 5, data: props.points.map((point) => point[field] ?? null) }],
+    grid: { top: 32, right: 24, bottom: 36, left: 64 },
+    tooltip: buildAxisTooltip({
+      valueFormatter: (value: unknown) => value === null || value === undefined ? '—' : `${(Number(value) / 1_048_576).toFixed(2)} MiB`,
+    }),
+    xAxis: buildCategoryXAxis(props.points.map((point) => formatUtcDate(point.bucketStart))),
+    yAxis: buildValueYAxis({
+      name: 'MiB',
+      axisLabel: {
+        color: CHART_COLORS.axisLabel,
+        fontSize: 11,
+        formatter: (value: number) => (value / 1_048_576).toFixed(1),
+      },
+    }),
+    series: [{
+      name: `${names[props.metric]} ${props.percentile.toUpperCase()}`,
+      type: 'line',
+      connectNulls: false,
+      showSymbol: true,
+      symbol: 'circle',
+      symbolSize: 5,
+      lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
+      itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 1.5 },
+      areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.14)', 'rgba(14, 98, 208, 0.01)') },
+      data: props.points.map((point) => point[field] ?? null),
+    }],
   }, true)
+  console.debug('[MemoryMetricTrendChart] 内存指标趋势图已渲染', { metric: props.metric, percentile: props.percentile, points: props.points.length })
 }
 
+/** 视口变化时同步调整图表尺寸。 */
 function resize(): void { chart?.resize() }
-onMounted(async () => { await nextTick(); if (element.value) { chart = echarts.init(element.value); render(); window.addEventListener('resize', resize) } })
+
+onMounted(async () => {
+  await nextTick()
+  if (element.value) {
+    chart = echarts.init(element.value)
+    render()
+    window.addEventListener('resize', resize)
+  }
+})
 watch(() => [props.metric, props.percentile, props.points], render, { deep: true })
 onBeforeUnmount(() => { window.removeEventListener('resize', resize); chart?.dispose(); chart = null })
 </script>

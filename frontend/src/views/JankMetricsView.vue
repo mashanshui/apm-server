@@ -40,7 +40,7 @@ function statusMessage(status: string | undefined): string {
 
 <template>
   <AppLayout :app-id="appId">
-    <header class="page-header"><div><p class="eyebrow">APP / {{ appId }}</p><h1>卡顿指标分析</h1><p class="subtitle">观察场景 FPS 与设备日挂起率，再按白名单维度定位分布差异。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ query.summary.value.dataSource }}</span></header>
+    <header class="page-header"><div><h1>卡顿指标分析</h1><p class="subtitle">观察场景 FPS 与设备日挂起率，再按白名单维度定位分布差异。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ query.summary.value.dataSource }}</span></header>
 
     <div class="metric-tabs" role="tablist" aria-label="卡顿指标类型">
       <button type="button" role="tab" :aria-selected="filters.metric === 'fps'" :class="{ active: filters.metric === 'fps' }" @click="switchMetric('fps')"><strong>场景 FPS</strong><span>帧/秒，分位数从高到低解释</span></button>

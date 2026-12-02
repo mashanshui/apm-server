@@ -49,7 +49,7 @@ const overviewRange = computed(() => query.overview.value
 <template>
   <AppLayout :app-id="appId">
     <header class="page-header">
-      <div><p class="eyebrow">APP / {{ appId }}</p><h1>卡顿问题分析</h1><p class="subtitle">从精确消息耗时趋势定位 Issue，再下钻到采样估算证据。</p></div>
+      <div><h1>卡顿问题分析</h1><p class="subtitle">从精确消息耗时趋势定位 Issue，再下钻到采样估算证据。</p></div>
       <div class="page-header-badges"><span v-if="query.overview.value" class="badge badge-success">数据源 · {{ query.overview.value.dataSource }}</span><span v-if="overviewRange" class="badge">{{ overviewRange }}</span></div>
     </header>
 

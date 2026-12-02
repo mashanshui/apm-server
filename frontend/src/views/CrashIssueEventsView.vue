@@ -64,7 +64,6 @@ function backToOverview() {
 
     <header class="page-header">
       <div>
-        <p class="eyebrow">CRASH ISSUE</p>
         <h1>问题事件</h1>
         <p class="subtitle">指纹 <span class="fingerprint">{{ fingerprint }}</span></p>
       </div>

@@ -100,7 +100,7 @@ onBeforeUnmount(() => {
 <template>
   <AppLayout :app-id="appId">
     <header class="page-header">
-      <div><p class="eyebrow">STABILITY / ANR</p><h1>ANR 事件</h1><p class="subtitle">查看已确认的应用无响应事件及原进程诊断现场。</p></div>
+      <div><h1>ANR 事件</h1><p class="subtitle">查看已确认的应用无响应事件及原进程诊断现场。</p></div>
     </header>
     <form class="panel filter-panel" @submit.prevent="applyFilters">
       <div class="filter-grid">
@@ -137,5 +137,5 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.anr-stats { grid-template-columns: repeat(2, minmax(0, 220px)); }
+.anr-stats { grid-template-columns: repeat(2, minmax(0, 260px)); }
 </style>

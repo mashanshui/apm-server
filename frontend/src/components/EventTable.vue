@@ -41,7 +41,7 @@ const emit = defineEmits<{
             </td>
             <td>{{ event.appVersion }} / {{ event.buildId }}</td>
             <td>{{ event.deviceModel }} / Android {{ event.osVersion }}</td>
-            <td>{{ event.exceptionType || '未知异常' }}</td>
+            <td class="issue-exception-cell">{{ event.exceptionType || '未知异常' }}</td>
             <td>
               <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">
                 {{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}

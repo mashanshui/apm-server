@@ -164,7 +164,6 @@ onBeforeUnmount(() => {
 
     <header class="page-header">
       <div>
-        <p class="eyebrow">CRASH EVENT</p>
         <h1>事件详情</h1>
         <p class="subtitle">事件 ID <span class="fingerprint">{{ eventId }}</span></p>
       </div>

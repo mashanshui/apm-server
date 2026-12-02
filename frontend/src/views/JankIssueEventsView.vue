@@ -36,7 +36,7 @@ const backToIssues = computed(() => ({ name: 'jank-issues', params: { appId: app
 <template>
   <AppLayout :app-id="appId">
     <div class="breadcrumb"><RouterLink :to="backToIssues">卡顿问题分析</RouterLink><span class="breadcrumb-separator">/</span><span>Issue 事件</span></div>
-    <header class="page-header"><div><p class="eyebrow">JANK ISSUE</p><h1>Issue 事件列表</h1><p class="subtitle">指纹 <span class="fingerprint" :title="fingerprint">{{ fingerprint }}</span></p></div><RouterLink class="button" :to="backToIssues">返回问题列表</RouterLink></header>
+    <header class="page-header"><div><h1>Issue 事件列表</h1><p class="subtitle">指纹 <span class="fingerprint" :title="fingerprint">{{ fingerprint }}</span></p></div><RouterLink class="button" :to="backToIssues">返回问题列表</RouterLink></header>
     <JankFilterBar :model-value="filters" :loading="query.loading.value" :show-fingerprint="false" @submit="applyFilters" />
     <StatusMessage v-if="query.error.value" kind="error" :message="query.error.value" @retry="query.load" />
     <section v-else class="panel">
