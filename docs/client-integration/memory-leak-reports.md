@@ -1,6 +1,6 @@
 # 内存泄漏报告客户端接入
 
-当前 Android SDK 在 KOOM 生成报告后，只把 `metadata` 与完整 `report` 文件写入持久队列并上传；HPROF 按 KOOM 回调约定在本地清理，不进入当前 SDK 上传接口。实现与设备边界见 [Android 内存泄漏专题](../../android/docs/knowledge-base/14-Activity内存泄漏检测与OOM触发.md)。
+当前 Android SDK 通过全量或独立 Leak 入口启用 KOOM 的 Activity 重检和既有内存压力检测。`MemoryLeakConfig` 只保留 `enabled` 开关，原 APM Activity 重检参数已移除；默认重检策略由 KOOM 管理。KOOM 成功分析后，SDK 才把 `metadata` 与完整 `report` 文件写入持久队列并上传；HPROF 按 KOOM 回调约定在本地清理，不进入当前 SDK 上传接口。实现与设备边界见 [Android 内存泄漏专题](../../android/docs/knowledge-base/14-Activity内存泄漏检测与OOM触发.md)。
 
 服务端协议另允许自定义调用方在同次 multipart 请求中携带可选 `hprof`，只受限保存、不解析；这不代表现有 SDK 已支持 HPROF 上传。完整 part、字段和限制由[内存泄漏报告 API](../api/memory-leak-reports-api.md#上报报告)维护。公共身份、App Key 和隐私规则见[客户端接入入口](README.md)。
 

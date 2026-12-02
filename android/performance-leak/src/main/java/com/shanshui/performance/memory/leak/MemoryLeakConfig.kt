@@ -1,46 +1,10 @@
 package com.shanshui.performance.memory.leak
 
-/** Activity 泄漏检测与 KOOM dump 联动配置。 */
+/** 控制 KOOM Activity 泄漏检测及报告上传。 */
 data class MemoryLeakConfig(
     /** 是否启用 Activity 检测；Leak 注册时分析进程准备仍会执行。 */
     val enabled: Boolean = true,
-    /** 前台扫描间隔。 */
-    val foregroundScanIntervalMillis: Long = 60_000L,
-    /** 后台扫描间隔。 */
-    val backgroundScanIntervalMillis: Long = 20L * 60L * 1_000L,
-    /** 每个 Activity 的最大重检次数。 */
-    val maxRecheckCount: Int = 10,
-    /** GC 到重检的延迟。 */
-    val gcDelayMillis: Long = 2_000L,
-    /** 调试器连接时是否跳过检测。 */
-    val skipWhenDebuggerConnected: Boolean = true,
-) {
-    /** 校验 Activity 泄漏配置范围。 */
-    init {
-        require(foregroundScanIntervalMillis in 1L..MAX_SCAN_INTERVAL_MILLIS) {
-            "memoryLeak foregroundScanIntervalMillis is outside supported range"
-        }
-        require(backgroundScanIntervalMillis in 1L..MAX_SCAN_INTERVAL_MILLIS) {
-            "memoryLeak backgroundScanIntervalMillis is outside supported range"
-        }
-        require(maxRecheckCount in 1..MAX_RECHECK_COUNT) {
-            "memoryLeak maxRecheckCount must be between 1 and $MAX_RECHECK_COUNT"
-        }
-        require(gcDelayMillis in 1L..MAX_GC_DELAY_MILLIS) {
-            "memoryLeak gcDelayMillis is outside supported range"
-        }
-    }
-
-    /** Leak 配置边界常量。 */
-    companion object {
-        /** 扫描间隔最大值。 */
-        const val MAX_SCAN_INTERVAL_MILLIS = 7L * 24L * 60L * 60L * 1_000L
-        /** 重检次数最大值。 */
-        const val MAX_RECHECK_COUNT = 100
-        /** GC 延迟最大值。 */
-        const val MAX_GC_DELAY_MILLIS = 5L * 60L * 1_000L
-    }
-}
+)
 
 /** Leak report 上传所需的共享服务配置。 */
 internal data class LeakServiceConfig(

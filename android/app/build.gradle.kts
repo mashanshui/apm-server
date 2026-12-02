@@ -136,6 +136,12 @@ val performanceBaseUrl = providers.gradleProperty("performance.baseUrl").getOrEl
 val performanceMemoryJointTest = providers.gradleProperty("performance.memoryJointTest").map(String::toBoolean).getOrElse(false)
 /** 显式联调构建使用独立应用 ID，并关闭其他监控能力。 */
 val performanceAnrAcceptance = providers.gradleProperty("performance.anrAcceptance").map(String::toBoolean).getOrElse(false)
+/** 显式启用 Leak 隔离验收，短间隔只用于 Debug 测试接线。 */
+val performanceLeakAcceptance = providers.gradleProperty("performance.leakAcceptance").map(String::toBoolean).getOrElse(false)
+
+check(!(performanceAnrAcceptance && performanceLeakAcceptance)) {
+    "ANR 和 Leak 隔离验收不能同时启用"
+}
 
 android {
     namespace = "com.shanshui.performance"
@@ -167,6 +173,7 @@ android {
         buildConfigField("String", "PERFORMANCE_BASE_URL", buildConfigString(performanceBaseUrl))
         buildConfigField("boolean", "PERFORMANCE_MEMORY_JOINT_TEST", performanceMemoryJointTest.toString())
         buildConfigField("boolean", "PERFORMANCE_ANR_ACCEPTANCE", performanceAnrAcceptance.toString())
+        buildConfigField("boolean", "PERFORMANCE_LEAK_ACCEPTANCE", performanceLeakAcceptance.toString())
     }
 
     externalNativeBuild {
@@ -190,6 +197,7 @@ android {
         debug {
             // 联调包使用独立应用 ID，避免覆盖设备中已有的示例应用。
             if (performanceAnrAcceptance) applicationIdSuffix = ".anraccept"
+            if (performanceLeakAcceptance) applicationIdSuffix = ".leaktest"
         }
         release {
             if (performanceAnrAcceptance) {

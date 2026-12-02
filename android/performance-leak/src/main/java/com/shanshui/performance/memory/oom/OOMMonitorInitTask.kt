@@ -1,160 +1,143 @@
 package com.shanshui.performance.memory.oom
 
-import android.app.Application
 import android.app.ActivityManager
+import android.app.Application
 import android.os.Build
-import com.shanshui.performance.memory.leak.MemoryLeakReportReporter
 import com.kwai.koom.base.DefaultInitTask
 import com.kwai.koom.base.MonitorLog
 import com.kwai.koom.base.MonitorManager
+import com.kwai.koom.base.sdkVersionMatch
+import com.kwai.koom.javaoom.monitor.ActivityLeakConfig
 import com.kwai.koom.javaoom.monitor.OOMHprofUploader
 import com.kwai.koom.javaoom.monitor.OOMMonitor
 import com.kwai.koom.javaoom.monitor.OOMMonitorConfig
 import com.kwai.koom.javaoom.monitor.OOMReportUploader
+import com.shanshui.performance.memory.leak.LeakReportSink
+import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
+/** 初始化 KOOM 并为本次 Leak 组件取得独立的监控和报告绑定。 */
 object OOMMonitorInitTask {
+    /** 日志标签。 */
     private const val TAG = "OOMMonitorInitTask"
+    /** KOOM 独立分析进程名称后缀。 */
     private const val KOOM_HEAP_ANALYSIS_PROCESS_SUFFIX = ":heap_analysis"
+    /** 原有 OOM 采样循环的启动延迟。 */
     private const val LOOP_START_DELAY_MILLIS = 5_000L
+    /** 串行化进程内的公共配置和监控配置注册。 */
     private val stateLock = Any()
+    /** 当前进程是否已完成 KOOM 公共配置。 */
     private val baseInitialized = AtomicBoolean(false)
+    /** 是否已经向 KOOM 注册本模块的监控配置。 */
     private val configRegistered = AtomicBoolean(false)
-    private val loopStarted = AtomicBoolean(false)
-    private val reportReporter = AtomicReference<MemoryLeakReportReporter?>()
+
+    /** 沿用既有 OOM 阈值，同时由 KOOM 开启 Activity 检测。 */
     private val monitorConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OOMMonitorConfig.Builder()
-            .setThreadThreshold(50) //50 only for test! Please use default value!
-            .setFdThreshold(300) // 300 only for test! Please use default value!
-            .setHeapThreshold(0.9f) // 0.9f for test! Please use default value!
-            .setVssSizeThreshold(1_000_000) // 1_000_000 for test! Please use default value!
-            .setMaxOverThresholdCount(1) // 1 for test! Please use default value!
-            .setAnalysisMaxTimesPerVersion(3) // Consider use default value！
-            .setAnalysisPeriodPerVersion(15 * 24 * 60 * 60 * 1000) // Consider use default value！
-            .setLoopInterval(5_000) // 5_000 for test! Please use default value!
+            .setThreadThreshold(50)
+            .setFdThreshold(300)
+            .setHeapThreshold(0.9f)
+            .setVssSizeThreshold(1_000_000)
+            .setMaxOverThresholdCount(1)
+            .setAnalysisMaxTimesPerVersion(3)
+            .setAnalysisPeriodPerVersion(15 * 24 * 60 * 60 * 1000)
+            .setLoopInterval(5_000)
             .setEnableHprofDumpAnalysis(true)
+            .setActivityLeakConfig(ActivityLeakConfig(enabled = true))
             .setHprofUploader(object : OOMHprofUploader {
+                /** HPROF 仅用于本地分析，完成后按既有约定清理。 */
                 override fun upload(file: File, type: OOMHprofUploader.HprofType) {
-                    // 本阶段不上传 HPROF；按 KOOM 回调约定清理本地大文件。
                     if (file.exists() && !file.delete()) {
-                        MonitorLog.e("OOMMonitor", "unable to delete ignored hprof ${file.name}")
-                    }
-                }
-            })
-            .setReportUploader(object : OOMReportUploader {
-                override fun upload(file: File, content: String) {
-                    val reporter = reportReporter.get()
-                    if (reporter == null) {
-                        MonitorLog.e("OOMMonitor", "memory leak report uploader is unavailable")
-                        return
-                    }
-                    if (!reporter.enqueueReport(file, content)) {
-                        MonitorLog.e("OOMMonitor", "unable to enqueue report ${file.name}")
+                        MonitorLog.e(TAG, "unable to delete local hprof ${file.name}")
+                    } else {
+                        MonitorLog.i(TAG, "local hprof cleanup completed")
                     }
                 }
             })
             .build()
     }
 
-    /** 与 KOOM DefaultInitTask 的 sdkVersionMatch 保持一致，只接受 API 21..36。 */
-    internal fun isSupported(): Boolean {
-        return Build.VERSION.SDK_INT in Build.VERSION_CODES.LOLLIPOP..36
+    /** 与 KOOM 的系统版本及已有宿主配置检查保持一致。 */
+    internal fun isSupported(): Boolean =
+        Build.VERSION.SDK_INT in Build.VERSION_CODES.LOLLIPOP..36 &&
+            (!MonitorManager.isCommonConfigInitialized() || sdkVersionMatch())
+
+    /** 判断当前进程是否为 KOOM 独立分析进程。 */
+    internal fun isHeapAnalysisProcess(application: Application): Boolean =
+        currentProcessName() == application.packageName + KOOM_HEAP_ANALYSIS_PROCESS_SUFFIX
+
+    /** 仅允许主进程创建上传队列和监控会话。 */
+    internal fun isMainProcess(application: Application): Boolean =
+        currentProcessName() == application.packageName
+
+    /** 获取兼容 API 21 的进程名称。 */
+    private fun currentProcessName(): String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Application.getProcessName()
+    } else {
+        val processInfo = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(processInfo)
+        processInfo.processName
     }
 
-    /** 判断 KOOM HeapAnalysisService 使用的独立进程。 */
-    internal fun isHeapAnalysisProcess(application: Application): Boolean {
-        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Application.getProcessName()
-        } else {
-            val processInfo = ActivityManager.RunningAppProcessInfo()
-            ActivityManager.getMyMemoryState(processInfo)
-            processInfo.processName
-        }
-        return processName == application.packageName + KOOM_HEAP_ANALYSIS_PROCESS_SUFFIX
-    }
-
-    /**
-     * 确保当前进程具备 KOOM 的公共配置。
-     *
-     * KOOM 的 HeapAnalysisService 运行在独立的 :heap_analysis 进程，
-     * 该进程不会进入主进程的 OOMMonitor 配置注册流程，但分析文件初始化
-     * 仍会读取 MonitorManager.commonConfig，因此必须先执行 DefaultInitTask。
-     * 这里只初始化 CommonConfig，不注册监控配置，也不启动 OOM 循环。
-     */
+    /** 分析进程只准备 CommonConfig，不注册监控、回调或上传队列。 */
     internal fun ensureCommonConfig(application: Application) {
+        synchronized(stateLock) { ensureCommonConfigLocked(application) }
+    }
+
+    /** 绑定本次报告接收方并启动本组件拥有的 KOOM 监控。 */
+    internal fun init(application: Application, reporter: LeakReportSink): Closeable {
         synchronized(stateLock) {
-            if (!baseInitialized.compareAndSet(false, true)) {
-                return
+            ensureCommonConfigLocked(application)
+            if (configRegistered.compareAndSet(false, true)) {
+                try {
+                    MonitorManager.addMonitorConfig(monitorConfig)
+                } catch (throwable: Throwable) {
+                    configRegistered.set(false)
+                    throw throwable
+                }
             }
-            try {
-                DefaultInitTask.init(application)
+            val receiver = KoomReportReceiver(reporter)
+            return try {
+                OOMMonitor.startOwnedLoop(receiver, LOOP_START_DELAY_MILLIS).also {
+                    MonitorLog.i(TAG, "KOOM monitoring session started")
+                }
             } catch (throwable: Throwable) {
-                baseInitialized.set(false)
+                MonitorLog.e(TAG, "unable to start KOOM session type=${throwable.javaClass.simpleName}")
                 throw throwable
             }
         }
     }
 
-    internal fun init(application: Application, reporter: MemoryLeakReportReporter) {
-        reportReporter.set(reporter)
-        try {
-            synchronized(stateLock) {
-                // DefaultInitTask 会初始化 KOOM CommonConfig 和 loop Handler；同一进程只执行一次。
-                ensureCommonConfigLocked(application)
-                // MonitorManager 自身也会去重，这里的原子状态保证不会重复构造或注册配置。
-                if (configRegistered.compareAndSet(false, true)) {
-                    try {
-                        MonitorManager.addMonitorConfig(monitorConfig)
-                    } catch (throwable: Throwable) {
-                        configRegistered.set(false)
-                        throw throwable
-                    }
-                }
-            }
-
-            // stopLoop 只停止本次循环，不重置 KOOM 的进程级 mHasDumped。
-            OOMMonitor.startLoop(true, false, LOOP_START_DELAY_MILLIS)
-            loopStarted.set(true)
-        } catch (throwable: Throwable) {
-            reportReporter.compareAndSet(reporter, null)
-            reporter.close()
-            MonitorLog.e(TAG, "unable to start OOM monitor loop type=${throwable.javaClass.simpleName}")
-            throw throwable
-        }
-    }
-
-    /** 调用方已经持有 [stateLock] 时使用，避免重复加锁。 */
+    /** 调用方持有状态锁时初始化 KOOM 的公共配置。 */
     private fun ensureCommonConfigLocked(application: Application) {
-        if (!baseInitialized.compareAndSet(false, true)) {
-            return
-        }
+        if (!baseInitialized.compareAndSet(false, true)) return
         try {
-            DefaultInitTask.init(application)
+            DefaultInitTask.ensureInitialized(application)
+            MonitorLog.i(TAG, "KOOM common configuration ready")
         } catch (throwable: Throwable) {
             baseInitialized.set(false)
             throw throwable
         }
     }
+}
 
-    /** 停止 KOOM 后台循环并关闭报告上传器；不会触碰 KOOM 的进程级 dump 状态。 */
-    fun stop() {
-        if (loopStarted.compareAndSet(true, false)) {
-            runCatching { OOMMonitor.stopLoop() }
-                .onFailure {
-                    MonitorLog.e(TAG, "unable to stop OOM monitor loop type=${it.javaClass.simpleName}")
-                }
+/** 与单次 KOOM 监控会话绑定的报告回调。 */
+internal class KoomReportReceiver(
+    /** 只引用创建本回调时的 reporter。 */
+    private val reporter: LeakReportSink,
+    /** 记录入队结果，不输出报告正文。 */
+    private val logOutcome: (Boolean) -> Unit = { accepted ->
+        if (accepted) {
+            MonitorLog.i("OOMMonitorInitTask", "KOOM report accepted by the local queue")
+        } else {
+            MonitorLog.e("OOMMonitorInitTask", "unable to enqueue KOOM report")
         }
-        reportReporter.getAndSet(null)?.let { reporter ->
-            runCatching { reporter.close() }
-                .onFailure {
-                    MonitorLog.e(TAG, "unable to close memory leak report uploader")
-                }
-        }
-    }
-
-    fun dump() {
-        OOMMonitor.dumpAndAnalysis()
+    },
+) : OOMReportUploader {
+    /** 将完整报告交给本次 reporter；入队失败时不自行删除原文件。 */
+    override fun upload(file: File, content: String) {
+        val accepted = runCatching { reporter.enqueueReport(file, content) }.getOrDefault(false)
+        logOutcome(accepted)
     }
 }

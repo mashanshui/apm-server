@@ -1,115 +1,35 @@
 # Activity 内存泄漏检测与 OOM 触发
 
-
-## 2026-09-22 模块化说明
-
-当前 Activity 泄漏实现归属 `performance-leak`；KOOM 只在该模块内部转换和调用，SDK 公开层不暴露 KOOM 类型。
 [返回导航](README.md)
 
 ## 状态与范围
 
-本文描述 `memoryLeak` 配置、Activity 销毁后的弱引用重检，以及确认疑似泄漏后与 KOOM 的
-dump 联动和 report JSON 持久上传。本功能不解析 HPROF；HTTP 请求只发送服务端要求的
-metadata 与 report，原始 HPROF 只在本地回调中清理。
+`performance-leak` 负责装配 KOOM、绑定成功报告回调及管理独立的报告队列。Activity 生命周期监听、弱引用重检、内存压力检测和堆分析由独立仓库中的 KOOM 实现；APM 公开配置不暴露 KOOM 类型。本链路不生成运行期内存峰值事件，也不使用指标队列。
 
-## 配置默认值与限制
+## 配置与接入
 
-`PerformanceConfig.memoryLeak` 默认开启，默认值和校验来自 `MemoryLeakConfig`：
+全量 SDK 的 `PerformanceConfig.memoryLeak` 默认启用；独立接入使用 `LeakComponent` 和 `MemoryLeakConfig`。APM 的 `MemoryLeakConfig` 只提供 `enabled`，原 `foregroundScanIntervalMillis`、`backgroundScanIntervalMillis`、`maxRecheckCount`、`gcDelayMillis` 和 `skipWhenDebuggerConnected` 参数已移除，迁移时应删除这些调用参数。
 
-| 字段 | 默认值 | 校验与含义 |
-| --- | --- | --- |
-| `enabled` | `true` | 是否启用 Activity 泄漏检测与 KOOM 联动 |
-| `foregroundScanIntervalMillis` | `60000` | 前台扫描周期，范围 `1ms..7 天` |
-| `backgroundScanIntervalMillis` | `1200000` | 后台扫描周期，范围 `1ms..7 天` |
-| `maxRecheckCount` | `10` | 单个 Activity 最大重检次数，范围 `1..100` |
-| `gcDelayMillis` | `2000` | Activity 销毁后到首次 GC/检查的延迟，范围 `1ms..5 分钟` |
-| `skipWhenDebuggerConnected` | `true` | 调试器连接时只推迟到期候选 |
+APM 启用 Leak 时在内部开启 KOOM 的 Activity 检测，使用 KOOM 默认值：首次检查延迟 2 秒，前台重检间隔 60 秒、后台 20 分钟，最多 10 次，连接调试器时延期。独立接入 KOOM 时 Activity 检测默认关闭。KOOM 自身配置不属于 APM 的公开配置；默认值与验证边界以相应 KOOM 制品和源码为准。
 
-`gcDelayMillis` 从 `onActivityDestroyed` 入队时开始计时，表示销毁后的首次 GC/检查延迟，
-不是 GC 后再等待 2 秒。扫描在 `activity-leak-watcher` 的 `HandlerThread` 上执行 GC，随后
-等待约 100ms 再执行 finalization；这个约 100ms 的内部间隔不要与销毁后的 2 秒延迟混淆。
+## 初始化与检测
 
-## 初始化与调用链
+主进程满足 Android API 21..36 和 KOOM 版本条件且 Leak 开启时，APM 创建报告上传器，初始化 KOOM 的公共配置和监控配置，绑定本次成功报告回调，并启动本组件拥有的 KOOM 会话。原有 OOM 采样循环以 5 秒延迟启动。KOOM 的 Activity 监听在生命周期回调中只记录弱引用，后台执行 GC 和有界重检；弱引用清除后移除候选，持续滞留时申请转储。调试器跳过时只延期，不累计重检次数。
 
-SDK 只在主进程且 Android API 21..36 时创建这条链路；`memoryLeak.enabled=false`、子进程或
-不支持的 API 范围都会跳过，不影响其他组件的初始化。完整调用链为：
+KOOM 的 Activity 和内存压力路径及手动请求共享进程级新转储入口；检查分析开关和磁盘条件后，获准请求消耗一次额度并固定原因及报告接收方。Activity 路径使用 `runningInfo.dumpReason=activity_retained`。关闭或重建监控不会重置已消耗的进程额度；恢复旧 HPROF 不消耗新转储额度。
 
-```text
-PerformanceSdk.initialize
-  → PerformanceComponentFactory.isMemoryLeakAvailable
-  → PerformanceComponentFactory.initializeKoom
-  → MemoryLeakReportReporter：恢复队列并启动上传调度
-  → OOMMonitorInitTask.init
-  → PerformanceComponentFactory.initializeMemoryLeak
-  → ActivityLeakWatcher
-  → OOMMonitorInitTask.dump
-  → OOMMonitor.dumpAndAnalysis()
-```
+KOOM 的 `HeapAnalysisService` 在 `:heap_analysis` 独立进程执行。已注册 Leak 的 APM 入口在该进程只准备 KOOM `CommonConfig`，不创建主进程监控、报告回调或 APM 上传队列，即使 Leak 关闭也保留必要准备。
 
-`OOMMonitorInitTask.init` 负责 KOOM CommonConfig、监控配置和 OOM 循环初始化；本 SDK 启动的
-循环延迟 5 秒开始。`OOMReportUploader.upload` 回调把 report 和 metadata 原子写入
-`noBackupFilesDir/performance-memory-leak-reporter` 后触发后台上传；回调不打印完整 report，
-也不在 KOOM 线程执行网络 IO。
+## 关闭、回滚与报告上传
 
-KOOM 的 `HeapAnalysisService` 运行在独立的 `:heap_analysis` 进程。该进程也会执行宿主的
-`Application.onCreate`，SDK 入口会先调用 `OOMMonitorInitTask.ensureCommonConfig()`，只补齐
-KOOM 的 `CommonConfig`，不注册 OOM 监控配置、不启动循环。这样 `OOMFileManager` 在分析服务中
-读取 `MonitorBuildConfig.VERSION_NAME` 时不会访问未初始化的 `MonitorManager.commonConfig`。
+APM 关闭时先关闭本次 KOOM 句柄，解除绑定并停止自己拥有的监控，再关闭本次报告上传器；初始化失败只清理本次持有资源。被解除绑定的在途分析不会把结果交给后续注册的新接收方。尚未确认的报告保留在磁盘，后续初始化恢复。
 
-## Activity 生命周期与重检
+KOOM 分析成功后将完整 JSON 交给本次 APM 接收方，APM 补齐共享运行身份并先落盘，再在后台通过 `POST /ingest/v1/memory-reports` 上传 `metadata` 和 `report` 两个 JSON part；当前 SDK 不上传 HPROF。report 成功入队后删除原始 JSON，失败时保留原文件；HPROF 由本地回调按原策略清理。只有 HTTP 200、响应 eventId 一致且状态为 `accepted` 或 `duplicate` 才删除队列项。客户端步骤和服务端契约分别见[客户端接入](../../../docs/client-integration/memory-leak-reports.md)和[内存报告 API](../../../docs/api/memory-leak-reports-api.md)。
 
-`ActivityLeakWatcher` 注册 `Application.ActivityLifecycleCallbacks`。生命周期回调只做轻量的
-前后台状态维护和候选入队：
+## 验证与限制
 
-1. `onActivityDestroyed` 为销毁的 Activity 创建 `WeakReference` 候选；同一仍存活对象不会重复入队。
-2. 到期任务在专用 `HandlerThread` 上执行 GC、约 100ms 等待和 finalization，然后读取弱引用。
-3. 弱引用已清除的候选移除；仍存活的候选增加重检次数，并按当前前台/后台扫描周期继续调度。
-4. 达到 `maxRecheckCount` 时先移除候选，再调用泄漏回调，避免同一候选重复触发 KOOM。
+迁移验收在 Pixel_6、Android 15/API 35、arm64 模拟器上覆盖正常销毁、故意滞留及受控线程压力；Activity 路径使用仅限 Debug 验收的短间隔，Release 混淆消费者使用线程压力。隔离本机 HTTP 服务使用真实 KOOM 报告验证 `accepted`、确认丢失后重启恢复、原 eventId 重试及 `duplicate` 清理，不代表生产服务或 ClickHouse 验收。
 
-`skipWhenDebuggerConnected=true` 时，到期扫描只推迟候选，不执行 GC、重检或 dump。检测器只保存
-弱引用，不会因候选队列延长 Activity 生命周期。
+验收使用的 KOOM `2.2.5-activity-fix-local` 和 APM `1.0.0-activity-fix-local` 是 Maven Local 版本；当前构建声明 KOOM `2.2.5`，本机该版本的 Java Leak AAR 和源码包与前述修复版本的对应文件校验值一致。远程发布与该坐标下全链路设备验收没有据此确认。默认 10 次重检时序、实体设备和更多 API/ROM 仍待验证。测试地图及证据边界见[构建测试](11-构建测试与本地发布.md#设备与跨端证据入口)。
 
-## 关闭、回滚与 KOOM 限制
-
-`ActivityLeakWatcher.close()` 注销 Activity 生命周期回调，清空弱引用候选，取消待执行任务，
-停止并等待其 `HandlerThread`。`PerformanceSdk.close()` 或初始化回滚随后停止本 SDK 启动的
-KOOM 循环；这些操作不会重置 KOOM 的进程级 dump 状态。
-
-KOOM 的 `mHasDumped` 保证同一进程最多执行一次 HPROF dump/analysis 尝试。第一次
-`OOMMonitor.dumpAndAnalysis()` 设置该标记后，后续监控循环、泄漏回调或手动触发都会被跳过；
-关闭后在同一进程重新初始化也不能再次 dump。SDK 关闭时停止上传调度器，但不会删除尚未
-收到服务端 `accepted`/`duplicate` 的 report 队列项。
-
-## Report 上传
-
-服务端接收接口为 `POST /ingest/v1/memory-reports`。每个任务包含两个 JSON multipart part：
-`metadata` 和 `report`，metadata 使用 SDK 进程级 `sessionId`/UUID v4 `processId`，App Key 由公共
-网络拦截器写入 `X-App-Key`；请求中不包含 `hprof`。
-`eventId` 在首次入队时生成，网络重试沿用同一个 ID 和身份字段。HTTP 200 且响应状态为 `accepted` 或
-`duplicate` 才确认删除队列项；网络异常、超时和 503 保留原内容重试，400、401、403、409、
-413、415 进入 dead-letter。
-
-报告上限为 2 MiB，队列配额为 20 MiB，任务保留 7 天，最多重试 10 次。report 入队成功后
-删除 KOOM 原始 JSON；HPROF uploader 不上传文件，只按 KOOM 回调约定删除本地 HPROF。
-字段和服务端校验以平台根的[内存泄漏报告 API](../../../docs/api/memory-leak-reports-api.md)为准。
-
-## 验证边界
-
-`:performance-leak:testDebugUnitTest` 本轮通过，覆盖 multipart 请求、accepted/duplicate、队列恢复、
-重试和永久错误隔离。旧 `:nativelib:connectedDebugAndroidTest` 设备记录仅作历史背景；本轮模块化后的
-`:app:connectedReleaseAndroidTest` 已在 Pixel 4 XL/API 33 完成 9/9，包含真实 KOOM report 产物、
-`:heap_analysis` 分析进程和本地 report 入队。旧测试仍为 6/6；该测试使用 fake callback 验证真实 Activity 生命周期、后台回调和 close 清理，
-未执行真实 KOOM dump。
-
-2026-09-12 已在 Huawei EML-AL00 / Android API 29 上使用示例快速配置完成真实设备烟测：泄漏确认、
-KOOM HPROF dump、`:heap_analysis` 进程建索引、Activity 静态引用路径分析和 JSON 输出均有 Logcat
-证据，且未再出现 `commonConfig` 未初始化异常。本轮未等待默认配置的第 10 次重检，也未验证真实
-服务端接收结果，因此不能表述为默认时序、长期设备兼容或完整服务端联调已通过。
-
-源码入口：[PerformanceSdk](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceSdk.kt)、
-[PerformanceComponentFactory](../../performance-core/src/main/java/com/shanshui/performance/core/PerformanceComponent.kt)、
-[ActivityLeakWatcher](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/ActivityLeakWatcher.kt)、
-[MemoryLeakReportReporter](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakReportReporter.kt)、
-[MemoryLeakReportStore](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakReportStore.kt)、
-[OOMMonitorInitTask](../../performance-leak/src/main/java/com/shanshui/performance/memory/oom/OOMMonitorInitTask.kt)、
-[MemoryLeakConfig](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceConfig.kt)。
+源码入口：[LeakComponent](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/LeakComponent.kt)、[MemoryLeakConfig](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakConfig.kt)、[OOMMonitorInitTask](../../performance-leak/src/main/java/com/shanshui/performance/memory/oom/OOMMonitorInitTask.kt)、[MemoryLeakReportReporter](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakReportReporter.kt)。

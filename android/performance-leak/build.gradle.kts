@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.koom.java.leak)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

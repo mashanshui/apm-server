@@ -16,7 +16,7 @@ lifecycleCommonJvm = "2.8.7"
 retrofit = "2.11.0"
 okhttp = "4.12.0"
 kotlinxCoroutines = "1.8.1"
-koomJavaLeak = "2.2.4"
+koomJavaLeak = "2.2.5"
 rheaInhouse = "1.0.4"
 
 [libraries]

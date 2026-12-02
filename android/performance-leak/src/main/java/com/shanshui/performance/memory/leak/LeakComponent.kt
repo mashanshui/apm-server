@@ -6,27 +6,31 @@ import com.shanshui.performance.memory.oom.OOMMonitorInitTask
 import com.shanshui.performance.network.LeakNetworkClientFactory
 import com.shanshui.performance.network.TransportSession
 import java.io.Closeable
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** KOOM 生命周期的可替换边界，便于验证分析进程准备和停止所有权。 */
+/** 当前 Leak 会话拥有的报告接收和上传资源。 */
+internal interface LeakReportSink : Closeable {
+    /** 将 KOOM 成功报告原样持久化；失败时保留原始报告。 */
+    fun enqueueReport(file: File, content: String): Boolean
+}
+
+/** KOOM 生命周期的可替换边界，便于验证分析进程和会话所有权。 */
 internal interface LeakKoomBoundary {
     /** 判断当前进程是否为 KOOM 分析子进程。 */
     fun isHeapAnalysisProcess(application: Application): Boolean
 
+    /** 判断当前进程是否为应用主进程。 */
+    fun isMainProcess(application: Application): Boolean
+
     /** 准备 KOOM 公共配置，但不启动监控循环。 */
     fun ensureCommonConfig(application: Application)
 
-    /** 判断当前设备是否满足 KOOM 的 API/ABI 支持范围。 */
+    /** 判断当前设备是否满足 KOOM 的 API 支持范围。 */
     fun isSupported(): Boolean
 
-    /** 注册 report 回调并启动 KOOM 监控循环。 */
-    fun init(application: Application, reporter: MemoryLeakReportReporter)
-
-    /** 停止本组件启动的 KOOM 监控循环。 */
-    fun stop()
-
-    /** 在 Activity 泄漏确认后触发 KOOM dump。 */
-    fun dump()
+    /** 注册本次报告回调并启动本组件拥有的 KOOM 监控。 */
+    fun init(application: Application, reporter: LeakReportSink): Closeable
 }
 
 /** 生产环境使用 OOMMonitorInitTask 的真实 KOOM 边界。 */
@@ -35,72 +39,71 @@ private object DefaultLeakKoomBoundary : LeakKoomBoundary {
     override fun isHeapAnalysisProcess(application: Application): Boolean =
         OOMMonitorInitTask.isHeapAnalysisProcess(application)
 
-    /** 准备 KOOM 公共配置，但不启动监控循环。 */
+    /** 判断当前进程是否为应用主进程。 */
+    override fun isMainProcess(application: Application): Boolean =
+        OOMMonitorInitTask.isMainProcess(application)
+
+    /** 准备 KOOM 公共配置。 */
     override fun ensureCommonConfig(application: Application) {
         OOMMonitorInitTask.ensureCommonConfig(application)
     }
 
-    /** 判断当前设备是否满足 KOOM 的 API/ABI 支持范围。 */
+    /** 判断当前设备是否满足 KOOM 的 API 支持范围。 */
     override fun isSupported(): Boolean = OOMMonitorInitTask.isSupported()
 
-    /** 注册 report 回调并启动 KOOM 监控循环。 */
-    override fun init(application: Application, reporter: MemoryLeakReportReporter) {
+    /** 注册本次报告回调并启动 KOOM 监控。 */
+    override fun init(application: Application, reporter: LeakReportSink): Closeable =
         OOMMonitorInitTask.init(application, reporter)
-    }
-
-    /** 停止本组件启动的 KOOM 监控循环。 */
-    override fun stop() {
-        OOMMonitorInitTask.stop()
-    }
-
-    /** 在 Activity 泄漏确认后触发 KOOM dump。 */
-    override fun dump() {
-        OOMMonitorInitTask.dump()
-    }
 }
 
 /** Leak 能力的公开装配入口；KOOM 类型只在本模块内部使用。 */
 object LeakComponent {
-    /** 启动 Leak 能力；分析子进程只完成公共配置准备，不注册主进程检测器。 */
+    /** 启动 Leak；分析子进程只完成 KOOM 公共配置准备。 */
     fun start(
         application: Application,
         config: MemoryLeakConfig = MemoryLeakConfig(),
         context: PerformanceEventContext,
         session: TransportSession,
-    ): LeakHandle = startInternal(
-        application = application,
-        config = config,
-        context = context,
-        session = session,
-        koomBoundary = DefaultLeakKoomBoundary,
-    )
+    ): LeakHandle = startInternal(application, config, context, session, DefaultLeakKoomBoundary)
 
-    /** 使用可替换 KOOM 边界启动 Leak，供 JVM 测试验证进程准备和资源归属。 */
+    /** 使用可替换边界验证进程准备、回滚及资源归属。 */
     internal fun startInternal(
         application: Application,
         config: MemoryLeakConfig,
         context: PerformanceEventContext,
         session: TransportSession,
         koomBoundary: LeakKoomBoundary,
+        reporterFactory: () -> LeakReportSink = { createReporter(application, context, session) },
     ): LeakHandle {
         if (koomBoundary.isHeapAnalysisProcess(application)) {
             koomBoundary.ensureCommonConfig(application)
-            return LeakHandle(
-                watcher = null,
-                monitorStarted = false,
-                isAvailable = false,
-            )
+            return LeakHandle(isAvailable = false)
         }
         if (!config.enabled) {
-            // Leak 已注册时仍准备 KOOM 公共配置，但不启动循环和 Activity 监听。
+            // 已注册 Leak 时仍准备公共配置，确保分析子进程可以恢复。
             koomBoundary.ensureCommonConfig(application)
-            return LeakHandle(watcher = null, monitorStarted = false, isAvailable = false)
+            return LeakHandle(isAvailable = false)
         }
-        if (!koomBoundary.isSupported() ||
-            !ActivityLeakWatcher.isSupported(application)
-        ) {
-            return LeakHandle(watcher = null, monitorStarted = false, isAvailable = false)
+        if (!koomBoundary.isSupported() || !koomBoundary.isMainProcess(application)) {
+            return LeakHandle(isAvailable = false)
         }
+        val reporter = reporterFactory()
+        return try {
+            val monitor = koomBoundary.init(application, reporter)
+            LeakHandle(isAvailable = true, monitor = monitor, reporter = reporter)
+        } catch (throwable: Throwable) {
+            // 未取得 KOOM 所有权时只释放当前创建的 reporter。
+            runCatching { reporter.close() }
+            throw throwable
+        }
+    }
+
+    /** 使用共享身份和网络会话创建独立持久报告上传器。 */
+    private fun createReporter(
+        application: Application,
+        context: PerformanceEventContext,
+        session: TransportSession,
+    ): LeakReportSink {
         val serviceConfig = LeakServiceConfig(
             environment = context.environment,
             channel = context.channel,
@@ -111,53 +114,37 @@ object LeakComponent {
             writeTimeoutMillis = session.config.writeTimeoutMillis,
             enableNetworkLogging = session.config.enableLogging,
         )
-        val networkFactory = LeakNetworkClientFactory.create(session)
-        val reporter = MemoryLeakReportReporter.create(
+        return MemoryLeakReportReporter.create(
             application = application,
             serviceConfig = serviceConfig,
             metadata = context.applicationMetadata,
             buildId = context.buildId,
             runtimeIdentity = context.runtimeIdentity,
             anonymousDeviceId = context.anonymousDeviceId,
-            networkFactory = networkFactory,
+            networkFactory = LeakNetworkClientFactory.create(session),
         )
-        return try {
-            koomBoundary.init(application, reporter)
-            val watcher = ActivityLeakWatcher(
-                application = application,
-                config = config,
-                onLeakDetected = { koomBoundary.dump() },
-            )
-            LeakHandle(watcher = watcher, monitorStarted = true, isAvailable = watcher.isAvailable)
-        } catch (throwable: Throwable) {
-            runCatching { koomBoundary.stop() }
-            throw throwable
-        }
     }
 }
 
-/** Leak 运行句柄；停止 Activity 检测和 KOOM 循环，不关闭共享 TransportSession。 */
+/** Leak 句柄只释放本次拥有的 KOOM 会话和报告上传器。 */
 class LeakHandle internal constructor(
-    /** Activity 检测器。 */
-    private val watcher: MemoryLeakWatcher?,
-    /** 是否由本句柄启动了 KOOM 循环。 */
-    private val monitorStarted: Boolean,
     /** 当前进程是否具备 Leak 检测能力。 */
     val isAvailable: Boolean,
-    /** 由本句柄拥有的 KOOM 停止动作。 */
-    private val stopMonitor: () -> Unit = { OOMMonitorInitTask.stop() },
+    /** 本次启动的 KOOM 会话。 */
+    private val monitor: Closeable? = null,
+    /** 本次创建的报告上传器。 */
+    private val reporter: LeakReportSink? = null,
 ) : Closeable {
-    /** 关闭动作是否已执行，确保重复 close 不会重复停止外部循环。 */
+    /** 避免重复关闭本次资源。 */
     private val closed = AtomicBoolean(false)
 
-    /** 关闭检测器和本句柄启动的 KOOM 循环；重复调用安全。 */
+    /** 先解除 KOOM 回调并停止监控，再关闭本次报告上传器。 */
     override fun close() {
-        if (!closed.compareAndSet(false, true)) {
-            return
-        }
-        watcher?.close()
-        if (monitorStarted) {
-            stopMonitor()
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            monitor?.close()
+        } finally {
+            reporter?.close()
         }
     }
 }

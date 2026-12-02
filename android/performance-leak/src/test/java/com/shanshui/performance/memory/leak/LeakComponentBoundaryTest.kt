@@ -6,133 +6,185 @@ import com.shanshui.performance.core.PerformanceEventContext
 import com.shanshui.performance.identity.RuntimeIdentity
 import com.shanshui.performance.network.NetworkConfig
 import com.shanshui.performance.network.TransportSession
+import java.io.Closeable
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证 Leak 组件对 KOOM 准备、精简关闭和停止所有权的边界。 */
+/** 验证 Leak 组件对 KOOM 准备、回滚和会话资源的归属。 */
 class LeakComponentBoundaryTest {
-    /** 验证检测关闭时仍准备公共配置，但不初始化或停止 KOOM 循环。 */
+    /** 禁用时只准备公共配置，不创建 reporter 或监控。 */
     @Test
     fun disabledLeakPreparesCommonConfigWithoutStartingKoom() {
         val boundary = FakeLeakKoomBoundary()
-        val session = createSession()
-        try {
+        withTransport { session ->
             val handle = LeakComponent.startInternal(
-                application = Application(),
-                config = MemoryLeakConfig(enabled = false),
-                context = createContext(),
-                session = session,
-                koomBoundary = boundary,
+                Application(), MemoryLeakConfig(enabled = false), createContext(), session, boundary,
+                reporterFactory = { error("禁用时不应创建报告队列") },
             )
-
             assertFalse(handle.isAvailable)
             assertEquals(1, boundary.ensureCommonConfigCalls)
             assertEquals(0, boundary.initCalls)
             handle.close()
             assertEquals(0, boundary.stopCalls)
-        } finally {
-            session.close()
         }
     }
 
-    /** 验证分析进程只执行公共配置准备，不注册主进程监控。 */
+    /** 分析子进程只执行公共配置准备，不创建上传队列。 */
     @Test
     fun analysisProcessOnlyPreparesCommonConfig() {
         val boundary = FakeLeakKoomBoundary(isAnalysisProcess = true)
-        val session = createSession()
-        try {
+        withTransport { session ->
             val handle = LeakComponent.startInternal(
-                application = Application(),
-                config = MemoryLeakConfig(enabled = true),
-                context = createContext(),
-                session = session,
-                koomBoundary = boundary,
+                Application(), MemoryLeakConfig(enabled = true), createContext(), session, boundary,
+                reporterFactory = { error("分析进程不应创建报告队列") },
             )
-
             assertFalse(handle.isAvailable)
             assertEquals(1, boundary.ensureCommonConfigCalls)
             assertEquals(0, boundary.initCalls)
             handle.close()
+        }
+    }
+
+    /** 普通子进程不能创建监控或报告队列。 */
+    @Test
+    fun nonMainProcessDoesNotStartLeakMonitoring() {
+        val boundary = FakeLeakKoomBoundary(isMainProcess = false)
+        withTransport { session ->
+            val handle = LeakComponent.startInternal(
+                Application(), MemoryLeakConfig(), createContext(), session, boundary,
+                reporterFactory = { error("普通子进程不应创建报告队列") },
+            )
+            assertFalse(handle.isAvailable)
+            assertEquals(0, boundary.initCalls)
+            handle.close()
+        }
+    }
+
+    /** KOOM 不支持当前设备时不创建报告队列或监控。 */
+    @Test
+    fun unsupportedKoomDoesNotCreateReporterOrMonitor() {
+        /** 使用声明设备不支持的 KOOM 边界。 */
+        val boundary = FakeLeakKoomBoundary(supported = false)
+        withTransport { session ->
+            /** 拒绝 reporter 创建可发现错误的资源分配。 */
+            val handle = LeakComponent.startInternal(
+                Application(), MemoryLeakConfig(), createContext(), session, boundary,
+                reporterFactory = { error("不支持设备时不应创建报告队列") },
+            )
+            assertFalse(handle.isAvailable)
+            assertEquals(0, boundary.initCalls)
+            handle.close()
+        }
+    }
+
+    /** 启用时绑定当前 reporter，并按监控、reporter 的顺序各关闭一次。 */
+    @Test
+    fun enabledLeakOwnsItsMonitorAndReporter() {
+        val events = mutableListOf<String>()
+        val boundary = FakeLeakKoomBoundary(events = events)
+        val reporter = FakeReportSink(events)
+        withTransport { session ->
+            val handle = LeakComponent.startInternal(
+                Application(), MemoryLeakConfig(), createContext(), session, boundary,
+                reporterFactory = { reporter },
+            )
+            assertTrue(handle.isAvailable)
+            assertEquals(1, boundary.initCalls)
+            assertSame(reporter, boundary.reporter)
+            handle.close()
+            handle.close()
+            assertEquals(listOf("monitor", "reporter"), events)
+        }
+    }
+
+    /** 初始化失败时只关闭本次 reporter，不停止其他会话。 */
+    @Test
+    fun failedInitializationClosesOnlyNewReporter() {
+        val events = mutableListOf<String>()
+        val boundary = FakeLeakKoomBoundary(events = events, failInit = true)
+        withTransport { session ->
+            assertThrows(IllegalStateException::class.java) {
+                LeakComponent.startInternal(
+                    Application(), MemoryLeakConfig(), createContext(), session, boundary,
+                    reporterFactory = { FakeReportSink(events) },
+                )
+            }
+            assertEquals(listOf("reporter"), events)
+            assertEquals(0, boundary.stopCalls)
+        }
+    }
+
+    /** 执行测试并确保传输会话关闭。 */
+    private fun withTransport(block: (TransportSession) -> Unit) {
+        val session = TransportSession.create(NetworkConfig("http://localhost", "test-key"))
+        try {
+            block(session)
         } finally {
             session.close()
         }
     }
 
-    /** 验证句柄只停止自己拥有的循环，并且重复关闭只执行一次。 */
-    @Test
-    fun handleStopsOwnedLoopOnce() {
-        var stopCalls = 0
-        val handle = LeakHandle(
-            watcher = null,
-            monitorStarted = true,
-            isAvailable = true,
-            stopMonitor = { stopCalls++ },
-        )
-
-        handle.close()
-        handle.close()
-
-        assertEquals(1, stopCalls)
-    }
-
-    /** 创建测试用传输会话。 */
-    private fun createSession(): TransportSession {
-        return TransportSession.create(NetworkConfig("http://localhost", "test-key"))
-    }
-
     /** 创建不依赖 Android PackageManager 的共享事件上下文。 */
-    private fun createContext(): PerformanceEventContext {
-        return PerformanceEventContext(
-            runtimeIdentity = RuntimeIdentity(
-                sessionId = "00000000-0000-4000-8000-000000000001",
-                processId = "00000000-0000-4000-8000-000000000001",
-            ),
-            anonymousDeviceId = "anonymous-device",
-            applicationMetadata = ApplicationMetadata("com.shanshui.test", "1.0", 1),
-            buildId = "test-build",
-        )
+    private fun createContext(): PerformanceEventContext = PerformanceEventContext(
+        runtimeIdentity = RuntimeIdentity(
+            sessionId = "00000000-0000-4000-8000-000000000001",
+            processId = "00000000-0000-4000-8000-000000000001",
+        ),
+        anonymousDeviceId = "anonymous-device",
+        applicationMetadata = ApplicationMetadata("com.shanshui.test", "1.0", 1),
+        buildId = "test-build",
+    )
+
+    /** 记录报告资源的关闭行为。 */
+    private class FakeReportSink(private val events: MutableList<String>) : LeakReportSink {
+        /** 测试中的入队默认成功。 */
+        override fun enqueueReport(file: File, content: String): Boolean = true
+
+        /** 记录 reporter 关闭。 */
+        override fun close() { events.add("reporter") }
     }
 
-    /** 记录 KOOM 边界调用，避免测试触发真实分析进程和 dump。 */
+    /** 记录 KOOM 边界调用，避免触发真实分析和 dump。 */
     private class FakeLeakKoomBoundary(
         /** 是否将调用方视为分析子进程。 */
         private val isAnalysisProcess: Boolean = false,
+        /** 是否将调用方视为主进程。 */
+        private val isMainProcess: Boolean = true,
+        /** 是否模拟 KOOM 支持当前设备。 */
+        private val supported: Boolean = true,
+        /** 初始化是否模拟失败。 */
+        private val failInit: Boolean = false,
+        /** 会话资源的关闭顺序。 */
+        private val events: MutableList<String> = mutableListOf(),
     ) : LeakKoomBoundary {
         /** 公共配置准备次数。 */
         var ensureCommonConfigCalls: Int = 0
-
-        /** 监控循环初始化次数。 */
+        /** 监控初始化次数。 */
         var initCalls: Int = 0
-
-        /** 监控循环停止次数。 */
+        /** 会话停止次数。 */
         var stopCalls: Int = 0
+        /** 本次绑定的 reporter。 */
+        var reporter: LeakReportSink? = null
 
         /** 判断测试进程是否为分析子进程。 */
         override fun isHeapAnalysisProcess(application: Application): Boolean = isAnalysisProcess
-
+        /** 判断测试进程是否为主进程。 */
+        override fun isMainProcess(application: Application): Boolean = isMainProcess
         /** 记录公共配置准备。 */
-        override fun ensureCommonConfig(application: Application) {
-            ensureCommonConfigCalls++
-        }
-
-        /** 测试设备始终声明支持，以便覆盖后续分支。 */
-        override fun isSupported(): Boolean = true
-
-        /** 记录监控循环初始化。 */
-        override fun init(
-            application: Application,
-            reporter: MemoryLeakReportReporter,
-        ) {
+        override fun ensureCommonConfig(application: Application) { ensureCommonConfigCalls++ }
+        /** 返回测试指定的设备支持状态。 */
+        override fun isSupported(): Boolean = supported
+        /** 返回只归本次组件所有的监控句柄。 */
+        override fun init(application: Application, reporter: LeakReportSink): Closeable {
             initCalls++
+            if (failInit) error("模拟 KOOM 初始化失败")
+            this.reporter = reporter
+            return Closeable { stopCalls++; events.add("monitor") }
         }
-
-        /** 记录监控循环停止。 */
-        override fun stop() {
-            stopCalls++
-        }
-
-        /** 测试不触发真实 dump。 */
-        override fun dump() = Unit
     }
 }

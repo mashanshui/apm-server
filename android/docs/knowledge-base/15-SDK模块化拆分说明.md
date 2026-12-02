@@ -12,7 +12,7 @@
 | `performance-anr` | Matrix 系统信号采集、私有报告、冻结与可选上传 | Core、Transport、ByteHook、ShadowHook |
 | `performance-jank` | Rhea 适配、卡顿事件、ZIP 队列和导出 | Core、Transport、Rhea |
 | `performance-metrics` | FPS、PSS/VSS/Java heap、消息工具及指标队列 | Core、Transport |
-| `performance-leak` | Activity 泄漏检测、KOOM 准备/dump、report 队列和上传 | Core、Transport、KOOM |
+| `performance-leak` | KOOM 初始化和会话管理、成功 report 队列与上传；检测及分析由 KOOM 实现 | Core、Transport、KOOM |
 | `performance-native-tools` | NativeLib、线程/CPU/GC/Hook 工具、CMake 和 `arm64-v8a` JNI | Core、ShadowHook |
 | `performance-sdk` | 全量配置、默认初始化、组件编排、共享会话和公开句柄 | 上述业务模块 |
 
@@ -57,8 +57,12 @@ val sdk = PerformanceSdk.initialize(
 该策略不依赖聚合层的整包 keep，因此允许示例 App 保持混淆。实现及验证边界见
 [App Release 签名构建](11-构建测试与本地发布.md#app-release-签名构建)。
 
-旧 `PerformanceConfig`、`NativeServiceConfig`、全能 `PerformanceComponentFactory` 和旧 `:nativelib` 坐标不再提供兼容转发。请将配置改为 `performance-sdk` 的 `PerformanceConfig`，FPS 配置位于顶层 `fps` 字段；仅接入某项能力时使用对应模块的公开组件和配置。`performance-native-tools` 继续生成 `arm64-v8a` 的 `libnativelib.so`，保留 `NativeLib` 的 JNI 类名、方法名和 `System.loadLibrary("nativelib")` 约定；各 AAR 的 consumer rules 由最终宿主 R8 合并。
+APM 的 `MemoryLeakConfig` 已移除 Activity 重检参数，仅保留 `enabled`；检测参数由 KOOM 管理。旧 `PerformanceConfig`、`NativeServiceConfig`、全能 `PerformanceComponentFactory` 和旧 `:nativelib` 坐标不再提供兼容转发。请将配置改为 `performance-sdk` 的 `PerformanceConfig`，FPS 配置位于顶层 `fps` 字段；仅接入某项能力时使用对应模块的公开组件和配置。`performance-native-tools` 继续生成 `arm64-v8a` 的 `libnativelib.so`，保留 `NativeLib` 的 JNI 类名、方法名和 `System.loadLibrary("nativelib")` 约定；各 AAR 的 consumer rules 由最终宿主 R8 合并。
 
 ## 当前验证范围
 
-已完成主机侧 Core、Transport、Metrics、Crash、Leak、Jank 单元测试，SDK 配置与聚合层集成测试、Native Tools 的 `arm64-v8a` Release AAR 构建、示例 App Debug/Release 与 Release 仪器 APK 构建，以及 `verification/modular-consumer` 中仅 Crash、仅 Metrics、全量 SDK 加 Native Tools 三个消费者的 Debug/Release（含 R8）构建。Pixel 4 XL/API 33 上完整 `:app:connectedReleaseAndroidTest` 的 9 项回归全部通过，包含真实 KOOM report JSON 入队、`:heap_analysis` 进程建索引和异步回调；三个独立消费者的 Release 设备烟测完成，Full 烟测显式关闭 Jank/Memory Leak。本机 apm-server 五组 HTTP 契约回归共 25 项通过；Android 客户端到真实服务地址的网络联调仍需单独执行。基线中的旧 `:nativelib` 构建失败（共享 Gradle 锁与本地依赖解析问题）保留在 [baseline.md](../../../openspec/changes/archive/2026-09-23-modularize-performance-sdk/baseline.md)，不作为新模块通过证据。
+原模块化基线包括多模块主机测试、Debug/Release 构建以及 Pixel 4 XL/API 33 上的 9 项 Release 仪器回归和三个独立消费者烟测；当时 Full 消费者关闭 Jank/Leak，不能代替迁移后的引擎验证。历史基线中的旧 `:nativelib` 构建失败见[原记录](../../../openspec/changes/archive/2026-09-23-modularize-performance-sdk/baseline.md)。
+
+迁移验证使用 Maven Local 的独立 APM/KOOM 验证版本。独立 Leak、全量 SDK、仅 Crash 和仅 Metrics 发布坐标消费者的 Release APK、依赖图及清单已核验；Leak 和全量传递解析 KOOM，精简消费者不引入 KOOM。独立 Leak 混淆消费者在 Pixel_6/API 35/arm64 模拟器以受控线程压力完成真实分析和 APM 回调入队。
+
+独立 KOOM 的 Activity 泄漏、APM 示例及隔离 HTTP 服务的验证范围见[构建测试](11-构建测试与本地发布.md#设备与跨端证据入口)。这些本地版本和模拟器结果不证明远程发布、默认 Activity 重检时序、实体设备或生产服务验收。

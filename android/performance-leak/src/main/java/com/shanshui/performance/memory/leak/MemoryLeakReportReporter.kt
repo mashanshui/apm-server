@@ -11,7 +11,6 @@ import com.shanshui.performance.ApplicationMetadata
 import com.shanshui.performance.identity.RuntimeIdentity
 import com.shanshui.performance.network.MemoryLeakReportMetadata
 import com.shanshui.performance.network.LeakNetworkClientFactory
-import java.io.Closeable
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -39,7 +38,7 @@ internal class MemoryLeakReportReporter private constructor(
     private val uploader: MemoryLeakReportUploader,
     private val scheduler: ScheduledExecutorService,
     private val clock: () -> Long,
-) : Closeable {
+) : LeakReportSink {
     private val closed = AtomicBoolean(false)
     private val processName = resolveProcessName(context)
     private val scheduleLock = Any()
@@ -58,7 +57,7 @@ internal class MemoryLeakReportReporter private constructor(
     }
 
     /** 报告内容先安全入队，入队成功后才能删除 KOOM 原始 JSON。 */
-    fun enqueueReport(file: File, content: String): Boolean {
+    override fun enqueueReport(file: File, content: String): Boolean {
         if (closed.get()) return false
         val eventId = UUID.randomUUID().toString()
         val reportMetadata = MemoryLeakReportMetadata(
@@ -76,16 +75,11 @@ internal class MemoryLeakReportReporter private constructor(
             environment = environment,
             channel = channel,
         )
-        val queued = runCatching {
-            queue.enqueue(reportMetadata, content, reportMetadata.occurredAt)
-        }.onFailure {
-            Log.w(TAG, "unable to persist memory leak report type=${it.javaClass.simpleName}")
-        }.getOrDefault(false)
-        if (!queued) return false
-
-        if (file.exists() && !file.delete()) {
-            Log.w(TAG, "unable to delete uploaded memory leak report file=${file.name}")
-        }
+        if (!persistMemoryLeakReport(queue, reportMetadata, file, content) { message ->
+                Log.w(TAG, message)
+            }
+        ) return false
+        Log.i(TAG, "memory leak report persisted")
         scheduleFlush(0L)
         return true
     }
@@ -230,4 +224,24 @@ internal class MemoryLeakReportReporter private constructor(
             return name.orEmpty().ifBlank { application.packageName }.take(256)
         }
     }
+}
+
+/** 完整报告持久化成功后才删除 KOOM 原文件；异常和拒绝都保留原文件。 */
+internal fun persistMemoryLeakReport(
+    queue: MemoryLeakReportStore,
+    metadata: MemoryLeakReportMetadata,
+    originalFile: File,
+    content: String,
+    logger: (String) -> Unit,
+): Boolean {
+    val queued = runCatching {
+        queue.enqueue(metadata, content, metadata.occurredAt)
+    }.onFailure {
+        logger("unable to persist memory leak report type=${it.javaClass.simpleName}")
+    }.getOrDefault(false)
+    if (!queued) return false
+    if (originalFile.exists() && !originalFile.delete()) {
+        logger("unable to delete persisted memory leak report file=${originalFile.name}")
+    }
+    return true
 }

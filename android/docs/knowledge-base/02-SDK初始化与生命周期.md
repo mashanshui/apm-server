@@ -9,14 +9,14 @@
 
 ## 入口与目的
 
-`PerformanceSdk` 把 Crash、Jank、FPS、主进程内存指标，以及 Activity 泄漏检测和 KOOM OOM 触发的启动、配置和资源关闭集中管理。应用在 `Application.onCreate()` 中显式调用；本库自身 Manifest 没有自动初始化 Provider。这里的“自动初始化”是指调用 `PerformanceSdk.initialize` 后，SDK 按配置自动创建并注册泄漏检测器和 KOOM，应用不需要直接调用内部初始化任务。
+`PerformanceSdk` 把 Crash、Jank、FPS、主进程内存指标，以及 Activity 泄漏检测和 KOOM OOM 触发的启动、配置和资源关闭集中管理。应用在 `Application.onCreate()` 中显式调用；本库自身 Manifest 没有自动初始化 Provider。这里的“自动初始化”是指调用 `PerformanceSdk.initialize` 后，SDK 按配置装配 KOOM 及报告接收方，应用不需要直接调用内部初始化任务。
 
 ~~~kotlin
 // appKey 由应用自己的配置来源提供；完整字段见配置指南。
 val sdk = PerformanceSdk.initialize(application, appKey, PerformanceConfig())
 ~~~
 
-参数清单和默认值统一维护在 [配置指南](16-SDK配置指南.md)。`service` 管网络与公共维度，`crash` 管异常事件，`jank` 管 Rhea 和 ZIP，顶层 `fps` 管 FPS，`memory` 管主进程内存采样和上传，`memoryLeak` 管 Activity 弱引用重检、KOOM 触发和 report 上传；两条内存链路互不复用事件队列。
+参数清单和默认值统一维护在 [配置指南](16-SDK配置指南.md)。`service` 管网络与公共维度，`crash` 管异常事件，`jank` 管 Rhea 和 ZIP，顶层 `fps` 管 FPS，`memory` 管主进程内存采样和上传，`memoryLeak` 控制 KOOM 监控装配及 report 上传；两条内存链路互不复用事件队列。
 
 ## 初始化调用链
 
@@ -33,9 +33,9 @@ PerformanceSdk.initialize
   → 按开关 initializeJank：Rhea → Jank Reporter
   → 按 FPS 开关与进程条件 initializeFps
   → 按 memory 开关与主进程条件 initializeMemory
-  → 按 memoryLeak 开关、API 21..36 与主进程条件 initializeKoom
+  → LeakComponent 准备分析进程或检查 Leak 开关、API 与主进程条件
   → 创建 MemoryLeakReportReporter，恢复 report 队列并启动上传调度
-  → initializeMemoryLeak：注册 Activity 回调并启动 activity-leak-watcher
+  → OOMMonitorInitTask 绑定成功报告接收方并启动本次 KOOM 监控
   → 保存完整 SDK 实例
 ~~~
 
@@ -49,24 +49,11 @@ JankEvent 仍由调用方提供 `sessionId`，SDK 会拒绝与当前 SDK 会话�
 
 ## Activity 泄漏检测与 KOOM 初始化
 
-当 `memoryLeak.enabled=true`、当前进程为主进程且 Android API 位于 21..36 时，``LeakComponent` 在组件准备阶段创建 `MemoryLeakReportReporter`，再依次调用 `OOMMonitorInitTask.init(application, reporter)` 和 `ActivityLeakWatcher`。KOOM 的 CommonConfig、监控配置和后台循环只在进程内首次完成基础初始化；循环由 SDK 以 5 秒延迟启动。`PerformanceConfig.memoryLeak` 不会改变 PSS/VSS/Java heap 的采样开关或周期。
+`memoryLeak.enabled=true` 且满足主进程、Android API 21..36 和 KOOM 版本条件时，`LeakComponent` 创建 `MemoryLeakReportReporter`，由 `OOMMonitorInitTask` 准备 KOOM 配置、绑定本次成功报告接收方并启动独占监控会话。原有 OOM 采样循环延迟 5 秒启动，Activity 生命周期监听及重检由 KOOM 管理。`memoryLeak` 不改变 PSS/VSS/Java heap 采样配置。
 
-KOOM 的 `HeapAnalysisService` 在 `:heap_analysis` 独立进程中执行。该进程的宿主
-`Application.onCreate` 进入 `PerformanceSdk.initialize` 时，SDK 会先调用
-`OOMMonitorInitTask.ensureCommonConfig()`，仅初始化 KOOM CommonConfig，不创建泄漏检测器、
-不注册 OOM 配置，也不启动主进程监控循环，避免分析服务初始化 `OOMFileManager` 时访问未初始化
-的 `MonitorManager.commonConfig`。
+KOOM 分析服务位于 `:heap_analysis`。该进程通过已注册 Leak 的 SDK 入口只准备 KOOM `CommonConfig`，不注册监控配置或报告回调，也不启动检测和创建 APM 报告队列。Leak 关闭时仍准备公共配置，但不会启动检测或报告接收方。
 
-`ActivityLeakWatcher` 注册 `Application.ActivityLifecycleCallbacks`，但生命周期回调只做轻量状态更新：
-
-1. `onActivityDestroyed` 为 Activity 创建 `WeakReference` 候选，按 `gcDelayMillis` 延迟第一次检查；同一个仍存活对象不会重复入队。
-2. 到期任务在专用 `activity-leak-watcher` HandlerThread 上执行 `Runtime.getRuntime().gc()`，等待约 100ms 后执行 `runFinalization()`，然后检查弱引用；`gcDelayMillis` 只控制销毁后的首次扫描延迟。
-3. 弱引用已清除的候选直接移除；仍存活的候选增加重检次数，并按当前前台/后台周期继续调度。
-4. 重检次数达到 `maxRecheckCount` 时移除候选并触发一次 `OOMMonitorInitTask.dump()`，最终调用 KOOM 的 `OOMMonitor.dumpAndAnalysis()`；候选在回调前已移除，避免同一候选重复触发。
-
-`skipWhenDebuggerConnected=true` 时，到期扫描只推迟候选，不执行 GC、重检或 dump 回调。检测器内部只保存弱引用，不因候选队列延长 Activity 生命周期。KOOM `OOMMonitor.dumpAndAnalysis()` 在本 SDK 的泄漏路径由 `activity-leak-watcher` 后台线程调用；KOOM 后续分析任务使用其后台分析服务。分析成功后，报告 uploader 将 metadata/report 原子写入独立队列并由 `memory-leak-report-upload` 线程发送 multipart 请求；不上传、不解析 HPROF。
-
-KOOM 自身维护进程级 `mHasDumped`：第一次 `dumpAndAnalysis()` 在进程中设置后，后续监控循环和手动触发都会被跳过，最多产生一次 HPROF dump/analysis 尝试。`OOMMonitorInitTask.stop()`、SDK `close()` 和初始化回滚会停止循环、关闭 report 上传器，但不重置这个标记；同一进程关闭后重新初始化也不能再次触发 KOOM dump。report 队列中未收到 `accepted`/`duplicate` 的任务会保留到下一次初始化恢复。
+KOOM 在后台按弱引用、前后台间隔和调试器策略重检，Activity 与原有 OOM 压力路径共用进程级新转储额度。获准的 Activity 请求以 `activity_retained` 标记原因；分析成功后回调绑定到本次接收方，APM 将完整 JSON 和共享身份持久化，再异步上传。关闭会先解除本次 KOOM 会话，再关闭报告上传器；旧会话的迟到结果不会转交新会话，未确认的队列项留待下次恢复。检测策略与验证范围见[泄漏专题](14-Activity内存泄漏检测与OOM触发.md)。
 
 ## 幂等、降级与异常
 
@@ -77,10 +64,10 @@ KOOM 自身维护进程级 `mHasDumped`：第一次 `dumpAndAnalysis()` 在进�
 - Rhea 的 `UNSUPPORTED_DEVICE`、`NOT_MAIN_PROCESS` 为预期降级；已启用的 Crash 保持运行。
 - `isJankAvailable` 代表 Jank Reporter 就绪；纯异步初始化可返回 `INITIALIZING`，不代表已开始采样，需通过 `JankDiagnostics` 查询两项来源状态；`isFpsAvailable` 代表 FPS Reporter 的开关与进程条件，不代表某个 Window 已开始产生有效帧。
 - `isMemoryAvailable` 代表主进程内存 Reporter 已创建；内存采样不依赖 Jank/FPS 开关，子进程不会创建 Reporter。
-- `isMemoryLeakAvailable` 代表 Activity 泄漏检测器和 KOOM 联动已创建；API 不在 21..36 或当前为子进程时返回 `false`，不会创建这条链路。
+- `isMemoryLeakAvailable` 代表本次 KOOM 监控会话及报告上传器已创建；不满足主进程、API 或 KOOM 版本条件时返回 `false`。
 - FPS 不以 `isJankAvailable` 为直接开关：Rhea 平台降级时仍独立检查 FPS 条件；关闭 `jank.enabled` 则同时关闭 FPS。
 
-初始化失败会尝试清理已创建资源；未包装的组件异常阶段由 SDK 根据组件状态推断，不应把阶段字段理解为对底层根因的完整分类。泄漏链路在 KOOM 已启动而 watcher 创建失败时也会停止本 SDK 启动的 KOOM 循环。
+初始化失败会尝试清理已创建资源；未包装的组件异常阶段由 SDK 根据组件状态推断，不应把阶段字段理解为对底层根因的完整分类。Leak 初始化失败时释放本次新建的报告上传器；未取得的 KOOM 会话不由本组件关闭。
 
 ## 运行时操作
 
@@ -92,7 +79,7 @@ KOOM 自身维护进程级 `mHasDumped`：第一次 `dumpAndAnalysis()` 在进�
 | `pendingJankArtifactCount()` | Jank 元数据队列项数，可能包含待本地删除项 |
 | `pendingFpsEventCount()` | FPS 封存事件数，不包含 current.json 和 Helper 当前桶 |
 | `isMemoryAvailable` / `pendingMemoryEventCount()` | 内存 Reporter 是否可用、内存封存事件数 |
-| `isMemoryLeakAvailable` | Activity 泄漏检测器、KOOM 和 report 上传器是否已创建；当前没有 pending report 数量 API |
+| `isMemoryLeakAvailable` | 本次 KOOM 监控会话和 report 上传器是否已创建；当前没有 pending report 数量 API |
 | `sessionId` | 当前进程本次应用启动实例的只读 UUID v4；供 JankEvent 等调用方复用 |
 | `processId` | 当前 Android 进程的只读 UUID v4；主进程等于 `sessionId`，子进程独立 |
 | `setFpsScene(activity, scene)` | 设置场景，null 恢复 Activity 类名；非主线程调用会转发 |
@@ -103,22 +90,22 @@ KOOM 自身维护进程级 `mHasDumped`：第一次 `dumpAndAnalysis()` 在进�
 
 Crash 初始化先恢复 JVM 与 Native 未完成记录，再安排上传；`nativeEnabled=false` 仍恢复旧 Native 暂存。启用时预创建 Native 文件和工作者，安装失败保留 JVM 能力；关闭时只恢复仍由本模块持有的信号处理器。备用信号栈只覆盖安装线程，详见 [Crash 专题](03-Crash采集与上报.md#native-信号与原始现场)。
 
-`close` 使用原子标志保证重复调用无副作用，与初始化共用锁。实际释放顺序先关闭 Activity 泄漏 watcher，再停止本 SDK 启动的 KOOM 循环和 report 上传器，然后关闭内存 Reporter、FPS、Jank、Crash、本 SDK 启动的 Rhea 和共享网络。KOOM 的 `mHasDumped` 不会被重置。
+`close` 使用原子标志保证重复调用无副作用，与初始化共用锁。Leak 句柄先解除本次 KOOM 绑定并停止本次监控，再关闭报告上传器；其他组件按运行时的逆序关闭，共享网络最后释放。KOOM 的进程级新转储额度不会因关闭而重置。
 
-初始化失败的 `rollback()` 使用同样的泄漏 watcher → KOOM → 内存 → FPS → Jank → Crash → Rhea → 网络顺序，尽量释放已经创建的资源。FPS 关闭时把磁盘工作提交给专用线程，但会通过 `task.get()` 等待，因此调用线程仍可能等待持久化完成。泄漏 report 仍在生成后保存到独立队列。内存指标则只累计本轮峰值：新高立即保存 current，无新高按周期提交脏检查点，close 取消本实例任务并把最后检查点排到共享采样线程，不封存或上传当前轮。同进程重建须排在旧采样及最终检查点之后恢复原 eventId、身份和元数据；新进程才先可靠封存旧轮。内存 close 不在调用线程读写快照，但整个 SDK close 仍可能等待其他组件。关闭不承诺上传完成，不删除未确认历史任务；边界见[内存专题](13-内存指标采集与上传.md)。Crash close 恢复旧异常 handler 的前提是当前 handler 仍是自己安装的实例。
+初始化失败的 `rollback()` 按组件逆序尽量释放本次已经创建的资源。FPS 关闭时把磁盘工作提交给专用线程，但会通过 `task.get()` 等待，因此调用线程仍可能等待持久化完成。泄漏 report 仍在生成后保存到独立队列。内存指标则只累计本轮峰值：新高立即保存 current，无新高按周期提交脏检查点，close 取消本实例任务并把最后检查点排到共享采样线程，不封存或上传当前轮。同进程重建须排在旧采样及最终检查点之后恢复原 eventId、身份和元数据；新进程才先可靠封存旧轮。内存 close 不在调用线程读写快照，但整个 SDK close 仍可能等待其他组件。关闭不承诺上传完成，不删除未确认历史任务；边界见[内存专题](13-内存指标采集与上传.md)。Crash close 恢复旧异常 handler 的前提是当前 handler 仍是自己安装的实例。
 
 ## 源码与验证依据
 
 - [PerformanceSdk.initialize/rollback/close](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceSdk.kt)
 - [组件运行时](../../performance-core/src/main/java/com/shanshui/performance/core/PerformanceComponent.kt)
 - [RuntimeIdentity](../../performance-core/src/main/java/com/shanshui/performance/identity/RuntimeIdentity.kt)
-- [ActivityLeakWatcher](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/ActivityLeakWatcher.kt)
+- [LeakComponent](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/LeakComponent.kt)
 - [MemoryLeakReportReporter](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakReportReporter.kt)
 - [OOMMonitorInitTask](../../performance-leak/src/main/java/com/shanshui/performance/memory/oom/OOMMonitorInitTask.kt)
 - [配置映射](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceConfig.kt)
 - [ApplicationMetadataTest](../../performance-core/src/test/java/com/shanshui/performance/ApplicationMetadataTest.kt)、[PerformanceConfigTest](../../performance-sdk/src/test/java/com/shanshui/performance/PerformanceConfigTest.kt)、[Metrics 配置测试](../../performance-sdk/src/test/java/com/shanshui/performance/PerformanceConfigTest.kt)、[RuntimeIdentityTest](../../performance-core/src/test/java/com/shanshui/performance/identity/RuntimeIdentityTest.kt)
 
-以上测试覆盖纯值和配置边界。本轮约定的 Wrapper 命令因 `E:\AndroidSDK\.gradle\wrapper\dists\gradle-8.13-bin\ap7pdhvhnjtc6mxtzz89gkh0c\gradle-8.13-bin.zip.lck` 拒绝访问而无法启动；使用同一 Gradle 8.13 发行版的直接 `gradle.bat` 执行 旧版本验证曾使用 `:nativelib` 任务；这些历史结果不作为本轮模块化通过证据。2026-09-12 又在 Huawei EML-AL00/Android API 29 以示例快速配置验证了真实 KOOM dump、`:heap_analysis` 分析进程初始化、Activity 泄漏路径和 JSON 产物。默认 10 次重检、服务端联调和更广设备/API 兼容性仍未验证。
+以上测试覆盖纯值、配置与组件边界；迁移后的 KOOM 设备、混淆消费者和隔离 HTTP 联调证据及限制见[构建测试](11-构建测试与本地发布.md#设备与跨端证据入口)。
 
 ## 卡顿导出诊断补充
 
