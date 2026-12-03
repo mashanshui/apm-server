@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import type { LocationQueryRaw } from 'vue-router'
 import type { MemoryLeakIssue } from '../types/memoryLeak'
 import { formatDateTime, formatNumber, formatPercent } from '../utils/format'
 
@@ -8,8 +9,10 @@ const props = withDefaults(defineProps<{
   total: number
   page: number
   pageSize: number
+  appId: string
+  query?: LocationQueryRaw
   loading?: boolean
-}>(), { loading: false })
+}>(), { loading: false, query: () => ({}) })
 
 const emit = defineEmits<{ previous: []; next: []; sort: [field: 'occurrences' | 'affectedDevices' | 'lastOccurredAt'] }>()
 // 使用 ref 包装集合，确保展开/收起引用链后 Vue 能够重新渲染明细行。
@@ -41,7 +44,7 @@ function pageCount(): number { return Math.max(1, Math.ceil(props.total / props.
         <tbody>
           <template v-for="issue in issues" :key="issue.signature">
             <tr>
-              <td class="memory-leak-issue-cell"><strong :title="issue.leakClass || '未知类名'">{{ issue.leakClass || '未知类名' }}</strong><span>{{ issue.leakReason || '未知触发原因' }}</span><code :title="issue.signature">{{ issue.signature }}</code></td>
+              <td class="memory-leak-issue-cell"><strong :title="issue.leakClass || '未知类名'">{{ issue.leakClass || '未知类名' }}</strong><span>{{ issue.leakReason || '未知触发原因' }}</span><code :title="issue.signature">{{ issue.signature }}</code><RouterLink class="link-button" :to="{ name: 'memory-leak-issue-detail', params: { appId, signature: issue.signature }, query }">查看详情</RouterLink></td>
               <td class="memory-leak-path-cell"><span>{{ issue.gcRoot || '未知 GC Root' }}</span><span v-if="issue.path.length">{{ issue.path[0].reference || '未知引用' }}<template v-if="issue.path.length > 1"> … {{ issue.path[issue.path.length - 1].reference || '未知引用' }}</template></span><span v-else>无引用链</span><button v-if="issue.path.length" class="link-button" type="button" @click="toggle(issue.signature)">{{ isExpanded(issue.signature) ? '收起引用链' : `展开 ${issue.path.length} 个节点` }}</button></td>
               <td>{{ formatDateTime(issue.lastOccurredAt) }}</td>
               <td><strong>{{ formatNumber(issue.occurrences) }}</strong><small>{{ formatPercent(issue.occurrenceRatio) }}</small></td>

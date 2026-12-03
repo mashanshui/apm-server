@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 
 interface Props {
-  /** 脱敏后的安装级设备身份。 */
+  /** 设备 ID，具体存储口径由各事件类型决定。 */
   anonymousDeviceId: string | null
   /** 客户端启动级会话身份。 */
   sessionId: string | null

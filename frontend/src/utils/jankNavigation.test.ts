@@ -48,4 +48,17 @@ describe('jankAppSwitchTarget', () => {
     expect(target.query.trendMetric).toBe('affectedDevices')
     expect(target.query.unknown).toBeUndefined()
   })
+
+  /** 应用级报告列表切换应用时保留兼容筛选，但清除原应用签名。 */
+  it('内存报告列表切换应用时仍返回报告列表', () => {
+    /** 新应用的目标路由。 */
+    const target = jankAppSwitchTarget('memory-leak-reports', 'next', {
+      from: '2026-08-15T00:00:00Z', to: '2026-08-16T00:00:00Z', page: '3', pageSize: '50',
+      dumpReason: 'manual', signature: 'old-signature', keyword: 'Widget',
+    }) as { name: string; params: Record<string, unknown>; query: Record<string, unknown> }
+    expect(target.name).toBe('memory-leak-reports')
+    expect(target.params.appId).toBe('next')
+    expect(target.query).toEqual(expect.objectContaining({ page: '3', dumpReason: 'manual', keyword: 'Widget' }))
+    expect(target.query.signature).toBeUndefined()
+  })
 })

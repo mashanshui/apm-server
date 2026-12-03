@@ -3,6 +3,7 @@ import { jankFiltersToQuery, jankMetricFiltersToQuery, parseJankFilters, parseJa
 import { memoryMetricFiltersToQuery, parseMemoryMetricFilters } from './memoryQuery'
 import { memoryLeakFiltersToQuery, parseMemoryLeakFilters } from './memoryLeakQuery'
 
+/** 切换应用时将分析页面映射为兼容的目标列表和筛选。 */
 export function jankAppSwitchTarget(
   routeName: string | symbol | null | undefined,
   appId: string,
@@ -23,11 +24,24 @@ export function jankAppSwitchTarget(
       query: memoryMetricFiltersToQuery(parseMemoryMetricFilters(query)),
     }
   }
-  if (name === 'memory-leaks') {
+  if (name === 'memory-leak-reports' || (name === 'memory-leak-report-detail' && !query.issueSignature)) {
+    // 报告及问题签名属于原应用，其他公共筛选和分页可保留。
+    const filters = parseMemoryLeakFilters(query)
+    filters.signature = ''
+    return {
+      name: 'memory-leak-reports',
+      params: { appId },
+      query: memoryLeakFiltersToQuery(filters),
+    }
+  }
+  if (['memory-leaks', 'memory-leak-issue-detail', 'memory-leak-report-detail'].includes(name)) {
+    // 详情属于原应用，切换应用时返回列表并清除原问题签名。
+    const filters = parseMemoryLeakFilters(query)
+    if (name !== 'memory-leaks') filters.signature = ''
     return {
       name: 'memory-leaks',
       params: { appId },
-      query: memoryLeakFiltersToQuery(parseMemoryLeakFilters(query)),
+      query: memoryLeakFiltersToQuery(filters),
     }
   }
   if (['jank-issues', 'jank-issue-events', 'jank-event-detail'].includes(name)) {

@@ -1,8 +1,12 @@
 package com.shanshui.apmserver;
 
 import com.shanshui.apmserver.memory.internal.persistence.InMemoryMemoryLeakReportRepository;
+import com.shanshui.apmserver.identity.internal.domain.AppUser;
+import com.shanshui.apmserver.identity.internal.domain.UserStatus;
+import com.shanshui.apmserver.identity.internal.persistence.AppUserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -10,13 +14,19 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -32,6 +42,13 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
 
     @Autowired
     private InMemoryMemoryLeakReportRepository repository;
+
+    /** 用于构造没有目标应用成员关系的测试账号。 */
+    @Autowired private AppUserRepository userRepository;
+    /** 测试账号密码编码器。 */
+    @Autowired private PasswordEncoder passwordEncoder;
+    /** 解析并比较完整报告原文。 */
+    @Autowired private ObjectMapper objectMapper;
 
     @BeforeEach
     void reset() {
@@ -144,6 +161,151 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
         }
     }
 
+    /** 应用报告列表包含空引用链，并复用筛选、分页和授权语义。 */
+    @Test void listsAllReportsWithOptionalPathFiltersAndAuthorization() throws Exception {
+        // 两条报告时间相邻，确保分页顺序可以独立验证。
+        Instant now = Instant.now();
+        // 分别标识有引用链和无引用链的合成报告。
+        UUID withPath = UUID.randomUUID();
+        UUID withoutPath = UUID.randomUUID();
+        // 列表请求使用已有应用成员会话。
+        MockHttpSession owner = login();
+        // 两类列表共用同一应用路径。
+        String base = "/api/v1/apps/" + appId() + "/memory-leaks/reports";
+        // 无引用链仍是合法且可查看的完整报告。
+        String emptyReport = "{\"runningInfo\":{},\"gcPaths\":[],\"classInfos\":[],\"leakObjects\":[]}";
+        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                        .header("X-App-Key", appKey()).file(metadataPart(withPath, now.minusSeconds(1)))
+                        .file(reportPart("LeakA"))).andExpect(status().isOk());
+        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                        .header("X-App-Key", appKey()).file(metadataPart(withoutPath, now))
+                        .file(new MockMultipartFile("report", "report.json", MediaType.APPLICATION_JSON_VALUE,
+                                emptyReport.getBytes(StandardCharsets.UTF_8)))).andExpect(status().isOk());
+
+        mockMvc.perform(MockMvcRequestBuilders.get(base).param("pageSize", "1").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items[0].eventId").value(withoutPath.toString()))
+                .andExpect(jsonPath("$.items[0].report").doesNotExist())
+                .andExpect(jsonPath("$.items[0].attachmentPath").doesNotExist());
+        mockMvc.perform(MockMvcRequestBuilders.get(base).param("page", "2").param("pageSize", "1").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items[0].eventId").value(withPath.toString()));
+        mockMvc.perform(MockMvcRequestBuilders.get(base).param("page", "3").param("pageSize", "1").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items").isEmpty());
+        for (String parameter : new String[]{"signature", "keyword"}) {
+            mockMvc.perform(MockMvcRequestBuilders.get(base).param(parameter, "LeakA").session(owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.items[0].eventId").value(withPath.toString()));
+        }
+        mockMvc.perform(MockMvcRequestBuilders.get(base).param("dumpReason", "manual")
+                        .param("deviceModel", "Pixel").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        mockMvc.perform(MockMvcRequestBuilders.get(base).param("signature", "missing").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("no_data"))
+                .andExpect(jsonPath("$.items").isEmpty());
+        for (String parameter : new String[]{"unknown", "page", "pageSize"}) {
+            mockMvc.perform(MockMvcRequestBuilders.get(base).param(parameter, parameter.equals("pageSize") ? "101" : "0")
+                            .session(owner))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_FILTER"));
+        }
+        mockMvc.perform(MockMvcRequestBuilders.get(base).param("from", "2026-01-01T00:00:00Z")
+                        .param("to", "2026-02-02T00:00:00Z").session(owner))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(MockMvcRequestBuilders.get(base)).andExpect(status().isUnauthorized());
+        mockMvc.perform(MockMvcRequestBuilders.get(base).session(nonMemberLogin())).andExpect(status().isNotFound());
+    }
+
+    /** 查询空引用链报告、权限和失败分支，避免暴露附件及内部哈希。 */
+    @Test void servesReportDetailAndRejectsInvalidOrUnauthorizedRequests() throws Exception {
+        Instant now = Instant.now();
+        UUID event = UUID.randomUUID();
+        MockHttpSession owner = login();
+        String base = "/api/v1/apps/" + appId() + "/memory-leaks";
+        String emptyReport = "{\"runningInfo\":{},\"gcPaths\":[],\"classInfos\":[],\"leakObjects\":[],\"futureField\":{\"value\":42}}";
+        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                        .header("X-App-Key", appKey()).file(metadataPart(event, now))
+                        .file(new MockMultipartFile("report", "report.json", MediaType.APPLICATION_JSON_VALUE,
+                                emptyReport.getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isOk());
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + event).session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.eventId").value(event.toString()))
+                .andExpect(jsonPath("$.paths").isEmpty()).andExpect(jsonPath("$.report.futureField.value").value(42))
+                .andExpect(jsonPath("$.attachmentPath").doesNotExist())
+                .andExpect(jsonPath("$.attachmentDigest").doesNotExist())
+                .andExpect(jsonPath("$.attachmentBytes").doesNotExist())
+                .andExpect(jsonPath("$.payloadHash").doesNotExist())
+                .andExpect(jsonPath("$.processId").value("11111111-1111-4111-8111-111111111111"));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + UUID.randomUUID()).session(owner))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/not-a-uuid").session(owner))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_FILTER"));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/A/reports").param("signature", "A").session(owner))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_FILTER"));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/A/reports").param("unknown", "x").session(owner))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_FILTER"));
+        MockHttpSession outsider = nonMemberLogin();
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + event).session(outsider))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/A/reports").session(outsider))
+                .andExpect(status().isNotFound());
+    }
+
+    /** 历史报告缺少进程 ID 时返回 null，不以启动 ID 伪造进程身份。 */
+    @Test void keepsMissingLegacyProcessIdDistinctFromSession() throws Exception {
+        // 先上传合法报告，再模拟迁移前没有进程 ID 的持久化事实。
+        UUID event = UUID.randomUUID();
+        // 当前应用拥有者的读取会话。
+        MockHttpSession owner = login();
+        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                        .header("X-App-Key", appKey()).file(metadataPart(event, Instant.now()))
+                        .file(reportPart("Legacy"))).andExpect(status().isOk());
+        // 已解析并保存的原报告用于构造历史记录。
+        var value = repository.findByEventId(appId(), event).orElseThrow();
+        // 仅历史进程 ID 缺失；启动 ID 不应被用作替代值。
+        var legacy = new com.shanshui.apmserver.memory.internal.domain.MemoryLeakReport(value.appId(), value.eventId(),
+                value.occurredAt(), value.receivedAt(), value.packageName(), value.appVersion(), value.versionCode(),
+                value.anonymousDeviceId(), null, value.processName(), "legacy-session", value.buildId(), value.environment(),
+                value.channel(), value.deviceModel(), value.scene(), value.manufacturer(), value.sdkInt(), value.dumpReason(),
+                value.report(), value.paths(), value.payloadHash(), value.attachmentDigest(), value.attachmentPath(), value.attachmentBytes());
+        repository.clear();
+        repository.append(legacy);
+        // 返回对象必须包含显式 null，而不是省略字段或填入会话值。
+        MvcResult result = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId()
+                        + "/memory-leaks/reports/" + event).session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value("legacy-session")).andReturn();
+        // 通过 JSON 树区分字段缺失与字段为 null。
+        var body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(body.has("processId")).isTrue();
+        assertThat(body.get("processId").isNull()).isTrue();
+    }
+
+    /** 在本机提供真实 KOOM 报告时验证上传、列表和完整原文往返；不把设备数据写入仓库。 */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "KOOM_REPORT_FIXTURE", matches = ".+")
+    void roundTripsRealKoomReportThroughHttp() throws Exception {
+        byte[] bytes = Files.readAllBytes(Path.of(System.getenv("KOOM_REPORT_FIXTURE")));
+        var original = objectMapper.readTree(bytes);
+        String signature = original.path("gcPaths").get(0).path("signature").asText();
+        UUID event = UUID.randomUUID();
+        Instant now = Instant.now();
+        MockHttpSession owner = login();
+        String base = "/api/v1/apps/" + appId() + "/memory-leaks";
+        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                        .header("X-App-Key", appKey()).file(metadataPart(event, now))
+                        .file(new MockMultipartFile("report", "report.json", MediaType.APPLICATION_JSON_VALUE, bytes)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("accepted"));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/{signature}/reports", signature).session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].eventId").value(event.toString()))
+                .andExpect(jsonPath("$.items[0].report").doesNotExist());
+        MvcResult result = mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + event).session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paths[0].signature").value(signature))
+                .andExpect(jsonPath("$.paths[0].contentHash").doesNotExist())
+                .andExpect(jsonPath("$.attachmentPath").doesNotExist()).andReturn();
+        assertThat(objectMapper.readTree(result.getResponse().getContentAsString()).path("report")).isEqualTo(original);
+    }
+
     @Test
     void rejectsUnknownMetadataFieldsAndMissingReport() throws Exception {
         String invalid = metadata(UUID.randomUUID(), Instant.now())
@@ -189,6 +351,19 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"test@example.com\",\"password\":\"Test-password-123!\"}"))
+                .andExpect(status().isOk()).andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    /** 创建独立账号并登录，它不属于测试应用。 */
+    private MockHttpSession nonMemberLogin() throws Exception {
+        String email = UUID.randomUUID() + "@example.com";
+        String password = "Member-password-123!";
+        Instant now = Instant.now();
+        userRepository.save(new AppUser(UUID.randomUUID(), email, "非成员", passwordEncoder.encode(password), UserStatus.ACTIVE, now, now));
+        MvcResult result = mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/login")
+                        .with(SecurityMockMvcRequestPostProcessors.csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk()).andReturn();
         return (MockHttpSession) result.getRequest().getSession(false);
     }

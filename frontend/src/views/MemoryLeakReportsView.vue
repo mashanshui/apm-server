@@ -23,8 +23,9 @@ watch(() => route.fullPath, () => {
 }, { immediate: true })
 onBeforeUnmount(query.cancel)
 
-function navigate(next: MemoryLeakFilterForm): void {
-  const normalized = normalizeMemoryLeakFilters({ ...next, page: 1 })
+/** 筛选变化重置页码，分页交互保留目标页。 */
+function navigate(next: MemoryLeakFilterForm, resetPage = true): void {
+  const normalized = normalizeMemoryLeakFilters({ ...next, page: resetPage ? 1 : next.page })
   void router.push({ name: 'memory-leaks', params: { appId: appId.value }, query: memoryLeakFiltersToQuery(normalized) })
 }
 
@@ -33,11 +34,13 @@ function updateQuery(partial: Partial<MemoryLeakFilterForm>): void {
 }
 
 function switchTrendMetric(trendMetric: MemoryLeakTrendMetric): void { updateQuery({ trendMetric }) }
-function previousPage(): void { if (filters.value.page > 1) updateQuery({ page: filters.value.page - 1 }) }
+/** 前往上一问题页。 */
+function previousPage(): void { if (filters.value.page > 1) navigate({ ...filters.value, page: filters.value.page - 1 }, false) }
+/** 前往下一问题页，不重置筛选和排序。 */
 function nextPage(): void {
   const total = query.issues.value?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / filters.value.pageSize))
-  if (filters.value.page < pageCount) updateQuery({ page: filters.value.page + 1 })
+  if (filters.value.page < pageCount) navigate({ ...filters.value, page: filters.value.page + 1 }, false)
 }
 function sortBy(sort: MemoryLeakIssueSort): void {
   updateQuery({ sort, order: filters.value.sort === sort && filters.value.order === 'desc' ? 'asc' : 'desc' })
@@ -55,7 +58,7 @@ const issueCount = computed(() => query.issues.value?.total ?? 0)
       <div class="page-header-badges"><span class="badge badge-warning">SDK 报告的疑似问题</span><span v-if="query.issues.value" class="badge">数据源 · {{ query.issues.value.dataSource }}</span></div>
     </header>
 
-    <MemoryLeakFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate" />
+    <MemoryLeakFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate($event)" />
 
     <section class="panel jank-region memory-leak-trend-region" aria-labelledby="memory-leak-trend-heading">
       <div class="panel-header"><div><h2 id="memory-leak-trend-heading">问题趋势</h2><p>按 UTC {{ filters.interval === '5m' ? '5 分钟' : filters.interval === 'hour' ? '小时' : '天' }}分桶，空桶显示为 0</p></div><div class="segmented-control" role="group" aria-label="趋势指标"><button type="button" :class="{ active: filters.trendMetric === 'occurrences' }" @click="switchTrendMetric('occurrences')">发生次数</button><button type="button" :class="{ active: filters.trendMetric === 'affectedDevices' }" @click="switchTrendMetric('affectedDevices')">影响设备数</button></div></div>
@@ -69,7 +72,7 @@ const issueCount = computed(() => query.issues.value?.total ?? 0)
       <div class="panel-header"><div><h2 id="memory-leak-issues-heading">疑似问题</h2><p>发生次数和影响设备数均由服务端去重计算，分页不会改变占比的分母。</p></div><span class="badge">{{ formatNumber(issueCount) }} 个问题</span></div>
       <div class="memory-leak-summary"><span>总发生次数：{{ formatNumber(query.issues.value?.totalOccurrences) }}</span><span>总影响设备：{{ formatNumber(query.issues.value?.totalAffectedDevices) }}</span></div>
       <StatusMessage v-if="query.issuesError.value" kind="error" :message="query.issuesError.value" @retry="query.loadIssues" />
-      <MemoryLeakIssueTable v-else :issues="query.issues.value?.items ?? []" :total="query.issues.value?.total ?? 0" :page="filters.page" :page-size="filters.pageSize" :loading="query.issuesLoading.value" @previous="previousPage" @next="nextPage" @sort="sortBy" />
+      <MemoryLeakIssueTable v-else :issues="query.issues.value?.items ?? []" :total="query.issues.value?.total ?? 0" :page="filters.page" :page-size="filters.pageSize" :app-id="appId" :query="memoryLeakFiltersToQuery(filters)" :loading="query.issuesLoading.value" @previous="previousPage" @next="nextPage" @sort="sortBy" />
     </section>
   </AppLayout>
 </template>

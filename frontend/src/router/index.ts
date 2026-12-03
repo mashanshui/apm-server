@@ -84,6 +84,24 @@ const router = createRouter({
       component: () => import('../views/MemoryLeakReportsView.vue'),
     },
     {
+      path: '/apps/:appId/memory-leaks/issues/:signature',
+      name: 'memory-leak-issue-detail',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/MemoryLeakIssueDetailView.vue'),
+    },
+    {
+      path: '/apps/:appId/memory-leaks/reports',
+      name: 'memory-leak-reports',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/MemoryLeakReportListView.vue'),
+    },
+    {
+      path: '/apps/:appId/memory-leaks/reports/:eventId',
+      name: 'memory-leak-report-detail',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/MemoryLeakReportDetailView.vue'),
+    },
+    {
       path: '/apps/:appId/janks',
       name: 'jank-issues',
       meta: { requiresAuth: true, appContext: true },

@@ -11,6 +11,8 @@ public interface MemoryLeakReportRepository {
     Optional<MemoryLeakReport> findByEventId(UUID appId, UUID eventId);
     void append(MemoryLeakReport report);
     List<MemoryLeakReport> findAll(MemoryLeakQueryFilter filter);
+    /** 查询应用报告页；存在签名或关键词时按同一匹配路径筛选。 */
+    com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int pageSize);
     /** 全范围总计与最终有序问题页。 */
     com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse issues(MemoryLeakQueryFilter filter, int page,
                                                                     int pageSize,String sort,String order);

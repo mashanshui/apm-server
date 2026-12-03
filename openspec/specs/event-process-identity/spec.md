@@ -53,10 +53,10 @@
 
 ### Requirement: 现有事件详情展示与复制
 
-Crash、卡顿和 ANR 事件详情 API MUST 回传 `processId`，页面 MUST 分别展示“设备 ID”“启动 ID”“进程 ID”，每个有值字段 MUST 支持复制完整原值；已有进程名称 MUST 继续展示。空值 MUST 展示统一占位且不提供有效复制动作。复制失败 MUST 提供失败反馈，MUST NOT 显示成功。本版 MUST NOT 新增身份关联查询接口、列表、路由或 ID 跳转，也不新增内存详情页。
+Crash、卡顿、ANR 事件及内存报告的详情 API MUST 回传 `processId`，页面 MUST 分别展示“设备 ID”“启动 ID”“进程 ID”，每个有值字段 MUST 支持复制完整原值；已有进程名称 MUST 继续展示并标为“进程名”。空值 MUST 展示统一占位且不提供有效复制动作。复制失败 MUST 提供失败反馈，MUST NOT 显示成功。系统 MUST NOT 新增身份关联查询接口、身份关联列表、身份关联路由或 ID 跳转。
 
 #### Scenario: 查看和复制完整身份
-- **WHEN** 用户打开有完整身份的 Crash、卡顿或 ANR 详情并复制某个 ID
+- **WHEN** 用户打开有完整身份的 Crash、卡顿、ANR 或内存报告详情并复制某个 ID
 - **THEN** 页面复制该字段完整值并反馈成功，页面不跳转
 
 #### Scenario: 缺失身份与复制失败

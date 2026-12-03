@@ -62,7 +62,7 @@ const overviewRange = computed(() => query.overview.value
       <div v-else-if="stats" class="stats-grid jank-stats-grid">
         <StatCard label="卡顿事件" :value="formatNumber(stats.jankEvents)" :footnote="stats.status === 'no_data' ? '当前范围无数据' : '唯一事件数'" />
         <StatCard label="受影响会话" :value="formatNumber(stats.affectedSessions)" footnote="去重会话数" />
-        <StatCard label="受影响设备" :value="formatNumber(stats.affectedDevices)" footnote="匿名设备去重数" />
+        <StatCard label="受影响设备" :value="formatNumber(stats.affectedDevices)" footnote="设备 ID 去重数" />
         <StatCard label="可归组事件" :value="formatNumber(stats.groupableEvents)" footnote="具有稳定问题指纹" />
         <StatCard label="精确消息 P50" :value="duration(stats.exactMessageDuration.p50Ms)" footnote="消息开始/结束证据" />
         <StatCard label="精确消息 P90" :value="duration(stats.exactMessageDuration.p90Ms)" footnote="消息开始/结束证据" tone="warning" />

@@ -5,6 +5,8 @@ import com.shanshui.apmserver.identity.api.AppKeyAuthentication;
 import com.shanshui.apmserver.identity.api.AuthenticatedApp;
 import com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportResponse;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportDetailResponse;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakTrendResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakQueries;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportValidationException;
@@ -98,6 +100,34 @@ public class MemoryLeakReportController {
     public MemoryLeakTrendResponse trend(@PathVariable UUID appId, @RequestParam java.util.Map<String,String> query, Authentication authentication) {
         accessControl.requireView(appId, authentication);
         return queryService.trend(appId, query);
+    }
+
+    /** 查询当前应用某个疑似问题下的报告分页。 */
+    @GetMapping("/api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports")
+    public MemoryLeakReportsResponse reports(@PathVariable UUID appId, @PathVariable String signature,
+                                             @RequestParam java.util.Map<String, String> query, Authentication authentication,
+                                             HttpServletRequest request) {
+        accessControl.requireView(appId, authentication);
+        // 专用过滤器已将路径段解码为普通字符串；未经该过滤器的请求沿用 MVC 参数。
+        Object original = request.getAttribute(MemoryLeakSignaturePathConfiguration.SIGNATURE_ATTRIBUTE);
+        return queryService.reports(appId, original instanceof String value ? value : signature, query);
+    }
+
+    /** 查询当前应用下的全部报告分页。 */
+    @GetMapping("/api/v1/apps/{appId}/memory-leaks/reports")
+    public MemoryLeakReportsResponse allReports(@PathVariable UUID appId,
+                                                @RequestParam java.util.Map<String, String> query,
+                                                Authentication authentication) {
+        accessControl.requireView(appId, authentication);
+        return queryService.reports(appId, query);
+    }
+
+    /** 按应用和事件标识读取报告公开详情。 */
+    @GetMapping("/api/v1/apps/{appId}/memory-leaks/reports/{eventId}")
+    public MemoryLeakReportDetailResponse report(@PathVariable UUID appId, @PathVariable String eventId,
+                                                 Authentication authentication) {
+        accessControl.requireView(appId, authentication);
+        return queryService.report(appId, eventId);
     }
 
     private void rejectEncoding(HttpServletRequest request) { if (request.getHeader("Content-Encoding") != null) throw new UnsupportedMediaTypeException("不支持压缩请求"); }

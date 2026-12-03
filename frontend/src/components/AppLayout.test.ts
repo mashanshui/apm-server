@@ -182,6 +182,7 @@ describe('AppLayout', () => {
     ['jank-event-detail', 'jank-navigation', '卡顿问题分析'],
     ['memory-metrics', 'memory-navigation', '内存指标分析'],
     ['memory-leaks', 'memory-navigation', '内存泄漏问题'],
+    ['memory-leak-reports', 'memory-navigation', '内存报告列表'],
   ])('直接进入 %s 时展开所属分组并选中子菜单', (routeName, groupId, label) => {
     routeMock.name = routeName
     mockedAppApi.list.mockResolvedValue(appFixtures)
@@ -193,6 +194,20 @@ describe('AppLayout', () => {
     expect(wrapper.get(`[aria-controls="${groupId}"]`).attributes('aria-expanded')).toBe('true')
     expect(wrapper.get(`#${groupId}`).isVisible()).toBe(true)
     expect(wrapper.get(`#${groupId} .router-link-active`).text()).toBe(label)
+  })
+
+  /** 报告详情根据来源分别高亮报告列表或泄漏问题。 */
+  it('根据报告详情来源切换内存导航高亮', async () => {
+    routeMock.name = 'memory-leak-report-detail'
+    routeMock.query = { fromReportList: '1', signature: 'filter' }
+    mockedAppApi.list.mockResolvedValue(appFixtures)
+    /** 复用同一侧栏观察来源变化。 */
+    const wrapper = mount(AppLayout, { props: { appId: 'mobile-apm' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    expect(wrapper.get('#memory-navigation .router-link-active').text()).toBe('内存报告列表')
+    routeMock.query = { issueSignature: 'issue-a' }
+    await flushPromises()
+    expect(wrapper.get('#memory-navigation .router-link-active').text()).toBe('内存泄漏问题')
   })
 
   it('路由变化后重新展开所属分组，没有应用时不显示分析分组', async () => {

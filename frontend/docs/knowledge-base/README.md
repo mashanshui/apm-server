@@ -38,9 +38,9 @@
 - API 客户端：`src/api/crashApi.ts`、`src/api/jankApi.ts`、`src/api/memoryApi.ts`、`src/api/memoryLeakApi.ts`、`src/api/symbolApi.ts`
 - 认证/应用 API：`src/api/http.ts`、`src/api/authApi.ts`、`src/api/appApi.ts`
 - 查询 Token 管理：`src/api/queryTokenApi.ts`、`src/components/QueryTokenPanel.vue`、`src/types/queryToken.ts`
-- 接口类型：`src/types/crash.ts`、`src/types/jank.ts`、`src/types/memory.ts`
+- 接口类型：`src/types/crash.ts`、`src/types/jank.ts`、`src/types/memory.ts`、`src/types/memoryLeak.ts`
 - 用户/应用状态：`src/stores/pinia.ts`、`src/stores/session.ts`、`src/stores/apps.ts`
-- 查询参数、应用切换、图表主题、证据/图表布局与格式化：`src/utils/query.ts`、`src/utils/jankQuery.ts`、`src/utils/memoryQuery.ts`、`src/utils/jankNavigation.ts`、`src/utils/jankEvidence.ts`、`src/utils/jankMetricChart.ts`、`src/utils/chartTheme.ts`、`src/utils/format.ts`
+- 查询参数、应用切换、报告展示、图表主题、证据/图表布局与格式化：`src/utils/query.ts`、`src/utils/jankQuery.ts`、`src/utils/memoryQuery.ts`、`src/utils/memoryLeakQuery.ts`、`src/utils/memoryLeakReport.ts`、`src/utils/jankNavigation.ts`、`src/utils/jankEvidence.ts`、`src/utils/jankMetricChart.ts`、`src/utils/chartTheme.ts`、`src/utils/format.ts`
 - 构建和测试：`package.json`、`vite.config.ts`、`vitest.config.ts`
 
 ## 后端工程入口

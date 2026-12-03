@@ -2,6 +2,8 @@ package com.shanshui.apmserver.memory.internal.persistence;
 
 import com.shanshui.apmserver.memory.api.MemoryLeakEventConflictException;
 import com.shanshui.apmserver.memory.api.MemoryLeakPathNode;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportItem;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse;
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakPath;
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakQueryFilter;
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakReport;
@@ -146,6 +148,31 @@ public class ClickHouseMemoryLeakReportRepository implements MemoryLeakReportRep
         }
         return new com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse(filter.appId(),filter.from(),filter.to(),
                 total,occurrences,devices,page,size,List.copyOf(items),total==0?"no_data":"ok",dataSource());
+    }
+
+    /** 在数据库按公共条件及可选路径筛选、去重和分页，只接收当前页标量字段。 */
+    @Override public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int size) {
+        // 单行结果包含完整总数和当前页。
+        JsonNode row = queryRows(ClickHouseMemoryLeakQuerySql.reports(filter, page, size)).getFirst();
+        // 总数不受页码影响。
+        long total = row.path("total").asLong();
+        // 将有界元组转换为公开列表项。
+        List<MemoryLeakReportItem> items = new ArrayList<>();
+        for (JsonNode item : row.path("items")) {
+            items.add(new MemoryLeakReportItem(UUID.fromString(item.get(0).asText()),
+                    Instant.ofEpochMilli(item.get(1).asLong()), nullableItem(item.get(2)),
+                    item.get(3).isNull() ? null : item.get(3).asLong(), nullableItem(item.get(4)),
+                    nullableItem(item.get(5)), item.get(6).isNull() ? null : item.get(6).asInt(),
+                    nullableItem(item.get(7)), nullableItem(item.get(8)), nullableItem(item.get(9)), nullableItem(item.get(10))));
+        }
+        return new MemoryLeakReportsResponse(filter.appId(), filter.from(), filter.to(), total, page, size,
+                List.copyOf(items), total == 0 ? "no_data" : "ok", dataSource());
+    }
+
+    /** 存储中以空字符串表示缺失的可选文本。 */
+    private String nullableItem(JsonNode item) {
+        if (item == null || item.isNull() || item.asText().isBlank()) return null;
+        return item.asText();
     }
 
     /** 数据库仅返回非空桶，服务校验数量后补齐空桶。 */

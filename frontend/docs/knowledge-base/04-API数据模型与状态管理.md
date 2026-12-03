@@ -52,9 +52,12 @@ GET /api/v1/apps/{appId}/memory-metrics/trend?metric=pss|vss|java_heap&interval=
 ```http
 GET /api/v1/apps/{appId}/memory-leaks/issues
 GET /api/v1/apps/{appId}/memory-leaks/trend?interval=5m|hour|day
+GET /api/v1/apps/{appId}/memory-leaks/reports
+GET /api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports
+GET /api/v1/apps/{appId}/memory-leaks/reports/{eventId}
 ```
 
-`memoryLeakApi.ts` 对问题和趋势分别维护查询参数白名单；`useMemoryLeakReports` 将两个请求独立加载、取消和重试，避免趋势失败覆盖列表结果。筛选进入 URL，应用切换沿用 `jankNavigation` 的路由状态保留逻辑。正式字段、统计口径和错误语义见[内存泄漏报告 API](../../../docs/api/memory-leak-reports-api.md)。
+`memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护查询参数白名单；`useMemoryLeakReports` 将问题与趋势请求独立加载、取消和重试，避免趋势失败覆盖列表结果。报告详情读取单份报告，复用事件身份组件展示返回的三个 ID。筛选进入 URL，应用切换沿用 `jankNavigation` 的路由状态保留逻辑。正式字段、统计口径和错误语义见[内存泄漏报告 API](../../../docs/api/memory-leak-reports-api.md)。
 
 内存指标的 summary/trend 两个端点都支持 `from`、`to`、`appVersion`、`osVersion`、`deviceModel`、`processName`、`scene`、`foreground`；其中 `scene` 是采样时当前应用的 Activity 名称。趋势额外使用 `metric` 和 `interval`。服务端响应的三个指标各自包含 `runCount`、平均值和 P50/P90/P95/P99，单位为字节，缺失指标不计入对应统计。前端只在展示层换算 MiB，不把趋势桶重新汇总成概览。
 

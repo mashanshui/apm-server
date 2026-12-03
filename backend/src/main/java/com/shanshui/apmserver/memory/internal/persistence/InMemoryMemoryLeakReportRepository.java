@@ -1,6 +1,8 @@
 package com.shanshui.apmserver.memory.internal.persistence;
 
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakReport;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportItem;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse;
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakQueryFilter;
 import com.shanshui.apmserver.memory.internal.port.MemoryLeakReportRepository;
 import com.shanshui.apmserver.platform.api.EventStoreUnavailableException;
@@ -44,6 +46,35 @@ public class InMemoryMemoryLeakReportRepository implements MemoryLeakReportRepos
     /** 内存模式使用确定性参考实现，不作为生产大数据查询。 */
     @Override public com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse issues(MemoryLeakQueryFilter filter,int page,int size,String sort,String order) {
         return new com.shanshui.apmserver.memory.internal.application.MemoryLeakReferenceQueries(findAll(filter)).issues(filter,page,size,sort,order);
+    }
+    /** 仅在内存验证模式计算报告页，并在同一条路径上同时匹配签名与关键词。 */
+    @Override public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int size) {
+        // 无路径筛选时保留空引用链报告；有筛选时要求同一条路径同时匹配。
+        List<MemoryLeakReport> matched = findAll(filter).stream()
+                .filter(report -> (filter.signature() == null && filter.keyword() == null)
+                        || report.paths().stream().anyMatch(path ->
+                        (filter.signature() == null || filter.signature().equals(path.signature()))
+                                && (filter.keyword() == null || keyword(filter.keyword(), path))))
+                .sorted(Comparator.comparing(MemoryLeakReport::occurredAt).reversed()
+                        .thenComparing(InMemoryMemoryLeakReportRepository::compareEventIds))
+                .toList();
+        // 超过末页时偏移收敛到集合末尾。
+        int start = (int) Math.min((long) (page - 1) * size, matched.size());
+        // 结束位置不得超过实际记录数。
+        int end = (int) Math.min((long) start + size, matched.size());
+        // 响应仅包含公开的报告标量。
+        List<MemoryLeakReportItem> items = matched.subList(start, end).stream().map(report ->
+                new MemoryLeakReportItem(report.eventId(), report.occurredAt(), report.appVersion(), report.versionCode(),
+                        report.deviceModel(), report.manufacturer(), report.sdkInt(), report.scene(), report.dumpReason(),
+                        report.processName(), report.anonymousDeviceId())).toList();
+        return new MemoryLeakReportsResponse(filter.appId(), filter.from(), filter.to(), matched.size(), page, size,
+                items, matched.isEmpty() ? "no_data" : "ok", dataSource());
+    }
+    /** ClickHouse 的 UUID 原生升序先比较低 64 位，再比较高 64 位，均按无符号值处理。 */
+    private static int compareEventIds(MemoryLeakReport left, MemoryLeakReport right) {
+        // 保持参考仓储与数据库在相同时间的分页顺序一致。
+        int low = Long.compareUnsigned(left.eventId().getLeastSignificantBits(), right.eventId().getLeastSignificantBits());
+        return low != 0 ? low : Long.compareUnsigned(left.eventId().getMostSignificantBits(), right.eventId().getMostSignificantBits());
     }
     /** 参考实现只返回非空桶，空桶由服务统一补齐。 */
     @Override public List<com.shanshui.apmserver.memory.api.MemoryLeakTrendPoint> trend(MemoryLeakQueryFilter filter,long seconds) {

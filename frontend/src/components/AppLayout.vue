@@ -26,8 +26,18 @@ const anrActive = computed(() => String(route.name ?? '').startsWith('anr-'))
 const jankMetricsActive = computed(() => route.name === 'jank-metrics')
 /** 内存指标分析页面激活态。 */
 const memoryMetricsActive = computed(() => route.name === 'memory-metrics')
-/** 内存泄漏问题页面激活态。 */
-const memoryLeaksActive = computed(() => route.name === 'memory-leaks')
+/** 报告详情是否从指定问题进入。 */
+const reportFromIssue = computed(() => {
+  /** 来源签名可能被路由解析为数组。 */
+  const signature = route.query.issueSignature
+  return Boolean(Array.isArray(signature) ? signature[0] : signature)
+})
+/** 内存泄漏问题与其报告详情的激活态。 */
+const memoryLeaksActive = computed(() => ['memory-leaks', 'memory-leak-issue-detail'].includes(String(route.name))
+  || (route.name === 'memory-leak-report-detail' && reportFromIssue.value))
+/** 应用报告列表与其报告详情的激活态。 */
+const memoryReportsActive = computed(() => route.name === 'memory-leak-reports'
+  || (route.name === 'memory-leak-report-detail' && !reportFromIssue.value))
 /** 卡顿问题及其深层页面激活态。 */
 const jankIssuesActive = computed(() => ['jank-issues', 'jank-issue-events', 'jank-event-detail'].includes(String(route.name ?? '')))
 /** 应用设置页面激活态。 */
@@ -43,10 +53,10 @@ const memoryExpanded = ref(false)
 /** 进入子页面或详情时展开所属分组，不干扰另一分组的手动状态。 */
 function expandActiveGroup() {
   if (jankMetricsActive.value || jankIssuesActive.value) jankExpanded.value = true
-  if (memoryMetricsActive.value || memoryLeaksActive.value) memoryExpanded.value = true
+  if (memoryMetricsActive.value || memoryLeaksActive.value || memoryReportsActive.value) memoryExpanded.value = true
 }
 
-watch(() => route.name, expandActiveGroup, { immediate: true })
+watch(() => [route.name, route.query.issueSignature], expandActiveGroup, { immediate: true })
 
 /** 切换分析分组的展开状态，保留当前页面及查询上下文。 */
 function toggleAnalysisGroup(group: 'jank' | 'memory') {
@@ -193,7 +203,7 @@ async function logout() {
           <button
             type="button"
             class="nav-link nav-group-toggle"
-            :class="{ 'nav-group-active': memoryMetricsActive || memoryLeaksActive }"
+            :class="{ 'nav-group-active': memoryMetricsActive || memoryLeaksActive || memoryReportsActive }"
             :aria-expanded="memoryExpanded"
             aria-controls="memory-navigation"
             @click="toggleAnalysisGroup('memory')"
@@ -222,6 +232,11 @@ async function logout() {
               :class="{ 'router-link-active': memoryLeaksActive }"
               :to="{ name: 'memory-leaks', params: { appId: props.appId } }"
             >内存泄漏问题</RouterLink>
+            <RouterLink
+              class="nav-link"
+              :class="{ 'router-link-active': memoryReportsActive }"
+              :to="{ name: 'memory-leak-reports', params: { appId: props.appId } }"
+            >内存报告列表</RouterLink>
           </div>
           <RouterLink
             class="nav-link"

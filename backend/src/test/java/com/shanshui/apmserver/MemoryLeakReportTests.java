@@ -166,9 +166,33 @@ class MemoryLeakReportTests {
         org.mockito.Mockito.verifyNoInteractions(repository);
         var memory = new InMemoryMemoryLeakReportRepository(new StorageProperties());
         assertThat(new MemoryLeakQueryService(memory).issues(accepted,Integer.MAX_VALUE,100,"occurrences","desc").items()).isEmpty();
-        var facade = new com.shanshui.apmserver.memory.internal.application.MemoryLeakQueryFacade(service);
+        var facade = new com.shanshui.apmserver.memory.internal.application.MemoryLeakQueryFacade(service, config);
         assertThatThrownBy(() -> facade.issues(APP_ID,java.util.Map.of("page","2147483648")))
                 .isInstanceOf(com.shanshui.apmserver.platform.api.QueryValidationException.class);
+    }
+
+    /** 报告查询的非法参数在访问仓储前拒绝，缺失报告返回明确 404。 */
+    @Test void validatesReportFiltersAndEventIds() {
+        var repository = org.mockito.Mockito.mock(com.shanshui.apmserver.memory.internal.port.MemoryLeakReportRepository.class);
+        var facade = new com.shanshui.apmserver.memory.internal.application.MemoryLeakQueryFacade(new MemoryLeakQueryService(repository), config);
+        for (var query : List.of(java.util.Map.of("unknown", "x"), java.util.Map.of("signature", "duplicate"),
+                java.util.Map.of("from", "2026-01-01T00:00:00Z", "to", "2026-02-02T00:00:00Z"))) {
+            assertThatThrownBy(() -> facade.reports(APP_ID, "A", query))
+                    .isInstanceOf(com.shanshui.apmserver.platform.api.QueryValidationException.class)
+                    .extracting("code", "status").containsExactly("INVALID_FILTER", 400);
+        }
+        for (String signature : List.of(" ", "中".repeat(config.getMaxStringBytes()))) {
+            assertThatThrownBy(() -> facade.reports(APP_ID, signature, java.util.Map.of()))
+                    .isInstanceOf(com.shanshui.apmserver.platform.api.QueryValidationException.class);
+        }
+        assertThatThrownBy(() -> facade.report(APP_ID, "not-a-uuid"))
+                .isInstanceOf(com.shanshui.apmserver.platform.api.QueryValidationException.class)
+                .extracting("code", "status").containsExactly("INVALID_FILTER", 400);
+        org.mockito.Mockito.verifyNoInteractions(repository);
+        org.mockito.Mockito.when(repository.findByEventId(APP_ID, APP_ID)).thenReturn(java.util.Optional.empty());
+        assertThatThrownBy(() -> facade.report(APP_ID, APP_ID.toString()))
+                .isInstanceOf(com.shanshui.apmserver.platform.api.QueryValidationException.class)
+                .extracting("code", "status").containsExactly("EVENT_NOT_FOUND", 404);
     }
 
     private String metadata(String eventId, String device) {

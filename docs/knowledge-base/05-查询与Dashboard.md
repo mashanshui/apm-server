@@ -49,9 +49,14 @@ GET /api/v1/apps/{appId}/memory-metrics/trend?metric=pss|vss|java_heap&interval=
 ```http
 GET /api/v1/apps/{appId}/memory-leaks/issues
 GET /api/v1/apps/{appId}/memory-leaks/trend?interval=5m|hour|day
+GET /api/v1/apps/{appId}/memory-leaks/reports
+GET /api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports
+GET /api/v1/apps/{appId}/memory-leaks/reports/{eventId}
 ```
 
-该页面按 SDK `signature` 聚合问题，展示发生次数、影响设备、版本集合、最新引用链和 UTC 趋势；分页前计算占比分母，空趋势桶补零。页面明确标记为“SDK 报告的疑似问题”，不展示泄漏字节或复现率，也没有 HPROF 解析详情入口。报告问题页及趋势已下推 ClickHouse，仅返回全范围总计、最终问题页与有界桶，接入统一资源预算；代表引用链和 versions 超限明确失败。万份报告顺序基线只证明当前合成分布。筛选和错误语义见[内存泄漏报告 API](../api/memory-leak-reports-api.md)。
+问题页按 SDK `signature` 聚合问题，展示发生次数、影响设备、版本集合、最新引用链和 UTC 趋势；分页前计算占比分母，空趋势桶补零。应用级报告列表可进入单份详情，问题详情展示引用链、趋势及关联报告；报告详情展示运行时快照、身份、对象统计与原始报告。页面明确标记为“SDK 报告的疑似问题”，不展示泄漏字节或复现率，也没有 HPROF 解析或下载入口。
+
+报告问题、趋势及分页已下推 ClickHouse；列表不读取报告正文，单份详情按应用和事件读取。查询接入统一资源预算，代表引用链和 versions 超限明确失败。万份报告顺序基线只证明当前合成分布。筛选和错误语义见[内存泄漏报告 API](../api/memory-leak-reports-api.md)。
 
 内存查询按原lastSampledAt归属运行，scene/foreground分别匹配每项峰值上下文，补报不移动桶。内存概览一次返回 PSS、VSS、Java 堆各自的运行峰值平均值、P50、P90、P95、P99、有效运行数runCount和状态；趋势返回 UTC 时间桶的相同统计值。所有值保持字节，前端换算为两位小数 MiB。所有查询都按去重后的非缺失运行峰值计算，使用 `h=(n-1)*p` 线性插值；空指标和空桶返回 null，不从趋势二次汇总。筛选仅包含时间、应用版本、Android 版本、设备型号、进程名、场景和前后台；不提供 32/64 位、FD 触顶率、多维下钻、对比列表或导出。
 
@@ -86,7 +91,7 @@ PATCH /api/v1/apps/{appId}
 | 网络分析（目标） | 接口耗时、错误率、状态码、DNS/连接/TLS/TTFB 分解 | 域名、路径、网络、版本 |
 | 卡顿分析 | 精确消息耗时、问题/事件/采样证据、场景 FPS、设备日挂起率和受影响设备 | 场景、设备、系统、版本、算法 |
 | 内存指标分析 | PSS、VSS、Java 堆平均值与 P50/P90/P95/P99 趋势 | 时间、版本、系统、设备、进程、Activity 名称、前后台 |
-| SDK 内存异常 | signature 问题聚合、发生/设备趋势和引用链展开 | 时间、版本、设备、进程、场景、厂商、SDK 等正式白名单 |
+| SDK 内存异常 | signature 问题聚合、发生/设备趋势、引用链及报告列表/详情 | 时间、版本、设备、进程名、场景、厂商、SDK 等正式白名单 |
 | 版本对比（当前仅 Crash Grafana 资源） | 各版本启动/崩溃会话、每千会话崩溃率和受影响设备；性能分位数回归仍为目标 | 当前资源按应用版本分组，复用时间/应用/渠道等变量 |
 | 数据质量（目标） | 上报延迟、拒绝量、Schema 分布、无数据告警 | SDK 版本、Schema、应用 |
 

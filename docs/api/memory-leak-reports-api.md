@@ -1,6 +1,6 @@
 # 内存泄漏报告 API
 
-本文描述当前首版的内存异常报告接收和查询接口。客户端使用 `X-App-Key` 上报；网页查询使用登录 Session 和应用成员权限。`hprof` 只受限保存，服务端不解析 HPROF，也不提供内存详情页或附件下载入口。
+本文描述当前内存异常报告的接收和查询接口。客户端使用 `X-App-Key` 上报；网页查询使用登录 Session 和应用成员权限。服务端提供报告列表和详情查询；`hprof` 只受限保存，不解析，也不提供附件下载入口。
 
 ## 上报报告
 
@@ -61,7 +61,7 @@ curl -X POST "https://example.invalid/ingest/v1/memory-reports" \
 
 服务端限制默认值为 metadata 2 MiB、report 文件 2 MiB、HPROF 256 MiB、总请求 260 MiB、JSON 深度 32、数组 1000 项、单条引用链 256 节点、字符串 16 KiB。请求不支持压缩；无 `Content-Length` 时仍按流读取限制。纯 `application/json` 请求不再支持。
 
-上述大小是报告业务校验上限。当前 Spring multipart 与 Compose 默认单文件 32 MiB、总请求 34 MiB，会先限制大 HPROF；部署方需同步调整 `APM_MULTIPART_MAX_FILE_SIZE`、`APM_MULTIPART_MAX_REQUEST_SIZE` 并为 multipart 边界预留空间，网关当前上限为 260 MiB。配置细节见[后端运行说明](../../backend/docs/knowledge-base/05-构建配置与本地运行.md#二进制堆栈解析配置)。报告 parser 保留 metadata 的 `anonymousDeviceId` 和受限 report 原始 JSON，不执行 Crash/卡顿/内存采样 sanitizer 的部署级盐哈希或文本模式脱敏；客户端应提供匿名随机标识及不含个人信息的诊断内容。
+上述大小是报告业务校验上限。当前 Spring multipart 与 Compose 默认单文件 `256MB`、总请求 `260MB`；调整业务上限时需同步配置 `APM_MULTIPART_MAX_FILE_SIZE`、`APM_MULTIPART_MAX_REQUEST_SIZE`，为 multipart 边界预留空间并核对网关的 `260m` 请求上限。配置细节见[后端运行说明](../../backend/docs/knowledge-base/05-构建配置与本地运行.md#二进制堆栈解析配置)。报告 parser 保留 metadata 的 `anonymousDeviceId` 和受限 report 原始 JSON，不执行 Crash/卡顿/内存采样 sanitizer 的部署级盐哈希或文本模式脱敏；客户端应提供匿名随机标识及不含个人信息的诊断内容。
 
 成功响应（HTTP 200）：
 
@@ -98,6 +98,8 @@ GET /api/v1/apps/{appId}/memory-leaks/issues
 
 公共筛选参数：`from`、`to`（ISO-8601，UTC 左闭右开，默认最近 24 小时，最长 31 天）、`appVersion`、`deviceModel`、`processName`、`scene`、`manufacturer`、`sdkInt`、`dumpReason`、`anonymousDeviceId`、`signature` 和 `keyword`。除 `keyword` 对类名、引用、GC Root、原因和 signature 做字面子串匹配外，其余为精确匹配。
 
+`dumpReason` 使用报告 `runningInfo.dumpReason` 的原值精确筛选，不是服务端固定枚举。当前 KOOM 路径中可见的示例包括 `activity_retained`、`reason_thread_oom`、`reason_fd_oom`、`reason_heap_oom`、`reason_lmk_oom`、`reason_fast_huge_high_watermark` 和 `reason_fast_huge_delta`；其他来源或版本仍以实际报告为准。
+
 问题端点还支持 `page`（默认 1，合法范围 1～2147483647，超出返回 400）、`pageSize`（默认 20，最大 100）、`sort=occurrences|affectedDevices|lastOccurredAt` 和 `order=asc|desc`。默认按发生次数降序，并以 signature 稳定排序。
 
 响应包含 `total`、`totalOccurrences`、`totalAffectedDevices`、`dataSource` 和 `items`。每项包含 signature、最新报告的 `leakClass`/`leakReason`/`gcRoot`/完整 `path`、最近发生时间、发生次数及占比、影响设备数及占比和去重版本集合。发生次数按 `(eventId, signature)` 计一次，`instanceCount` 不加权；空 `gcPaths` 报告会保存但不进入问题统计。
@@ -115,9 +117,46 @@ GET /api/v1/apps/{appId}/memory-leaks/trend?interval=5m|hour|day
 
 趋势只接受公共筛选和 `interval`，最多返回 2000 个 UTC 桶；空桶返回零。每个点包含 `bucketStart`、`occurrenceCount` 和 `affectedDeviceCount`。不同桶的设备数不能相加作为总设备数。
 
+## 报告列表
+
+```http
+GET /api/v1/apps/{appId}/memory-leaks/reports
+GET /api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports
+```
+
+应用级列表接受问题列表的公共筛选以及 `page`、`pageSize`；问题下的列表由路径提供 `signature`，查询参数不得重复提供该字段。两者默认 `page=1`、`pageSize=20`，页码最大 2147483647、每页最大 100；不接受问题列表的 `sort`、`order`。报告按 `occurredAt` 降序、相同时按 `eventId` 的 UUID 顺序升序。超过末页返回空 `items` 并保留总数。
+
+应用级列表未指定 `signature` 和 `keyword` 时包含没有引用链的报告；指定任一项时只返回有匹配路径的报告。问题列表只返回含该签名的报告；同一报告含多条匹配路径时只返回一次。`keyword` 与其他公共筛选继续沿用问题列表的匹配规则。
+
+两个端点的响应包含 `appId`、时间范围 `from`/`to`、`total`、`page`、`pageSize`、`items`、`status`（`ok` 或 `no_data`）和 `dataSource`。列表项只含以下标量字段，缺失值为 `null`：
+
+| 字段 | 含义 |
+|---|---|
+| `eventId`、`occurredAt` | 报告事件 ID 与发生时间 |
+| `appVersion`、`versionCode` | 应用版本与版本号 |
+| `deviceModel`、`manufacturer`、`sdkInt` | 设备型号、厂商与 Android SDK 版本 |
+| `scene`、`dumpReason` | 页面或场景、SDK 报告的触发原因 |
+| `processName`、`anonymousDeviceId` | 进程名与设备 ID |
+
+列表不返回 `report` 或 HPROF 信息，筛选、去重、排序和分页由存储层执行，沿用问题查询的资源预算及 `408`、`422`、`503` 错误语义。无效筛选、未知参数或非法分页返回 `400 INVALID_FILTER`。
+
+问题列表的路径签名须作为**单个路径段**按 UTF-8 百分号编码，例如签名中的 `/` 写为 `%2F`、`%` 写为 `%25`；服务端按单次解码的字面值查询。签名恰为 `.`、`..` 或包含空字符时，详情路径暂不支持；原有报告上报和保存规则不变。默认签名上限为 16 KiB UTF-8，代理及后端的请求头上限也会影响可传输长度。
+
+## 报告详情
+
+```http
+GET /api/v1/apps/{appId}/memory-leaks/reports/{eventId}
+```
+
+详情按应用和事件 ID 查询，返回列表项字段以及 `receivedAt`、`packageName`、`sessionId`、`processId`、`buildId`、`environment`、`channel`、`paths` 和 `report`。`paths` 按报告原顺序包含 `signature`、`gcRoot`、`leakReason`、`instanceCount` 和 `path`；`report` 是保留未知字段的已接收 JSON 对象，无引用链时 `paths` 为空数组。详情不返回附件路径、摘要、大小或下载入口。
+
+`anonymousDeviceId`、`sessionId`、`processId` 分别用于展示设备 ID、启动 ID 和进程 ID；进程名由 `processName` 单独提供。`processId` 是 SDK 的进程实例 UUID，而非系统 PID。历史记录缺失 `processId` 时返回 `null`，不会从 `sessionId` 补造。
+
+非法 `eventId` 返回 `400 INVALID_FILTER`；报告不存在、属于其他应用或当前用户无应用查看权限时返回 404，避免泄露其他应用的报告。查询仍受 Session 授权和既有响应预算约束。
+
 ## 明确未提供
 
-当前不解析 HPROF，不计算 retained size、泄漏字节、复现率或用户数，不提供内存详情路由、附件下载和 HPROF 解析入口。行内引用链展开只属于问题列表展示。
+当前不解析 HPROF，不计算 retained size、泄漏字节、复现率或用户数，不提供附件下载或 HPROF 解析入口。报告详情中的对象 size 保留 SDK 原值，不按内存字节换算。
 
 客户端构造、队列和重试步骤见[内存泄漏报告客户端接入](../client-integration/memory-leak-reports.md)。
 

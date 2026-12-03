@@ -36,15 +36,34 @@ public final class ClickHouseMemoryLeakQuerySql {
                 + "FROM matched GROUP BY bucket_ms ORDER BY bucket_ms FORMAT JSONEachRow";
     }
 
+    /** 筛选、去重与分页均在数据库内完成，空末页仍返回匹配总数。 */
+    public static String reports(MemoryLeakQueryFilter filter, int page, int size) {
+        // 先转为 long，避免大页码计算偏移时溢出。
+        long offset = (long) (page - 1) * size;
+        // 无路径筛选时直接读取标量，保留没有引用链的报告。
+        String where = scalarWhere(filter);
+        // 无路径条件无需展开数组；存在条件时按同一匹配路径去重。
+        String prefix = "";
+        // 总数独立于页码，即使当前页为空仍然返回。
+        String count = "SELECT count() FROM apm_memory_report FINAL WHERE " + where;
+        if (filter.signature() != null || filter.keyword() != null) {
+            prefix = "WITH " + matched(filter) + ", ids AS (SELECT DISTINCT event_id FROM matched) ";
+            count = "SELECT count() FROM ids";
+            where += " AND event_id IN (SELECT event_id FROM ids)";
+        }
+        return prefix + "SELECT (" + count + ") AS total, "
+                + "(SELECT groupArray(tuple(toString(event_id),toUnixTimestamp64Milli(event_time),app_version,"
+                + "version_code,device_model,manufacturer,sdk_int,scene,dump_reason,process_name,anonymous_device_id)) "
+                + "FROM (SELECT event_id,event_time,app_version,version_code,device_model,manufacturer,sdk_int,"
+                + "scene,dump_reason,process_name,anonymous_device_id FROM apm_memory_report FINAL WHERE " + where
+                + " ORDER BY event_time DESC,event_id ASC LIMIT "
+                + size + " OFFSET " + offset + ")) AS items FORMAT JSONEachRow";
+    }
+
     /** 先 FINAL 还原完整逻辑报告，匹配后按事件与 signature 保留首条匹配路径。 */
     private static String matched(MemoryLeakQueryFilter filter) {
-        StringBuilder where = new StringBuilder("app_id='").append(filter.appId()).append("' AND event_time>=")
-                .append(time(filter.from())).append(" AND event_time<").append(time(filter.to()));
-        exact(where,"app_version",filter.appVersion()); exact(where,"device_model",filter.deviceModel());
-        exact(where,"process_name",filter.processName()); exact(where,"scene",filter.scene());
-        exact(where,"manufacturer",filter.manufacturer()); exact(where,"dump_reason",filter.dumpReason());
-        exact(where,"anonymous_device_id",filter.anonymousDeviceId());
-        if (filter.sdkInt()!=null) where.append(" AND sdk_int=").append(filter.sdkInt());
+        // 路径查询与全量报告查询共用相同的应用、时间和维度条件。
+        String where = scalarWhere(filter);
         String pathPredicate = "signature!='' AND notEmpty(JSONExtractArrayRaw(path,'path'))";
         if (filter.signature()!=null) pathPredicate += " AND signature='"+escape(filter.signature())+"'";
         if (filter.keyword()!=null) {
@@ -62,6 +81,18 @@ public final class ClickHouseMemoryLeakQuerySql {
                 + "WHERE " + where + "), matched AS (SELECT event_id,event_time,anonymous_device_id,app_version,signature,"
                 + "argMin(path,path_index) AS matched_path FROM expanded WHERE " + pathPredicate
                 + " GROUP BY event_id,event_time,anonymous_device_id,app_version,signature)";
+    }
+    /** 构造仅依赖标量列的应用、时间与维度筛选。 */
+    private static String scalarWhere(MemoryLeakQueryFilter filter) {
+        // 固定列名与转义后的字面值共同构造数据库过滤条件。
+        StringBuilder where = new StringBuilder("app_id='").append(filter.appId()).append("' AND event_time>=")
+                .append(time(filter.from())).append(" AND event_time<").append(time(filter.to()));
+        exact(where,"app_version",filter.appVersion()); exact(where,"device_model",filter.deviceModel());
+        exact(where,"process_name",filter.processName()); exact(where,"scene",filter.scene());
+        exact(where,"manufacturer",filter.manufacturer()); exact(where,"dump_reason",filter.dumpReason());
+        exact(where,"anonymous_device_id",filter.anonymousDeviceId());
+        if (filter.sdkInt()!=null) where.append(" AND sdk_int=").append(filter.sdkInt());
+        return where.toString();
     }
     /** 固定维度的字面过滤。 */
     private static void exact(StringBuilder where,String column,String value) {

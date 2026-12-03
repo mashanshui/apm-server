@@ -1,6 +1,9 @@
 package com.shanshui.apmserver.memory.internal.application;
 
 import com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportConfiguration;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportDetailResponse;
+import com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakQueries;
 import com.shanshui.apmserver.memory.api.MemoryLeakTrendResponse;
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakQueryFilter;
@@ -11,6 +14,8 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -20,15 +25,27 @@ import java.util.UUID;
 @Service
 public class MemoryLeakQueryFacade implements MemoryLeakQueries {
 
+    /** 参数校验日志不包含调用方提供的具体筛选值。 */
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MemoryLeakQueryFacade.class);
+
     private static final Set<String> COMMON = Set.of("from", "to", "appVersion", "deviceModel", "processName",
             "scene", "manufacturer", "sdkInt", "dumpReason", "anonymousDeviceId", "signature", "keyword");
     private static final Set<String> ISSUE = union(COMMON, Set.of("page", "pageSize", "sort", "order"));
     private static final Set<String> TREND = union(COMMON, Set.of("interval"));
+    /** 应用级报告列表允许公共筛选中的签名和关键词。 */
+    private static final Set<String> ALL_REPORTS = union(COMMON, Set.of("page", "pageSize"));
+    /** 路径签名不能通过查询参数再次指定。 */
+    private static final Set<String> REPORT = union(withoutSignature(), Set.of("page", "pageSize"));
 
+    /** 查询实现。 */
     private final MemoryLeakQueryService queryService;
+    /** 与报告接收时使用相同的字符串字节上限。 */
+    private final MemoryLeakReportConfiguration configuration;
 
-    public MemoryLeakQueryFacade(MemoryLeakQueryService queryService) {
+    /** 注入查询实现与报告边界配置。 */
+    public MemoryLeakQueryFacade(MemoryLeakQueryService queryService, MemoryLeakReportConfiguration configuration) {
         this.queryService = queryService;
+        this.configuration = configuration;
     }
 
     @Override
@@ -52,6 +69,60 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
         String interval = query.getOrDefault("interval", "hour");
         if (!Set.of("5m", "hour", "day").contains(interval)) throw invalid("interval 参数无效");
         return queryService.trend(filter, interval);
+    }
+
+    /** 校验应用级公共筛选与报告分页。 */
+    @Override
+    public MemoryLeakReportsResponse reports(UUID appId, Map<String, String> query) {
+        validateNames(query.keySet(), ALL_REPORTS);
+        // 两种列表共享时间、维度和分页校验。
+        return reportPage(filter(appId, query), query);
+    }
+
+    /** 校验公共筛选、路径签名及报告分页。 */
+    @Override
+    public MemoryLeakReportsResponse reports(UUID appId, String signature, Map<String, String> query) {
+        validateNames(query.keySet(), REPORT);
+        if (signature == null || signature.isBlank()
+                || signature.getBytes(StandardCharsets.UTF_8).length > configuration.getMaxStringBytes()) {
+            throw invalid("signature 不能为空或超过字符串大小上限");
+        }
+        // 将路径签名加入内部筛选，不允许调用者覆盖。
+        Map<String, String> effectiveQuery = new HashMap<>(query);
+        effectiveQuery.put("signature", signature);
+        return reportPage(filter(appId, effectiveQuery), query);
+    }
+
+    /** 校验分页上限并将已验证的筛选交给查询服务。 */
+    private MemoryLeakReportsResponse reportPage(MemoryLeakQueryFilter filter, Map<String, String> query) {
+        // 分页参数在调用仓储前完成边界校验。
+        int page = positive(query, "page", 1);
+        // 每页最多读取 100 条标量报告。
+        int pageSize = positive(query, "pageSize", 20);
+        if (pageSize > 100) throw invalid("pageSize 最大为 100");
+        return queryService.reports(filter, page, pageSize);
+    }
+
+    /** 使用标准 UUID 文本查询当前应用内的报告。 */
+    @Override
+    public MemoryLeakReportDetailResponse report(UUID appId, String eventId) {
+        // 只接受标准连字符 UUID 文本。
+        UUID parsed;
+        try {
+            parsed = UUID.fromString(eventId);
+            if (!parsed.toString().equalsIgnoreCase(eventId)) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw invalid("eventId 必须为 UUID");
+        }
+        return queryService.report(appId, parsed);
+    }
+
+    /** 构造不包含签名的公共参数集合。 */
+    private static Set<String> withoutSignature() {
+        // 创建副本，避免改变其他查询入口的白名单。
+        Set<String> values = new HashSet<>(COMMON);
+        values.remove("signature");
+        return Set.copyOf(values);
     }
 
     private MemoryLeakQueryFilter filter(UUID appId, Map<String, String> query) {
@@ -105,6 +176,7 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
     }
 
     private QueryValidationException invalid(String message) {
+        LOGGER.warn("内存泄漏查询参数无效");
         return new QueryValidationException("INVALID_FILTER", message, 400);
     }
 }

@@ -40,13 +40,22 @@ class ClickHouseMemoryLeakAggregationTests {
             if(index==1) appendRaw(client,report);
         }
         appendRaw(client,report(TestAppIds.id("other"),4,"other","other",List.of(path("A","other"))));
-        appendRaw(client,report(APP,5,"empty","d3",List.of()));
+        // 空引用链报告必须参与应用级列表，并与内存参考结果一致。
+        MemoryLeakReport emptyReport = report(APP,5,"empty","d3",List.of());
+        appendRaw(client,emptyReport); reference.append(emptyReport);
         for(int index=10;index<140;index++) {
             MemoryLeakReport report=report(APP,index,"v"+index,"d"+(index%4),List.of(path("S"+index,"full-chain")));
             appendRaw(client,report); reference.append(report);
         }
         MemoryLeakReport special=report(APP,200,"special","d4",List.of(path("A%_\\'[]","literal%_\\'[]")));
         appendRaw(client,special); reference.append(special);
+        // 两个 UUID 的字符串排序与 ClickHouse 原生 UUID 排序相反，用于核对同时间分页。
+        MemoryLeakReport firstByText = withEventId(report(APP,300,"first","d1",List.of(path("UUID-ORDER","first"))),
+                UUID.fromString("00000000-0000-4000-8000-ffffffffffff"));
+        MemoryLeakReport firstByUuid = withEventId(report(APP,301,"second","d2",List.of(path("UUID-ORDER","second"))),
+                UUID.fromString("ffffffff-0000-4000-8000-000000000000"));
+        appendRaw(client,firstByText); reference.append(firstByText);
+        appendRaw(client,firstByUuid); reference.append(firstByUuid);
         QueryProperties properties=new QueryProperties();
         MemoryLeakQueryService query=new MemoryLeakQueryService(new ClickHouseMemoryLeakReportRepository(client,mapper,properties));
         MemoryLeakQueryService expected=new MemoryLeakQueryService(reference);
@@ -60,6 +69,38 @@ class ClickHouseMemoryLeakAggregationTests {
         var a=query.issues(filter("A",null),1,1,"occurrences","desc");
         assertEquals(3,a.totalOccurrences()); assertEquals(3,a.items().getFirst().versions().size());
         assertEquals(expected.issues(filter("A",null),1,1,"occurrences","desc").items(),a.items());
+        // 重复路径及重复物理行只算一份报告；同时间按事件 ID 字符串升序。
+        for (int page : List.of(1, 2, 3, 4, Integer.MAX_VALUE)) {
+            var actualPage = query.reports(filter("A", null), page, 1);
+            var referencePage = expected.reports(filter("A", null), page, 1);
+            assertEquals(3, actualPage.total());
+            assertEquals(referencePage.items(), actualPage.items());
+        }
+        assertEquals(UUID.fromString("00000000-0000-4000-8000-000000000001"),
+                query.reports(filter("A", null), 1, 1).items().getFirst().eventId());
+        assertTrue(query.reports(filter("A", null), 4, 1).items().isEmpty());
+        assertTrue(query.reports(filter("A", "B"), 1, 20).items().isEmpty());
+        assertEquals(expected.reports(filter("A%_\\'[]", "'"), 1, 20).items(),
+                query.reports(filter("A%_\\'[]", "'"), 1, 20).items());
+        assertEquals(firstByUuid.eventId(), query.reports(filter("UUID-ORDER", null), 1, 1).items().getFirst().eventId());
+        assertEquals(expected.reports(filter("UUID-ORDER", null), 1, 1).items(),
+                query.reports(filter("UUID-ORDER", null), 1, 1).items());
+        assertEquals(expected.reports(filter("UUID-ORDER", null), 2, 1).items(),
+                query.reports(filter("UUID-ORDER", null), 2, 1).items());
+        // 全量报告包含空引用链、跨物理行去重，并在末页后保留总数。
+        for (int page : List.of(1, 2, 7, Integer.MAX_VALUE)) {
+            var actualPage = query.reports(filter(null, null), page, 20);
+            var referencePage = expected.reports(filter(null, null), page, 20);
+            assertEquals(referencePage.total(), actualPage.total());
+            assertEquals(referencePage.items(), actualPage.items());
+        }
+        // 精确维度筛选可以单独找到无引用链报告。
+        MemoryLeakQueryFilter emptyVersion = new MemoryLeakQueryFilter(APP, FROM, TO, "empty", null, null,
+                null, null, null, null, null, null, null);
+        assertEquals(List.of(emptyReport.eventId()), query.reports(emptyVersion, 1, 20).items().stream()
+                .map(MemoryLeakReportItem::eventId).toList());
+        assertEquals(expected.reports(filter(null, "first"), 1, 20).items(),
+                query.reports(filter(null, "first"), 1, 20).items());
         for(String keyword:List.of("%","_","\\","'","[]","literal","referenceType")) {
             assertEquals(expected.issues(filter(null,keyword),1,100,"occurrences","desc").items(),query.issues(filter(null,keyword),1,100,"occurrences","desc").items());
         }
@@ -82,6 +123,50 @@ class ClickHouseMemoryLeakAggregationTests {
             var page=query.issues(filter(null,null),1,size,"occurrences","desc"); assertEquals(30000,page.totalOccurrences()); assertEquals(150,page.items().getFirst().versions().size());
         }
         assertEquals(30000,query.trend(filter(null,null),"hour").points().getFirst().occurrenceCount());
+        // 对报告列表单独记录主键计划和实际扫描量，验证相同预算在该入口生效。
+        String reportSql = ClickHouseMemoryLeakQuerySql.reports(filter("A", null), 1, 20);
+        // 外层两个标量子查询会在 EXPLAIN 时被折叠；分别检查相同 CTE 的计数和当前页读表计划。
+        String cte = reportSql.substring(0, reportSql.indexOf("SELECT (SELECT count() FROM ids) AS total"));
+        String pageSql = reportSql.substring(reportSql.indexOf("FROM (SELECT event_id,event_time") + "FROM (".length(),
+                reportSql.indexOf(")) AS items"));
+        String reportPlan = client.execute("EXPLAIN indexes=1 " + cte + "SELECT count() FROM ids")
+                + "\n" + client.execute("EXPLAIN indexes=1 " + cte + pageSql);
+        Files.createDirectories(Path.of("build/query-evidence"));
+        Files.writeString(Path.of("build/query-evidence/memory-report-list-plan.txt"), reportPlan);
+        assertTrue(reportPlan.contains("PrimaryKey") && reportPlan.contains("app_id"), reportPlan);
+        var reportPage = query.reports(filter("A", null), 1, 20);
+        assertEquals(10000, reportPage.total());
+        assertEquals(20, reportPage.items().size());
+        QueryProperties reportLimit = new QueryProperties(); reportLimit.setMaxRowsToRead(1);
+        MemoryLeakQueryService limitedReports = new MemoryLeakQueryService(new ClickHouseMemoryLeakReportRepository(client, mapper, reportLimit));
+        assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(QueryValidationException.class,
+                () -> limitedReports.reports(filter("A", null), 1, 20)).getCode());
+        // 无路径筛选的应用列表也必须走应用主键并遵守相同查询预算。
+        String allReportSql = ClickHouseMemoryLeakQuerySql.reports(filter(null, null), 1, 20);
+        String allCountSql = allReportSql.substring(allReportSql.indexOf("(SELECT count()") + 1,
+                allReportSql.indexOf(") AS total"));
+        String allPageSql = allReportSql.substring(allReportSql.indexOf("FROM (SELECT event_id,event_time") + "FROM (".length(),
+                allReportSql.indexOf(")) AS items"));
+        String allPlan = client.execute("EXPLAIN indexes=1 " + allCountSql)
+                + "\n" + client.execute("EXPLAIN indexes=1 " + allPageSql);
+        assertTrue(allPlan.contains("PrimaryKey") && allPlan.contains("app_id"), allPlan);
+        assertEquals(10000, query.reports(filter(null, null), 1, 20).total());
+        assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(QueryValidationException.class,
+                () -> limitedReports.reports(filter(null, null), 1, 20)).getCode());
+        client.execute("SYSTEM FLUSH LOGS");
+        String allLog = client.execute("SELECT query_duration_ms,read_rows,read_bytes,memory_usage,result_rows,result_bytes "
+                + "FROM system.query_log WHERE type='QueryFinish' AND position(query,'SELECT (SELECT count() FROM apm_memory_report FINAL WHERE')>0 "
+                + "AND position(query,'system.query_log')=0 ORDER BY event_time_microseconds DESC LIMIT 1 FORMAT JSONEachRow");
+        Files.createDirectories(Path.of("build/query-evidence"));
+        Files.writeString(Path.of("build/query-evidence/memory-all-report-list.txt"),
+                "ClickHouse 26.7.3.19; 10000 reports; pageSize=20\n" + allPlan + "\n" + allLog);
+        client.execute("SYSTEM FLUSH LOGS");
+        String reportLog = client.execute("SELECT query_duration_ms,read_rows,read_bytes,memory_usage,result_rows,result_bytes "
+                + "FROM system.query_log WHERE type='QueryFinish' AND position(query,'ids AS (SELECT DISTINCT event_id FROM matched)')>0 "
+                + "AND position(query,'system.query_log')=0 ORDER BY event_time_microseconds DESC LIMIT 1 FORMAT JSONEachRow");
+        Files.createDirectories(Path.of("build/query-evidence"));
+        Files.writeString(Path.of("build/query-evidence/memory-report-list.txt"),
+                "ClickHouse 26.7.3.19; 10000 reports, three paths each; pageSize=20\n" + reportPlan + "\n" + reportLog);
         client.execute("SYSTEM FLUSH LOGS");
         String log=client.execute("SELECT query,query_duration_ms,read_rows,read_bytes,memory_usage,result_rows,result_bytes FROM system.query_log WHERE type='QueryFinish' AND position(query,'expanded AS')>0 AND position(query,'system.query_log')=0 ORDER BY event_time_microseconds DESC LIMIT 3 FORMAT JSONEachRow");
         Files.createDirectories(Path.of("build/query-evidence")); Files.writeString(Path.of("build/query-evidence/memory.txt"),"ClickHouse 26.7.3.19\n"+plan+"\n"+log+"\n"+client.last(3));
@@ -96,6 +181,14 @@ class ClickHouseMemoryLeakAggregationTests {
     /** 同一时间的最新路径以事件 UUID 升序选择。 */
     private MemoryLeakReport report(UUID app,int index,String version,String device,List<MemoryLeakPath> paths) {
         return new MemoryLeakReport(app,UUID.fromString("00000000-0000-4000-8000-"+String.format("%012d",index)),FROM,FROM.plusSeconds(index),"synthetic",version,1,device,null,"p",null,null,"production","official","Pixel","s","m",30,"test",mapper.readTree("{}"),paths,"0".repeat(64),null,null,0);
+    }
+    /** 使用指定 UUID 复制合成报告，其余字段保持不变。 */
+    private MemoryLeakReport withEventId(MemoryLeakReport report, UUID eventId) {
+        return new MemoryLeakReport(report.appId(), eventId, report.occurredAt(), report.receivedAt(), report.packageName(),
+                report.appVersion(), report.versionCode(), report.anonymousDeviceId(), report.processId(), report.processName(),
+                report.sessionId(), report.buildId(), report.environment(), report.channel(), report.deviceModel(), report.scene(),
+                report.manufacturer(), report.sdkInt(), report.dumpReason(), report.report(), report.paths(), report.payloadHash(),
+                report.attachmentDigest(), report.attachmentPath(), report.attachmentBytes());
     }
     /** 直接写事实列并置无效 report_json，证明聚合不读取正文。 */
     private void appendRaw(ClickHouseHttpClient client,MemoryLeakReport report) {

@@ -4,7 +4,11 @@ import type { MemoryLeakFilterForm } from '../types/memoryLeak'
 import { fromDateTimeLocal, toDateTimeLocal } from '../utils/format'
 import { normalizeMemoryLeakFilters } from '../utils/memoryLeakQuery'
 
-const props = defineProps<{ modelValue: MemoryLeakFilterForm; loading?: boolean }>()
+/** 详情页可隐藏固定的路径签名筛选。 */
+const props = withDefaults(defineProps<{ modelValue: MemoryLeakFilterForm; loading?: boolean; showSignature?: boolean; description?: string }>(), {
+  showSignature: true,
+  description: '展示 SDK 报告的疑似问题，查询范围按 UTC 计算',
+})
 const emit = defineEmits<{ submit: [filters: MemoryLeakFilterForm] }>()
 const draft = reactive({ ...props.modelValue, from: '', to: '' })
 
@@ -41,12 +45,12 @@ function submit(): void {
         <div class="field"><label for="memory-leak-manufacturer">厂商</label><input id="memory-leak-manufacturer" v-model="draft.manufacturer" /></div>
         <div class="field"><label for="memory-leak-sdk">SDK 整数版本</label><input id="memory-leak-sdk" v-model="draft.sdkInt" inputmode="numeric" /></div>
         <div class="field"><label for="memory-leak-reason">触发原因</label><input id="memory-leak-reason" v-model="draft.dumpReason" /></div>
-        <div class="field"><label for="memory-leak-device-id">匿名设备 ID</label><input id="memory-leak-device-id" v-model="draft.anonymousDeviceId" /></div>
-        <div class="field"><label for="memory-leak-signature">Signature</label><input id="memory-leak-signature" v-model="draft.signature" /></div>
+        <div class="field"><label for="memory-leak-device-id">设备 ID</label><input id="memory-leak-device-id" v-model="draft.anonymousDeviceId" /></div>
+        <div v-if="showSignature" class="field"><label for="memory-leak-signature">Signature</label><input id="memory-leak-signature" v-model="draft.signature" /></div>
       </div>
     </details>
     <div class="filter-actions">
-      <span class="subtitle">展示 SDK 报告的疑似问题，查询范围按 UTC 计算</span>
+      <span class="subtitle">{{ description }}</span>
       <button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button>
     </div>
   </form>
