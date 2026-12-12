@@ -30,6 +30,12 @@ const router = createRouter({
       component: () => import('../views/AppSettingsView.vue'),
     },
     {
+      path: '/apps/:appId/sdk-config',
+      name: 'app-sdk-config',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/SdkConfigView.vue'),
+    },
+    {
       path: '/apps/:appId/symbols',
       name: 'app-symbols',
       meta: { requiresAuth: true, appContext: true },

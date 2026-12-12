@@ -102,6 +102,12 @@ internal class FpsEventStore(
         logger { "fps store session started; previous current session sealed" }
     }
 
+    /** 仅补传时封存上次会话的数据，继续使用原事件身份。 */
+    @Synchronized
+    fun restorePendingSession() {
+        recoverPreviousSession()
+    }
+
     /** 将单个页面统计区间合并到当前会话的场景/刷新率桶。 */
     @Synchronized
     fun merge(summary: FpsWindowSummary) {

@@ -17,6 +17,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 
 | 需要接入什么 | 客户端流程 | 正式契约 |
 |---|---|---|
+| SDK 远程配置 | [配置接入、发布与生效](sdk-remote-config.md) | [SDK 远程配置 API](../api/sdk-remote-config-api.md) |
 | ANR 采集与上传 | [ANR 接入](anr-local-collection.md) | [ANR API](../api/anr-api.md) |
 | JVM/Native 致命 Crash 与启动事件 | [Crash 接入](crash-client-integration.md) | [Crash API](../api/crash-api.md)、[上报错误码](../api/crash-error-codes.md) |
 | 卡顿个例、场景 FPS 与前台挂起 | [卡顿接入](jank-monitoring.md)、[ZIP manifest 构造](jank-artifact-manifest.md) | [卡顿压缩包 API](../api/stack-artifact-api.md)、[卡顿指标 API](../api/jank-server-api.md) |
@@ -40,7 +41,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 - App Key 永久有效、不过期且不可轮换。不同包名变体分别创建应用；获取和授权规则见[应用管理 API](../api/app-api.md)。
 - 示例应用通过本机 Gradle 属性将 Key 注入 `BuildConfig`，因此 APK 会包含上报 Key。它可被逆向取得，不能充当用户密码；真实值不得提交到源码、文档、版本库，也不得输出到日志、URL、异常正文、事件、ZIP 或持久诊断资料。
 - `anonymousDeviceId` 使用匿名随机值，禁止使用 IMEI、广告 ID、账号或直接设备硬件标识。Crash、卡顿和内存指标的服务端哈希使用部署级盐，不包含 `appId`；内存泄漏报告不执行同一哈希及文本模式脱敏。处理边界见 [Crash API](../api/crash-api.md#脱敏与兼容性)和[内存泄漏报告 API](../api/memory-leak-reports-api.md#上报报告)。
-- Android 上报 Key 仅用于接收入口；网页 Session、[应用查询 Token](../api/query-token-api.md)、[Agent HTTP](../api/agent-query-api.md)及 [MCP](../api/mcp-api.md)的授权各自独立。
+- Android App Key 用于接收入口及[本应用的 SDK 配置拉取](sdk-remote-config.md)。网页 Session、[应用查询 Token](../api/query-token-api.md)、[Agent HTTP](../api/agent-query-api.md)及 [MCP](../api/mcp-api.md)的授权各自独立。
 - 当前部署协议和 HTTPS 验收状态见[平台状态](../knowledge-base/00-当前实现与验证边界.md#环境最近核验)。生产 HTTPS 由 Nginx 入口提供，客户端保持证书校验。
 
 ## 批量响应与队列确认

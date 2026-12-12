@@ -28,6 +28,8 @@ data class FpsConfig(
     val queueDiskQuotaBytes: Long = 20L * 1024L * 1024L,
     /** 事件保留时间。 */
     val eventTtlMillis: Long = 7L * 24L * 60L * 60L * 1_000L,
+    /** 设备采样率，范围 [0.0, 1.0]。 */
+    val sampleRate: Double = 1.0,
 ) {
     /** 校验 FPS 配置范围。 */
     init {
@@ -41,6 +43,9 @@ data class FpsConfig(
             "fps queueDiskQuotaBytes must not be smaller than maxBatchBytes"
         }
         require(eventTtlMillis > 0) { "fps eventTtlMillis must be positive" }
+        require(!sampleRate.isNaN() && sampleRate in 0.0..1.0) {
+            "fps sampleRate must be between 0.0 and 1.0"
+        }
     }
 
     /** FPS 队列默认值常量。 */
@@ -72,6 +77,8 @@ data class MemoryConfig(
     val eventTtlMillis: Long = 90L * 24L * 60L * 60L * 1_000L,
     /** 单条历史事件最大失败尝试次数，含首次请求。 */
     val maxAttempts: Int = 10,
+    /** 设备采样率，范围 [0.0, 1.0]。 */
+    val sampleRate: Double = 1.0,
 ) {
     /** 校验内存指标配置范围。 */
     init {
@@ -91,6 +98,9 @@ data class MemoryConfig(
         }
         require(eventTtlMillis > 0) { "memory eventTtlMillis must be positive" }
         require(maxAttempts in 1..100) { "memory maxAttempts must be between 1 and 100" }
+        require(!sampleRate.isNaN() && sampleRate in 0.0..1.0) {
+            "memory sampleRate must be between 0.0 and 1.0"
+        }
     }
 
     /** 内存队列默认值常量。 */

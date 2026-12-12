@@ -20,7 +20,10 @@ dependencies {
     api(project(":performance-jank"))
     api(project(":performance-metrics"))
     api(project(":performance-leak"))
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

@@ -34,6 +34,47 @@ class LeakComponentBoundaryTest {
         }
     }
 
+    /** 采样未命中时仅启动历史报告上传器，关闭句柄时释放上传资源。 */
+    @Test
+    fun unsampledLeakKeepsPendingReportUploaderWithoutStartingKoom() {
+        /** 记录上传器关闭事件。 */
+        val events = mutableListOf<String>()
+        /** 记录 KOOM 边界调用。 */
+        val boundary = FakeLeakKoomBoundary(events = events)
+        withTransport { session ->
+            /** 只负责补传的组件句柄。 */
+            val handle = LeakComponent.startInternal(
+                Application(), MemoryLeakConfig(enabled = false), createContext(), session, boundary,
+                uploadPendingReportsWhenDisabled = true,
+                reporterFactory = { FakeReportSink(events) },
+            )
+            assertFalse(handle.isAvailable)
+            assertEquals(1, boundary.ensureCommonConfigCalls)
+            assertEquals(0, boundary.initCalls)
+            handle.close()
+            handle.close()
+            assertEquals(listOf("reporter"), events)
+        }
+    }
+
+    /** 非主进程即使未命中采样也不能启动历史报告上传器。 */
+    @Test
+    fun unsampledLeakDoesNotStartUploaderInOtherProcess() {
+        /** 模拟普通子进程。 */
+        val boundary = FakeLeakKoomBoundary(isMainProcess = false)
+        withTransport { session ->
+            /** 非主进程的降级句柄。 */
+            val handle = LeakComponent.startInternal(
+                Application(), MemoryLeakConfig(enabled = false), createContext(), session, boundary,
+                uploadPendingReportsWhenDisabled = true,
+                reporterFactory = { error("非主进程不应创建报告队列") },
+            )
+            assertFalse(handle.isAvailable)
+            assertEquals(0, boundary.initCalls)
+            handle.close()
+        }
+    }
+
     /** 分析子进程只执行公共配置准备，不创建上传队列。 */
     @Test
     fun analysisProcessOnlyPreparesCommonConfig() {

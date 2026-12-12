@@ -13,6 +13,7 @@ import com.kwai.koom.javaoom.monitor.OOMMonitor
 import com.kwai.koom.javaoom.monitor.OOMMonitorConfig
 import com.kwai.koom.javaoom.monitor.OOMReportUploader
 import com.shanshui.performance.memory.leak.LeakReportSink
+import com.shanshui.performance.memory.leak.MemoryLeakConfig
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,19 +33,21 @@ object OOMMonitorInitTask {
     /** 是否已经向 KOOM 注册本模块的监控配置。 */
     private val configRegistered = AtomicBoolean(false)
 
-    /** 沿用既有 OOM 阈值，同时由 KOOM 开启 Activity 检测。 */
-    private val monitorConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        OOMMonitorConfig.Builder()
-            .setThreadThreshold(50)
-            .setFdThreshold(300)
-            .setHeapThreshold(0.9f)
-            .setVssSizeThreshold(1_000_000)
-            .setMaxOverThresholdCount(1)
-            .setAnalysisMaxTimesPerVersion(3)
-            .setAnalysisPeriodPerVersion(15 * 24 * 60 * 60 * 1000)
-            .setLoopInterval(5_000)
-            .setEnableHprofDumpAnalysis(true)
-            .setActivityLeakConfig(ActivityLeakConfig(enabled = true))
+    /** 根据 MemoryLeakConfig 动态构造 KOOM 监控配置。 */
+    internal fun buildMonitorConfig(config: MemoryLeakConfig): OOMMonitorConfig {
+        /** 未指定堆或线程阈值时保留 KOOM 根据设备计算的默认值。 */
+        val builder = OOMMonitorConfig.Builder()
+            .setFdThreshold(config.fdThreshold)
+            .setMaxOverThresholdCount(config.maxOverThresholdCount)
+            .setAnalysisMaxTimesPerVersion(config.analysisMaxTimesPerVersion)
+            // MemoryLeakConfig 已校验 KOOM Int 毫秒参数的范围。
+            .setAnalysisPeriodPerVersion(config.analysisPeriodPerVersionMillis.toInt())
+            .setLoopInterval(config.loopIntervalMillis)
+            .setEnableHprofDumpAnalysis(config.enableHprofDumpAnalysis)
+            .setActivityLeakConfig(ActivityLeakConfig(enabled = config.enabled))
+        config.heapThreshold?.let(builder::setHeapThreshold)
+        config.threadThreshold?.let(builder::setThreadThreshold)
+        return builder
             .setHprofUploader(object : OOMHprofUploader {
                 /** HPROF 仅用于本地分析，完成后按既有约定清理。 */
                 override fun upload(file: File, type: OOMHprofUploader.HprofType) {
@@ -85,13 +88,22 @@ object OOMMonitorInitTask {
         synchronized(stateLock) { ensureCommonConfigLocked(application) }
     }
 
-    /** 绑定本次报告接收方并启动本组件拥有的 KOOM 监控。 */
-    internal fun init(application: Application, reporter: LeakReportSink): Closeable {
+    /** 绑定本次报告接收方并按配置启动本组件拥有的 KOOM 监控。 */
+    internal fun init(
+        application: Application,
+        config: MemoryLeakConfig,
+        reporter: LeakReportSink,
+    ): Closeable {
         synchronized(stateLock) {
             ensureCommonConfigLocked(application)
             if (configRegistered.compareAndSet(false, true)) {
                 try {
+                    val monitorConfig = buildMonitorConfig(config)
                     MonitorManager.addMonitorConfig(monitorConfig)
+                    MonitorLog.i(
+                        TAG,
+                        "KOOM monitor config registered heap=${monitorConfig.heapThreshold} thread=${monitorConfig.threadThreshold} fd=${monitorConfig.fdThreshold}",
+                    )
                 } catch (throwable: Throwable) {
                     configRegistered.set(false)
                     throw throwable

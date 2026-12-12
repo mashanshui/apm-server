@@ -42,6 +42,8 @@ const memoryReportsActive = computed(() => route.name === 'memory-leak-reports'
 const jankIssuesActive = computed(() => ['jank-issues', 'jank-issue-events', 'jank-event-detail'].includes(String(route.name ?? '')))
 /** 应用设置页面激活态。 */
 const settingsActive = computed(() => route.name === 'app-settings')
+/** SDK 远程配置页面激活态。 */
+const sdkConfigActive = computed(() => route.name === 'app-sdk-config')
 /** 符号表管理页面激活态。 */
 const symbolsActive = computed(() => route.name === 'app-symbols')
 
@@ -84,6 +86,8 @@ function switchApp(event: Event) {
   /** 最终路由跳转目标。 */
   const target = anrActive.value
     ? { name: 'anr-list', params: { appId: nextAppId } }
+    : route.name === 'app-sdk-config'
+    ? { name: 'app-sdk-config', params: { appId: nextAppId } }
     : route.name === 'app-symbols'
     ? { name: 'app-symbols', params: { appId: nextAppId } }
     : (jankTarget ?? { name: 'crash-overview', params: { appId: nextAppId } })
@@ -250,6 +254,26 @@ async function logout() {
               </svg>
             </span>
             <span>应用设置</span>
+          </RouterLink>
+          <RouterLink
+            class="nav-link"
+            :class="{ 'router-link-active': sdkConfigActive }"
+            :to="{ name: 'app-sdk-config', params: { appId: props.appId } }"
+          >
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="21" x2="4" y2="14" />
+                <line x1="4" y1="10" x2="4" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12" y2="3" />
+                <line x1="20" y1="21" x2="20" y2="16" />
+                <line x1="20" y1="12" x2="20" y2="3" />
+                <line x1="1" y1="14" x2="7" y2="14" />
+                <line x1="9" y1="8" x2="15" y2="8" />
+                <line x1="17" y1="16" x2="23" y2="16" />
+              </svg>
+            </span>
+            <span>SDK 配置</span>
           </RouterLink>
           <RouterLink
             class="nav-link"

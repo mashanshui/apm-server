@@ -1,0 +1,56 @@
+{
+  "crash": {
+    "enabled": true,
+    "nativeEnabled": true,
+    "uploadIntervalMillis": 3000,
+    "batchSize": 20
+  },
+  "anr": {
+    "enabled": true,
+    "uploadEnabled": true,
+    "sampleRate": 1.0,
+    "uploadIntervalMillis": 3000
+  },
+  "jank": {
+    "enabled": true,
+    "sampleRate": 1.0,
+    "foregroundOnly": true,
+    "enableSyncSampling": true,
+    "enableAsyncSampling": true,
+    "enableJniHook": false,
+    "enableObjectAllocation": false,
+    "enableWakeup": false,
+    "enableRusage": false,
+    "enableStackCaptureStats": false,
+    "minSampleIntervalMillis": 5,
+    "asyncSampleIntervalMillis": 10,
+    "uploadIntervalMillis": 3000
+  },
+  "fps": {
+    "enabled": true,
+    "sampleRate": 1.0,
+    "snapshotIntervalMillis": 1000,
+    "uploadIntervalMillis": 3000,
+    "batchSize": 20
+  },
+  "memory": {
+    "enabled": true,
+    "sampleRate": 1.0,
+    "foregroundSamplingIntervalMillis": 1000,
+    "backgroundSamplingIntervalMillis": 5000,
+    "uploadIntervalMillis": 3000,
+    "batchSize": 20
+  },
+  "memoryLeak": {
+    "enabled": true,
+    "sampleRate": 1.0,
+    "enableHprofDumpAnalysis": true,
+    "heapThreshold": 0.75,
+    "threadThreshold": 40,
+    "fdThreshold": 150,
+    "maxOverThresholdCount": 1,
+    "analysisMaxTimesPerVersion": 3,
+    "analysisPeriodPerVersionMillis": 3600000,
+    "loopIntervalMillis": 1000
+  }
+}

@@ -14,6 +14,7 @@ import com.kwai.koom.javaoom.monitor.OOMMonitorConfig
 import com.kwai.koom.javaoom.monitor.OOMReportUploader
 import com.shanshui.performance.memory.leak.LeakAcceptanceSetup
 import com.shanshui.performance.memory.leak.LeakReportSink
+import com.shanshui.performance.memory.leak.MemoryLeakConfig
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -71,7 +72,7 @@ class KoomHostOwnershipInstrumentedTest {
         }
         try {
             /** 验证 APM 的接入被已有会话拒绝。 */
-            val rejection = runCatching { OOMMonitorInitTask.init(application, reporter) }.exceptionOrNull()
+            val rejection = runCatching { OOMMonitorInitTask.init(application, MemoryLeakConfig(), reporter) }.exceptionOrNull()
             assertTrue("已有宿主会话不应被 APM 接管", rejection is IllegalStateException)
             MonitorLog.i("KoomHostTest", "host configuration retained")
             assertEquals("APM 不应替换宿主日志配置", 1, hostLogs.get())

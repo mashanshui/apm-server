@@ -286,6 +286,7 @@ class PerformanceSdkIntegrationTest {
             config: JankConfig,
             context: PerformanceEventContext,
             session: TransportSession,
+            uploadPendingArtifactsWhenDisabled: Boolean,
         ): JankHandle? {
             jankConfig = config
             return null
@@ -298,6 +299,8 @@ class PerformanceSdkIntegrationTest {
             memoryConfig: MemoryConfig,
             context: PerformanceEventContext,
             session: TransportSession,
+            uploadPendingFpsWhenDisabled: Boolean,
+            uploadPendingMemoryWhenDisabled: Boolean,
         ): MetricsHandle? {
             this.fpsConfig = fpsConfig
             this.memoryConfig = memoryConfig
@@ -310,6 +313,7 @@ class PerformanceSdkIntegrationTest {
             config: MemoryLeakConfig,
             context: PerformanceEventContext,
             session: TransportSession,
+            uploadPendingReportsWhenDisabled: Boolean,
         ): LeakHandle? {
             memoryLeakConfig = config
             return null

@@ -12,13 +12,17 @@ import java.io.Closeable
 
 /** FPS 和内存指标的公开装配入口；两项能力可以分别启用。 */
 object MetricsComponent {
-    /** 创建 Metrics 句柄；两项能力均关闭或当前进程不支持时返回 null。 */
+    /** 创建采集或仅补传历史队列的 Metrics 句柄，进程不支持时返回 null。 */
     fun start(
         application: Application,
         fpsConfig: FpsConfig = FpsConfig(),
         memoryConfig: MemoryConfig = MemoryConfig(),
         context: PerformanceEventContext,
         session: TransportSession,
+        /** FPS 未命中采样时，继续补传历史帧率数据。 */
+        uploadPendingFpsWhenDisabled: Boolean = false,
+        /** 内存峰值未命中采样时，继续补传历史数据。 */
+        uploadPendingMemoryWhenDisabled: Boolean = false,
     ): MetricsHandle? {
         val serviceConfig = MetricsServiceConfig(
             environment = context.environment,
@@ -31,9 +35,13 @@ object MetricsComponent {
             memoryQueueDiskQuotaBytes = memoryConfig.queueDiskQuotaBytes,
             memoryMaxAttempts = memoryConfig.maxAttempts,
         )
-        if ((!fpsConfig.enabled || !FpsReporter.isProcessAvailable(application)) &&
-            (!memoryConfig.enabled || !MemoryReporter.isProcessAvailable(application))
-        ) {
+        /** FPS 功能已开启或仅需补传，且当前进程支持 FPS。 */
+        val startFps = (fpsConfig.enabled || uploadPendingFpsWhenDisabled) &&
+            FpsReporter.isProcessAvailable(application)
+        /** 内存功能已开启或仅需补传，且当前进程拥有内存指标目录。 */
+        val startMemory = (memoryConfig.enabled || uploadPendingMemoryWhenDisabled) &&
+            MemoryReporter.isProcessAvailable(application)
+        if (!startFps && !startMemory) {
             return null
         }
         val networkFactory = MetricsNetworkClientFactory.create(session)
@@ -41,7 +49,7 @@ object MetricsComponent {
         var fpsReporter: FpsReporter? = null
         var memoryReporter: MemoryReporter? = null
         try {
-            if (fpsConfig.enabled && FpsReporter.isProcessAvailable(application)) {
+            if (startFps) {
                 fpsReporter = FpsReporter.create(
                     application = application,
                     serviceConfig = serviceConfig,
@@ -53,7 +61,7 @@ object MetricsComponent {
                     networkFactory = networkFactory,
                 )
             }
-            if (memoryConfig.enabled && MemoryReporter.isProcessAvailable(application)) {
+            if (startMemory) {
                 memoryReporter = MemoryReporter.create(
                     application = application,
                     config = serviceConfig,
@@ -97,7 +105,7 @@ class MetricsHandle internal constructor(
 
     /** 设置 Activity 的 FPS 业务场景。 */
     fun setFpsScene(activity: Activity, scene: String?) {
-        fpsReporter?.setFpsScene(activity, scene)
+        fpsReporter?.takeIf { it.isAvailable }?.setFpsScene(activity, scene)
     }
 
     /** 异步刷新 FPS 和内存队列。 */

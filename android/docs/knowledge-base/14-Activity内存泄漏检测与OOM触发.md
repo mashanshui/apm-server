@@ -8,9 +8,9 @@
 
 ## 配置与接入
 
-全量 SDK 的 `PerformanceConfig.memoryLeak` 默认启用；独立接入使用 `LeakComponent` 和 `MemoryLeakConfig`。APM 的 `MemoryLeakConfig` 只提供 `enabled`，原 `foregroundScanIntervalMillis`、`backgroundScanIntervalMillis`、`maxRecheckCount`、`gcDelayMillis` 和 `skipWhenDebuggerConnected` 参数已移除，迁移时应删除这些调用参数。
+全量 SDK 的 `PerformanceConfig.memoryLeak` 默认启用，独立接入使用 `LeakComponent` 和 `MemoryLeakConfig`。APM 接收 HPROF 分析开关与七个压力监控参数，默认沿用原先 APM 的堆、线程、FD 阈值及轮询和分析配置。参数与边界见 [SDK 配置指南](16-SDK配置指南.md#36-memoryleakconfig)。原 `foregroundScanIntervalMillis`、`backgroundScanIntervalMillis`、`maxRecheckCount`、`gcDelayMillis` 和 `skipWhenDebuggerConnected` 参数已移除，迁移时应删除这些调用参数。
 
-APM 启用 Leak 时在内部开启 KOOM 的 Activity 检测，使用 KOOM 默认值：首次检查延迟 2 秒，前台重检间隔 60 秒、后台 20 分钟，最多 10 次，连接调试器时延期。独立接入 KOOM 时 Activity 检测默认关闭。KOOM 自身配置不属于 APM 的公开配置；默认值与验证边界以相应 KOOM 制品和源码为准。
+APM 启用 Leak 时在内部开启 KOOM 的 Activity 检测，使用 KOOM 默认值：首次检查延迟 2 秒，前台重检间隔 60 秒、后台 20 分钟，最多 10 次，连接调试器时延期。独立接入 KOOM 时 Activity 检测默认关闭。Activity 重检策略仍由 KOOM 管理，与 APM 暴露的内存压力轮询间隔独立。
 
 ## 初始化与检测
 

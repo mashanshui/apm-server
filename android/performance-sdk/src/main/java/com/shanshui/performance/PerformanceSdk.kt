@@ -28,6 +28,9 @@ import com.shanshui.performance.metrics.MetricsComponent
 import com.shanshui.performance.metrics.MetricsHandle
 import com.shanshui.performance.network.NetworkConfig
 import com.shanshui.performance.network.TransportSession
+import com.shanshui.performance.remoteconfig.RemoteConfigFetcher
+import com.shanshui.performance.remoteconfig.RemoteConfigMerger
+import com.shanshui.performance.remoteconfig.RemoteConfigStore
 import java.io.Closeable
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -93,6 +96,7 @@ internal interface PerformanceSdkDependencies {
         config: JankConfig,
         context: PerformanceEventContext,
         session: TransportSession,
+        uploadPendingArtifactsWhenDisabled: Boolean,
     ): JankHandle?
 
     /** 创建 Metrics 组件。 */
@@ -102,6 +106,8 @@ internal interface PerformanceSdkDependencies {
         memoryConfig: MemoryConfig,
         context: PerformanceEventContext,
         session: TransportSession,
+        uploadPendingFpsWhenDisabled: Boolean,
+        uploadPendingMemoryWhenDisabled: Boolean,
     ): MetricsHandle?
 
     /** 创建 Leak 组件。 */
@@ -110,7 +116,19 @@ internal interface PerformanceSdkDependencies {
         config: MemoryLeakConfig,
         context: PerformanceEventContext,
         session: TransportSession,
+        uploadPendingReportsWhenDisabled: Boolean,
     ): LeakHandle?
+
+    /** 创建本地远程配置存储；测试可返回 null 或指向临时目录。 */
+    fun createRemoteConfigStore(application: Application, session: TransportSession): RemoteConfigStore? = null
+
+    /** 启动远程配置后台异步拉取；测试默认不发起真实网络请求。 */
+    fun startRemoteConfigFetch(
+        session: TransportSession,
+        store: RemoteConfigStore,
+        localConfig: PerformanceConfig,
+        packageName: String,
+    ): Closeable? = null
 }
 
 /** 生产环境使用真实功能模块的 SDK 依赖实现。 */
@@ -149,7 +167,8 @@ private object DefaultPerformanceSdkDependencies : PerformanceSdkDependencies {
         config: JankConfig,
         context: PerformanceEventContext,
         session: TransportSession,
-    ): JankHandle? = JankComponent.start(application, config, context, session)
+        uploadPendingArtifactsWhenDisabled: Boolean,
+    ): JankHandle? = JankComponent.start(application, config, context, session, uploadPendingArtifactsWhenDisabled)
 
     /** 创建 Metrics 组件。 */
     override fun createMetrics(
@@ -158,7 +177,12 @@ private object DefaultPerformanceSdkDependencies : PerformanceSdkDependencies {
         memoryConfig: MemoryConfig,
         context: PerformanceEventContext,
         session: TransportSession,
-    ): MetricsHandle? = MetricsComponent.start(application, fpsConfig, memoryConfig, context, session)
+        uploadPendingFpsWhenDisabled: Boolean,
+        uploadPendingMemoryWhenDisabled: Boolean,
+    ): MetricsHandle? = MetricsComponent.start(
+        application, fpsConfig, memoryConfig, context, session,
+        uploadPendingFpsWhenDisabled, uploadPendingMemoryWhenDisabled,
+    )
 
     /** 创建 Leak 组件。 */
     override fun createLeak(
@@ -166,7 +190,25 @@ private object DefaultPerformanceSdkDependencies : PerformanceSdkDependencies {
         config: MemoryLeakConfig,
         context: PerformanceEventContext,
         session: TransportSession,
-    ): LeakHandle? = LeakComponent.start(application, config, context, session)
+        uploadPendingReportsWhenDisabled: Boolean,
+    ): LeakHandle? = LeakComponent.start(
+        application, config, context, session, uploadPendingReportsWhenDisabled,
+    )
+
+    /** 创建本次服务及应用独享的远程配置缓存。 */
+    override fun createRemoteConfigStore(application: Application, session: TransportSession): RemoteConfigStore {
+        return RemoteConfigStore.forSession(application.noBackupFilesDir, session)
+    }
+
+    /** 复用共享传输会话启动后台远程配置拉取。 */
+    override fun startRemoteConfigFetch(
+        session: TransportSession,
+        store: RemoteConfigStore,
+        localConfig: PerformanceConfig,
+        packageName: String,
+    ): Closeable {
+        return RemoteConfigFetcher(session, store).startAsync(localConfig, packageName)
+    }
 }
 
 /** Crash、Jank、Metrics 和 Leak 的全量生命周期门面。 */
@@ -349,37 +391,75 @@ class PerformanceSdk private constructor(
                         throwable,
                     )
                 }
+                val remoteConfigStore = if (config.service.remoteConfigEnabled) {
+                    dependencies.createRemoteConfigStore(application, session)
+                } else {
+                    null
+                }
+                val mergedConfig = if (config.service.remoteConfigEnabled && remoteConfigStore != null) {
+                    RemoteConfigMerger.mergeOrFallback(config, remoteConfigStore.read())
+                } else {
+                    config
+                }
+                val effectiveConfig = RemoteConfigMerger.applySampling(
+                    config = mergedConfig,
+                    anonymousDeviceId = eventContext.anonymousDeviceId,
+                )
                 val crash = FeatureComponent("crash") {
                     dependencies.createCrash(
                         application,
-                        config.crash,
+                        effectiveConfig.crash,
                         eventContext,
                         session,
-                        config.service.schemaVersion,
+                        effectiveConfig.service.schemaVersion,
                     )
                 }
                 val anr = FeatureComponent("anr") {
                     try {
-                        dependencies.createAnr(application, config.anr, eventContext, session)
+                        dependencies.createAnr(application, effectiveConfig.anr, eventContext, session)
                     } catch (failure: Throwable) {
                         runCatching { Log.w("PerformanceSdk", "ANR 组件初始化失败：${failure.javaClass.simpleName}") }
                         null
                     }
                 }
                 val jank = FeatureComponent("jank") {
-                    dependencies.createJank(application, config.jank, eventContext, session)
+                    dependencies.createJank(
+                        application, effectiveConfig.jank, eventContext, session,
+                        uploadPendingArtifactsWhenDisabled = mergedConfig.jank.enabled && !effectiveConfig.jank.enabled,
+                    )
                 }
                 val metrics = FeatureComponent("metrics") {
                     dependencies.createMetrics(
                         application,
-                        config.fps,
-                        config.memory,
+                        effectiveConfig.fps,
+                        effectiveConfig.memory,
                         eventContext,
                         session,
+                        uploadPendingFpsWhenDisabled = mergedConfig.fps.enabled && !effectiveConfig.fps.enabled,
+                        uploadPendingMemoryWhenDisabled = mergedConfig.memory.enabled && !effectiveConfig.memory.enabled,
                     )
                 }
                 val leak = FeatureComponent("leak", prepareOnPrepare = true) {
-                    dependencies.createLeak(application, config.memoryLeak, eventContext, session)
+                    dependencies.createLeak(
+                        application,
+                        effectiveConfig.memoryLeak,
+                        eventContext,
+                        session,
+                        uploadPendingReportsWhenDisabled = mergedConfig.memoryLeak.enabled &&
+                            !effectiveConfig.memoryLeak.enabled,
+                    )
+                }
+                val remoteConfigComponent = FeatureComponent("remote-config") {
+                    if (config.service.remoteConfigEnabled && remoteConfigStore != null) {
+                        dependencies.startRemoteConfigFetch(
+                            session = session,
+                            store = remoteConfigStore,
+                            localConfig = config,
+                            packageName = eventContext.applicationMetadata.packageName,
+                        )
+                    } else {
+                        null
+                    }
                 }
                 val transport = object : PerformanceComponent {
                     override val id: String = "transport"
@@ -388,7 +468,7 @@ class PerformanceSdk private constructor(
                     override fun close() = session.close()
                 }
                 val runtime = PerformanceRuntimeRegistry.initialize(
-                    components = listOf(transport, leak, crash, jank, metrics, anr),
+                    components = listOf(transport, leak, crash, jank, metrics, anr, remoteConfigComponent),
                     descriptor = descriptor(normalizedAppKey, config),
                 )
                 val sdk = PerformanceSdk(

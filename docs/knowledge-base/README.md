@@ -68,6 +68,7 @@
 | 部署与运维 | [平台部署步骤](07-部署与运维.md)、[SSH/ClickHouse/Grafana/灰度资料](../operations/README.md) |
 | 工程开发 | [后端知识库](../../backend/docs/knowledge-base/README.md)、[前端知识库](../../frontend/docs/knowledge-base/README.md)、[Android 知识库](../../android/docs/knowledge-base/README.md) |
 | ANR 接入与查询 | [客户端接入](../client-integration/anr-local-collection.md)、[ANR API](../api/anr-api.md)、[Android 专题](../../android/docs/knowledge-base/18-ANR客户端采集与本地报告.md) |
+| SDK 远程配置 | [客户端接入](../client-integration/sdk-remote-config.md)、[远程配置 API](../api/sdk-remote-config-api.md)、[跨端验收](../validation/sdk-remote-config.md) |
 | Android 符号表 | [符号表管理 API](../api/symbol-api.md)、[网页上传与生效语义](../client-integration/symbol-mapping.md) |
 | Agent 只读查询 | [查询 Token 管理 API](../api/query-token-api.md)、[Agent HTTP API](../api/agent-query-api.md)、[MCP API](../api/mcp-api.md)、[MCP 运行说明](../../mcp-server/README.md) |
 | 本地 Crash 分析 | [Worker 运行](../../agent-skills/apm-crash-analyze/worker/README.md)、[Skill 安装与调用](../../agent-skills/apm-crash-analyze/README.md)、[分阶段验收索引](../validation/analysis/README.md)、[当前代码正式规范](../../openspec/specs/current-code-crash-fix/spec.md) |

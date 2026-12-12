@@ -38,6 +38,8 @@ data class JankConfig(
     val buildId: String? = null,
     /** ZIP 上传间隔。 */
     val uploadIntervalMillis: Long = DEFAULT_UPLOAD_INTERVAL_MILLIS,
+    /** 设备采样率，范围 [0.0, 1.0]。 */
+    val sampleRate: Double = 1.0,
 ) {
     /** 校验 Rhea 配置范围。 */
     init {
@@ -66,6 +68,9 @@ data class JankConfig(
             "buildId must be non-blank and at most $MAX_BUILD_ID_LENGTH characters"
         }
         require(uploadIntervalMillis > 0) { "uploadIntervalMillis must be positive" }
+        require(!sampleRate.isNaN() && sampleRate in 0.0..1.0) {
+            "jank sampleRate must be between 0.0 and 1.0"
+        }
     }
 
     /** 将 SDK 自有配置转换为 Rhea 配置，第三方类型不离开本模块。 */

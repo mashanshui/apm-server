@@ -2,6 +2,7 @@ package com.shanshui.performance.jank
 
 import android.app.Application
 import com.bytedance.rheatrace.RheaTrace3
+import com.bytedance.rheatrace.utils.ProcessUtils
 import com.shanshui.performance.core.PerformanceEventContext
 import com.shanshui.performance.network.JankNetworkClientFactory
 import com.shanshui.performance.network.TransportSession
@@ -123,6 +124,8 @@ object JankComponent {
         config: JankConfig,
         context: PerformanceEventContext,
         session: TransportSession,
+        /** Jank 未命中采样时，继续补传 Rhea 已生成的 ZIP。 */
+        uploadPendingArtifactsWhenDisabled: Boolean = false,
     ): JankHandle {
         val serviceConfig = JankServiceConfig(
             jankEnabled = config.enabled,
@@ -137,22 +140,33 @@ object JankComponent {
             writeTimeoutMillis = session.config.writeTimeoutMillis,
             enableNetworkLogging = session.config.enableLogging,
         )
-        if (!config.enabled) {
+        if (!config.enabled && !uploadPendingArtifactsWhenDisabled) {
             return JankHandle(JankInitResult(JankInitStatus.DISABLED, reporterReady = false))
         }
+        if (!config.enabled && !ProcessUtils.isMainProcess(application)) {
+            return JankHandle(JankInitResult(JankInitStatus.NOT_MAIN_PROCESS, reporterReady = false))
+        }
         val networkFactory = JankNetworkClientFactory.create(session)
-        val onlineConfig = config.toOnlineTraceConfig(
-            buildId = context.buildId,
-            anonymousDeviceId = context.anonymousDeviceId,
-            processId = context.runtimeIdentity.processId,
-            environment = context.environment,
-            channel = context.channel,
-        )
+        /** 未命中采样时不构造或初始化 Rhea 采集配置。 */
+        val onlineConfig = if (config.enabled) {
+            config.toOnlineTraceConfig(
+                buildId = context.buildId,
+                anonymousDeviceId = context.anonymousDeviceId,
+                processId = context.runtimeIdentity.processId,
+                environment = context.environment,
+                channel = context.channel,
+            )
+        } else null
+        /** 未启动 Rhea 时，直接从同一不备份目录扫描已封存的产物。 */
+        val pendingStore = if (!config.enabled) {
+            RheaPendingJankArtifacts(application.noBackupFilesDir, config.artifactTtlMillis)
+        } else null
         val result = JankArtifactReporter.initialize(
             application = application,
             serviceConfig = serviceConfig,
             networkFactory = networkFactory,
             onlineTraceConfig = onlineConfig,
+            pendingArtifactStore = pendingStore,
         )
         return JankHandle(mapInitResult(result))
     }
@@ -177,9 +191,9 @@ class JankHandle internal constructor(
     /** 初始化结果。 */
     val initResult: JankInitResult,
 ) : Closeable {
-    /** 当前初始化是否可用于导出。 */
+    /** 当前是否允许采集和导出，队列就绪时仍可单独补传。 */
     val isAvailable: Boolean
-        get() = initResult.reporterReady
+        get() = initResult.reporterReady && initResult.status != JankInitStatus.DISABLED
 
     /** 导出卡顿事件并在成功后入队。 */
     fun exportAndEnqueue(event: JankEvent, callback: JankExportCallback): JankExportRequestStatus {
@@ -214,13 +228,13 @@ class JankHandle internal constructor(
     }
 
     /** 返回当前待上传 ZIP 数量。 */
-    fun pendingArtifactCount(): Int = JankArtifactReporter.pendingArtifactCount()
+    fun pendingArtifactCount(): Int = if (initResult.reporterReady) JankArtifactReporter.pendingArtifactCount() else 0
 
     /** 触发异步队列刷新。 */
-    fun flushAsync(): Boolean = JankArtifactReporter.flushAsync()
+    fun flushAsync(): Boolean = initResult.reporterReady && JankArtifactReporter.flushAsync()
 
     /** 关闭 Jank 队列和监听；重复调用安全。 */
     override fun close() {
-        JankArtifactReporter.close()
+        if (initResult.reporterReady) JankArtifactReporter.close()
     }
 }

@@ -14,6 +14,8 @@ data class AnrConfig(
     val uploadEnabled: Boolean = false,
     /** 后台上传检查间隔，单位毫秒。 */
     val uploadIntervalMillis: Long = 30_000L,
+    /** 设备采样率，范围 [0.0, 1.0]。 */
+    val sampleRate: Double = 1.0,
 ) {
     /** 校验本地报告容量，避免错误配置影响其他功能目录。 */
     init {
@@ -21,6 +23,9 @@ data class AnrConfig(
         require(maxStorageBytes > 0) { "maxStorageBytes must be positive" }
         require(maxReportAgeMillis > 0) { "maxReportAgeMillis must be positive" }
         require(uploadIntervalMillis > 0) { "uploadIntervalMillis must be positive" }
+        require(!sampleRate.isNaN() && sampleRate in 0.0..1.0) {
+            "anr sampleRate must be between 0.0 and 1.0"
+        }
     }
 }
 

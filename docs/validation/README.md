@@ -4,6 +4,7 @@
 
 | 证据 | 范围与限制 |
 |---|---|
+| [SDK 远程配置联合验收](sdk-remote-config.md) | Edge、隔离 Spring Boot/PostgreSQL 与 API 35 arm64 模拟器，逐项验证 42 项发布、缓存及冷启动生效 |
 | [Android 版本符号表验收](versioned-android-symbols/README.md) | 2026-11-11 隔离 PostgreSQL/ClickHouse、真实 HTTP、1280px 网页和有效 Token MCP；默认/专用 mapping、SO 原子批次及重启；不含业务环境部署和 Native 地址还原 |
 | [Crash 诊断上下文隔离验收](crash-diagnostics/README.md) | API 29/35 模拟器、断网补传、真实进程中断恢复、Release 主辅还原及 1280px 页面截图；最低 API 和真机仍待验证 |
 | [Native 符号还原隔离验证](native-symbolication/README.md) | Pixel_6/API 35 真实 SDK、对应 SO、隔离双库、HTTP 与 MCP；已验证 SO 替换与 JVM 强制终止重启恢复；真实设备混淆 mapping 待验证 |

@@ -51,6 +51,8 @@ internal class JankArtifactReporter private constructor(
     private val uploader: JankArtifactUploader,
     private val scheduler: ScheduledExecutorService,
     private val traceAdapter: JankTraceAdapter,
+    /** 当前实例是否同时拥有 Rhea 采集能力。 */
+    private val captureEnabled: Boolean,
 ) {
     private val scheduleLock = Any()
     private var scheduledFlush: ScheduledFuture<*>? = null
@@ -95,6 +97,12 @@ internal class JankArtifactReporter private constructor(
     }
 
     private fun pendingCount(): Int = queue.count()
+
+    /** 保留既有实例的采集状态，避免将仅补传误报为采集已启动。 */
+    private fun reuseResult(): JankArtifactInitResult = JankArtifactInitResult(
+        traceResult = if (captureEnabled) RheaTrace3.InitResult.ALREADY_STARTED else RheaTrace3.InitResult.DISABLED,
+        reporterReady = true,
+    )
 
     private fun closeInternal() {
         unregisterNetworkCallback()
@@ -195,28 +203,19 @@ internal class JankArtifactReporter private constructor(
         private const val ERROR_TRACE_NOT_STARTED = "TRACE_NOT_STARTED"
         private val instance = AtomicReference<JankArtifactReporter?>()
 
-        /** 由 PerformanceSdk 调用，使用统一配置和共享网络客户端启动 Jank Reporter。 */
+        /** 启动线上 Rhea 采集和 Reporter，或只恢复并上传已经落盘的产物。 */
         internal fun initialize(
             application: Application,
             serviceConfig: JankServiceConfig,
             networkFactory: JankNetworkClientFactory,
-            onlineTraceConfig: RheaTrace3.OnlineTraceConfig,
+            onlineTraceConfig: RheaTrace3.OnlineTraceConfig?,
+            pendingArtifactStore: JankArtifactStore? = null,
         ): JankArtifactInitResult {
-            instance.get()?.let {
-                return JankArtifactInitResult(
-                    traceResult = RheaTrace3.InitResult.ALREADY_STARTED,
-                    reporterReady = true,
-                )
-            }
+            instance.get()?.let { return it.reuseResult() }
             synchronized(instance) {
-                instance.get()?.let {
-                    return JankArtifactInitResult(
-                        traceResult = RheaTrace3.InitResult.ALREADY_STARTED,
-                        reporterReady = true,
-                    )
-                }
+                instance.get()?.let { return it.reuseResult() }
 
-                if (!serviceConfig.jankEnabled) {
+                if (!serviceConfig.jankEnabled && pendingArtifactStore == null) {
                     return JankArtifactInitResult(
                         traceResult = RheaTrace3.InitResult.DISABLED,
                         reporterReady = false,
@@ -224,10 +223,14 @@ internal class JankArtifactReporter private constructor(
                     )
                 }
 
-                val effectiveTraceConfig = onlineTraceConfig
                 val traceAdapter = JankTraceAdapterProvider.current
+                /** 仅补传时无需获取 Rhea 采集资源。 */
                 val traceResult = runCatching {
-                    traceAdapter.initOnline(application, effectiveTraceConfig)
+                    if (pendingArtifactStore == null) {
+                        traceAdapter.initOnline(application, requireNotNull(onlineTraceConfig))
+                    } else {
+                        RheaTrace3.InitResult.DISABLED
+                    }
                 }.getOrElse {
                     // 不把异常对象直接写入日志，避免底层实现错误信息意外带出敏感配置。
                     Log.e(TAG, "online trace initialization failed: ${it.javaClass.simpleName}")
@@ -237,7 +240,8 @@ internal class JankArtifactReporter private constructor(
                         errorCode = ERROR_TRACE_INIT_FAILED,
                     )
                 }
-                if (traceResult != RheaTrace3.InitResult.STARTED &&
+                if (pendingArtifactStore == null &&
+                    traceResult != RheaTrace3.InitResult.STARTED &&
                     traceResult != RheaTrace3.InitResult.ALREADY_STARTED &&
                     traceResult != RheaTrace3.InitResult.INITIALIZING
                 ) {
@@ -249,7 +253,7 @@ internal class JankArtifactReporter private constructor(
                 }
 
                 val reporter = runCatching {
-                    createReporter(application, serviceConfig, networkFactory, traceAdapter)
+                    createReporter(application, serviceConfig, networkFactory, traceAdapter, pendingArtifactStore)
                 }.getOrElse {
                     Log.e(TAG, "jank reporter initialization failed: ${it.javaClass.simpleName}")
                     return JankArtifactInitResult(
@@ -259,6 +263,7 @@ internal class JankArtifactReporter private constructor(
                     )
                 }
                 instance.set(reporter)
+                if (pendingArtifactStore != null) Log.i(TAG, "Jank 仅补传：已恢复历史 ZIP 队列")
                 return JankArtifactInitResult(
                     traceResult = traceResult,
                     reporterReady = true,
@@ -274,6 +279,7 @@ internal class JankArtifactReporter private constructor(
         ): RheaTrace3.ExportRequestResult {
             val reporter = instance.get()
                 ?: return RheaTrace3.ExportRequestResult.NOT_INITIALIZED
+            if (!reporter.captureEnabled) return RheaTrace3.ExportRequestResult.NOT_INITIALIZED
             return runCatching {
                 reporter.traceAdapter.exportJankTrace(
                     event,
@@ -335,21 +341,26 @@ internal class JankArtifactReporter private constructor(
             instance.get()?.closeInternal()
         }
 
+        /** 复用同一持久队列、响应确认和退避策略，存储来源由启动模式决定。 */
         private fun createReporter(
             application: Application,
             serviceConfig: JankServiceConfig,
             networkFactory: JankNetworkClientFactory,
             traceAdapter: JankTraceAdapter,
+            pendingArtifactStore: JankArtifactStore?,
         ): JankArtifactReporter {
             val applicationContext = application.applicationContext
             val queue = FileJankUploadQueue(
                 File(applicationContext.noBackupFilesDir, QUEUE_DIRECTORY),
             )
-            val artifactStore = object : JankArtifactStore {
+            /** 使用 Rhea 在线存储，或仅从此前保存的目录读取已完成的 ZIP。 */
+            val artifactStore = pendingArtifactStore ?: object : JankArtifactStore {
+                /** 获取引擎跟踪的待上传产物。 */
                 override fun pendingArtifacts(): List<File> {
                     return traceAdapter.pendingJankFiles()
                 }
 
+                /** 通过引擎删除已确认的产物。 */
                 override fun delete(artifact: File): Boolean {
                     return traceAdapter.deleteJankFile(artifact)
                 }
@@ -383,6 +394,7 @@ internal class JankArtifactReporter private constructor(
                     uploader = uploader,
                     scheduler = scheduler,
                     traceAdapter = traceAdapter,
+                    captureEnabled = pendingArtifactStore == null,
                 )
             } catch (throwable: Throwable) {
                 scheduler.shutdownNow()

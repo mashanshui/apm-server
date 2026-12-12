@@ -30,7 +30,7 @@ class App : Application() {
 }
 ```
 
-不传第三个参数时，Crash、线上卡顿（Jank）、主进程内存指标以及 Activity 泄漏检测都会启用，并使用本文的默认值。
+不传第三个参数且没有有效远程覆盖时，Crash、线上卡顿（Jank）、FPS、主进程内存指标以及 Activity 泄漏检测使用本文的默认值。
 
 ### 1.1 为示例应用注入 App Key
 
@@ -109,6 +109,7 @@ val performance = PerformanceSdk.initialize(
 | `readTimeoutMillis` | `3000` | 读取超时 |
 | `writeTimeoutMillis` | `3000` | 写入超时 |
 | `enableNetworkLogging` | `false` | 是否启用网络日志；启用时 App Key 仍会脱敏 |
+| `remoteConfigEnabled` | `true` | 聚合入口是否读取远程配置缓存并在启动后拉取 |
 
 ### 3.2 `CrashConfig`
 
@@ -159,6 +160,7 @@ APK 打包后可从 `app/build/outputs/build-info/<变体名>/build-info.json` �
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 是否启用 Rhea 线上采集 |
+| `sampleRate` | `1.0` | 聚合入口设备采样率，范围 `0.0..1.0` |
 | `bufferSizeBytes` | `5 MiB` | 采样缓冲区，范围 `1..16 MiB` |
 | `minSampleIntervalMillis` | `10` | 最小采样间隔，不能小于 `5 ms` |
 | `diskQuotaBytes` | `20 MiB` | 卡顿产物磁盘额度，必须为正数 |
@@ -208,6 +210,7 @@ FPS 由顶层 `PerformanceConfig.fps.enabled` 独立控制，不依赖 Jank 是�
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 是否启用 FPS 采集和上传 |
+| `sampleRate` | `1.0` | 聚合入口设备采样率，范围 `0.0..1.0` |
 | `logLevel` | `OFF` | `OFF`、`SUMMARY` 或 `VERBOSE` |
 | `snapshotIntervalMillis` | `5000` | 当前运行快照落盘间隔 |
 | `uploadIntervalMillis` | `30000` | 封存 FPS 事件上传间隔 |
@@ -242,6 +245,7 @@ FPS 计算。`VERBOSE` 会打印原始帧耗时、帧预算、有效耗时及首
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 是否启用主进程内存采集和上传 |
+| `sampleRate` | `1.0` | 聚合入口设备采样率，范围 `0.0..1.0` |
 | `foregroundSamplingIntervalMillis` | `10000` | 前台周期，必须为正数 |
 | `backgroundSamplingIntervalMillis` | `30000` | 后台周期，必须为正数 |
 | `uploadIntervalMillis` | `30000` | 历史上传检查及当前轮脏快照检查点周期，必须为正数 |
@@ -260,6 +264,17 @@ Activity 泄漏与 `MemoryConfig` 的 PSS/VSS/Java heap 指标采集相互独立
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 是否装配 KOOM Activity 检测、压力监控和报告上传 |
+| `sampleRate` | `1.0` | 聚合入口设备采样率，范围 `0.0..1.0` |
+| `enableHprofDumpAnalysis` | `true` | 是否允许执行 HPROF 转储和分析 |
+| `heapThreshold` | `0.9` | 堆占比阈值，范围 `0.5..0.98` |
+| `threadThreshold` | `50` | 线程数阈值，范围 `10..2000` |
+| `fdThreshold` | `300` | 文件描述符数量阈值，范围 `50..4096` |
+| `maxOverThresholdCount` | `1` | 连续超限触发次数，范围 `1..20` |
+| `analysisMaxTimesPerVersion` | `3` | 单版本分析次数上限，范围 `1..100` |
+| `analysisPeriodPerVersionMillis` | `1296000000`（15 天） | 分析周期，范围 `3600000..2147483647` 毫秒 |
+| `loopIntervalMillis` | `5000` | 压力监测轮询周期，范围 `1000..300000` 毫秒 |
+
+宿主显式将堆占比或线程阈值传为 `null` 时，由 KOOM 选取设备默认值。远程将该字段留空时先沿用宿主值。轮询周期作用于内存压力路径，Activity 泄漏重检仍走 KOOM 自身节奏。
 
 旧版 APM 的 Activity 前后台重检间隔、次数、首次延迟和调试器开关已移除。重检默认值由 KOOM 管理，应用通过 APM 无法直接配置；默认策略、分析子进程准备和关闭语义见[泄漏专题](14-Activity内存泄漏检测与OOM触发.md)。
 
@@ -274,6 +289,16 @@ PerformanceSdk.current()?.setFpsScene(this, null)
 ### 3.7 `AnrConfig`
 
 `PerformanceConfig.anr` 的 `enabled` 和 `uploadEnabled` 均默认为 `false`。显式传入 `AnrConfig(enabled = true)` 可仅本地采集；再设置 `uploadEnabled = true` 才通过配置好的共享会话上报。状态由 `PerformanceSdk.anrInitResult` 提供。`uploadIntervalMillis` 默认 30000 毫秒且必须为正。默认保留至多 20 份已完成报告，正文总计 20 MiB，有效期 7 天，分别可用 `maxReportCount`、`maxStorageBytes`、`maxReportAgeMillis` 调整。数量须为 1–200，字节数与保留时间须大于零。独立接入示例见 [ANR 接入](../../../docs/client-integration/anr-local-collection.md)。
+
+`AnrConfig.sampleRate` 默认 `1.0`，范围 `0.0..1.0`，由聚合入口执行。上报间隔控制本地报告上传检查，ANR 的系统判定规则独立。
+
+## 远程配置与设备采样
+
+聚合 SDK 启动时同步读取并校验本地缓存，以远程有效字段覆盖宿主传入值，其余字段保留宿主值或 SDK 默认值。缓存按规范化的服务地址与 App Key 隔离，位于 `noBackupFilesDir/performance-sdk/remote-config/`，文件名由来源指纹组成。配置仍处于默认态、缓存无效或 `remoteConfigEnabled=false` 时，由宿主配置决定启动参数。
+
+SDK 组件启动后在后台拉取一次新快照。匹配 ETag 的 304 保留本地文件，200 通过校验后原子写入，下一次冷启动合并生效。校验或网络失败保留旧有效缓存。支持的远程字段及默认值见 [SDK 远程配置 API](../../../docs/api/sdk-remote-config-api.md)，发布验收步骤见[客户端接入](../../../docs/client-integration/sdk-remote-config.md)。
+
+ANR、Jank、FPS、内存峰值和内存泄漏使用持久化的 `anonymousDeviceId` 与模块名确定采样命中，同一设备和模块在采样率不变时保持结果，提高采样率只扩大覆盖。未命中时跳过该模块的新采集，历史队列仍按各模块的上传规则补传，ANR 仍受 `uploadEnabled` 控制。Crash 不参与采样，应用显式关停模块与采样未命中的语义不同。
 
 ## 4. 元数据和跨模块共享规则
 

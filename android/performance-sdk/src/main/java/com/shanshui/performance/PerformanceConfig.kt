@@ -50,6 +50,8 @@ data class ServiceConfig(
     val writeTimeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
     /** 全量事件共享构建标识。 */
     val buildId: String? = null,
+    /** 是否启用服务端远程配置拉取与缓存合并，便于本地调试隔离。 */
+    val remoteConfigEnabled: Boolean = true,
 ) {
     /** 校验服务参数，避免功能模块分别解析同一地址。 */
     init {

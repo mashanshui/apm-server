@@ -70,8 +70,13 @@ internal class FpsReporter private constructor(
     init {
         try {
             // 启动新会话前先恢复旧 current.json；事件 ID 在首次合并时生成并持续复用。
-            store.startSession(runtimeIdentity)
-            application.registerActivityLifecycleCallbacks(this)
+            if (isAvailable) {
+                store.startSession(runtimeIdentity)
+                application.registerActivityLifecycleCallbacks(this)
+            } else {
+                store.restorePendingSession()
+                Log.i(TAG, "FPS 仅补传：已恢复历史队列")
+            }
             registerNetworkRecovery()
             scheduleTasks()
             reporterLog { "FPS reporter initialized available=$isAvailable" }
@@ -97,8 +102,10 @@ internal class FpsReporter private constructor(
             return
         }
         scheduler.execute {
-            runCatching { store.snapshot() }
-                .onFailure { reporterLog { "flush snapshot failed type=${it.javaClass.simpleName}" } }
+            if (isAvailable) {
+                runCatching { store.snapshot() }
+                    .onFailure { reporterLog { "flush snapshot failed type=${it.javaClass.simpleName}" } }
+            }
             flushInBackground()
         }
     }
@@ -128,7 +135,7 @@ internal class FpsReporter private constructor(
             reporterLog { "close ignored: already closed" }
             return
         }
-        application.unregisterActivityLifecycleCallbacks(this)
+        if (isAvailable) application.unregisterActivityLifecycleCallbacks(this)
         unregisterNetworkCallback()
         synchronized(stateLock) {
             helpers.values.toList().forEach { helper -> helper.close() }
@@ -141,6 +148,10 @@ internal class FpsReporter private constructor(
         scheduledSnapshot?.cancel(false)
         scheduledUpload?.cancel(false)
         scheduler.shutdownNow()
+        if (!isAvailable) {
+            persistenceExecutor.shutdownNow()
+            return
+        }
         // close 的语义是封存当前会话，上传交给下一次初始化，避免和 SDK 网络资源关闭竞态。
         // 快照和封存放在专用后台线程执行，避免调用方线程直接承担磁盘 IO。
         val persistenceResult = runCatching {
@@ -289,15 +300,17 @@ internal class FpsReporter private constructor(
 
     /** 建立快照和上传定时任务；任务只操作后台队列，不触碰 Activity。 */
     private fun scheduleTasks() {
-        scheduledSnapshot = scheduler.scheduleAtFixedRate(
-            {
-                runCatching { store.snapshot() }
-                    .onFailure { reporterLog { "snapshot failed type=${it.javaClass.simpleName}" } }
-            },
-            fpsConfig.snapshotIntervalMillis,
-            fpsConfig.snapshotIntervalMillis,
-            TimeUnit.MILLISECONDS,
-        )
+        if (isAvailable) {
+            scheduledSnapshot = scheduler.scheduleAtFixedRate(
+                {
+                    runCatching { store.snapshot() }
+                        .onFailure { reporterLog { "snapshot failed type=${it.javaClass.simpleName}" } }
+                },
+                fpsConfig.snapshotIntervalMillis,
+                fpsConfig.snapshotIntervalMillis,
+                TimeUnit.MILLISECONDS,
+            )
+        }
         scheduledUpload = scheduler.scheduleAtFixedRate(
             { flushInBackground() },
             0L,

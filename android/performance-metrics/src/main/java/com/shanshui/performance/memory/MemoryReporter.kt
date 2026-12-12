@@ -70,7 +70,7 @@ internal class MemoryReporter private constructor(
     /** 当前 started Activity 数，用于防止重建误判为后台。 */
     private val startedActivityCount = AtomicInteger(0)
     /** 当前采样上下文的前后台状态。 */
-    private val foreground = AtomicBoolean(isProcessForeground())
+    private val foreground = AtomicBoolean(memoryConfig.enabled && isProcessForeground())
     /** 当前 Activity 弱引用，不因采集延长其生命周期。 */
     private val currentActivity = AtomicReference<WeakReference<Activity>?>(null)
     /** 防止本实例重复进入上传循环。 */
@@ -97,13 +97,17 @@ internal class MemoryReporter private constructor(
     init {
         try {
             samplingScheduler.execute { if (!closed.get()) restoreInBackground() }
-            checkpointFuture = samplingScheduler.scheduleWithFixedDelay(
-                { persistCheckpoint() }, memoryConfig.uploadIntervalMillis,
-                memoryConfig.uploadIntervalMillis, TimeUnit.MILLISECONDS,
-            )
-            application.registerActivityLifecycleCallbacks(this)
+            if (memoryConfig.enabled) {
+                checkpointFuture = samplingScheduler.scheduleWithFixedDelay(
+                    { persistCheckpoint() }, memoryConfig.uploadIntervalMillis,
+                    memoryConfig.uploadIntervalMillis, TimeUnit.MILLISECONDS,
+                )
+                application.registerActivityLifecycleCallbacks(this)
+                samplingLoop.restart()
+            } else {
+                Log.i(TAG, "内存峰值仅补传：已调度历史队列恢复")
+            }
             registerNetworkRecovery()
-            samplingLoop.restart()
             uploadScheduler.schedule({ flushInBackground() }, 0L, TimeUnit.MILLISECONDS)
             uploadScheduler.scheduleAtFixedRate(
                 { flushInBackground() },
@@ -116,16 +120,18 @@ internal class MemoryReporter private constructor(
             closed.set(true)
             checkpointFuture?.cancel(false)
             samplingLoop.close { }
-            runCatching { application.unregisterActivityLifecycleCallbacks(this) }
+            if (memoryConfig.enabled) {
+                runCatching { application.unregisterActivityLifecycleCallbacks(this) }
+            }
             runCatching { unregisterNetworkCallback() }
             uploadScheduler.shutdownNow()
             throw failure
         }
     }
 
-    /** 是否仍接受采集和上传请求。 */
+    /** 当前是否允许新采集；仅补传时上传器仍可工作。 */
     val isAvailable: Boolean
-        get() = !closed.get()
+        get() = memoryConfig.enabled && !closed.get()
 
     /** 返回已封存历史数，不包含当前轮。 */
     fun pendingEventCount(): Int = queue.count()
@@ -145,13 +151,15 @@ internal class MemoryReporter private constructor(
     override fun close() {
         synchronized(Companion) {
             if (!closed.compareAndSet(false, true)) return
-            runCatching { application.unregisterActivityLifecycleCallbacks(this) }
-                .onFailure { Log.w(TAG, "memory lifecycle unregister failed type=${it.javaClass.simpleName}") }
+            if (memoryConfig.enabled) {
+                runCatching { application.unregisterActivityLifecycleCallbacks(this) }
+                    .onFailure { Log.w(TAG, "memory lifecycle unregister failed type=${it.javaClass.simpleName}") }
+            }
             runCatching { unregisterNetworkCallback() }
                 .onFailure { Log.w(TAG, "memory network unregister failed type=${it.javaClass.simpleName}") }
             checkpointFuture?.cancel(false)
             // 旧采样及最终检查点先执行完，新实例随后才在同一串行线程恢复。
-            runCatching { samplingLoop.close { persistCheckpoint() } }
+            runCatching { samplingLoop.close { if (memoryConfig.enabled) persistCheckpoint() } }
                 .onFailure { Log.w(TAG, "memory final checkpoint scheduling failed type=${it.javaClass.simpleName}") }
             try { uploadScheduler.shutdownNow() } finally {
                 if (activeReporter === this) activeReporter = null
@@ -288,7 +296,15 @@ internal class MemoryReporter private constructor(
 
     /** 只在恢复后上传已封存队列，每实例防止重入。 */
     private fun flushInBackground() {
-        if (closed.get() || !restored.get() || !flushInProgress.compareAndSet(false, true)) return
+        if (closed.get()) return
+        if (!restored.get()) {
+            // 仅补传模式没有采样或检查点循环，上传重试时重新尝试恢复。
+            if (!memoryConfig.enabled) {
+                samplingScheduler.execute { if (!closed.get()) restoreInBackground() }
+            }
+            return
+        }
+        if (!flushInProgress.compareAndSet(false, true)) return
         try {
             runBlocking { uploader.flush() }
         } catch (throwable: Throwable) {

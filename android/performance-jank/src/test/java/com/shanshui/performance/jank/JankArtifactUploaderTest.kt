@@ -18,6 +18,37 @@ class JankArtifactUploaderTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    /** 采集器未启动时，直接恢复历史卡顿 ZIP 并沿用既有确认删除策略。 */
+    @Test
+    fun uploadsHistoricalRheaZipWithoutStartingCapture() = runBlocking {
+        /** 模拟曾经正常采集过的 Rhea 不备份目录。 */
+        val directory = File(temporaryFolder.root, "rhea/stack").apply { mkdirs() }
+        /** 之前的有效卡顿、过期产物和普通调试堆栈各一份。 */
+        val pending = File(directory, "pending.rheajank.zip").apply { writeText("queued") }
+        val expired = File(directory, "expired.rheajank.zip").apply { writeText("expired"); setLastModified(1L) }
+        val stack = File(directory, "debug.rheatrace.zip").apply { writeText("debug") }
+        /** 此流程不创建 Rhea 引擎，只恢复实际目录和同一持久队列。 */
+        val store = RheaPendingJankArtifacts(temporaryFolder.root, 60_000L)
+        val queue = FileJankUploadQueue(temporaryFolder.newFolder())
+        val uploader = JankArtifactUploader(queue, store, JankArtifactSender { artifact ->
+            assertEquals(pending.canonicalFile, artifact)
+            NetworkResult.Success(JankArtifactUploadResponse(success = true, status = "accepted"), statusCode = 200)
+        }, JankUploadConfig(
+            uploadIntervalMillis = 30_000L,
+            connectTimeoutMillis = 3_000L,
+            readTimeoutMillis = 3_000L,
+            writeTimeoutMillis = 3_000L,
+            maxArtifactBytes = 10L * 1024L * 1024L,
+            enableNetworkLogging = false,
+        ))
+
+        assertEquals(1, uploader.flush().uploaded)
+        assertEquals(0, queue.count())
+        assertFalse(pending.exists())
+        assertFalse(expired.exists())
+        assertTrue(stack.exists())
+    }
+
     @Test
     fun acceptedAndDuplicateResponsesDeleteArtifacts() = runBlocking {
         listOf("accepted", "duplicate").forEachIndexed { index, status ->
