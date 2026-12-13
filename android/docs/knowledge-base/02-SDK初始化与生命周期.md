@@ -2,21 +2,18 @@
 
 [返回导航](README.md)
 
-
-## 2026-09-22 模块化说明
-
-当前初始化入口位于 performance-sdk，共享上下文和生命周期位于 performance-core，网络会话位于 performance-transport；旧 NativeServiceConfig 和 PerformanceComponentFactory 已从生产源码删除。本文中历史命令和历史设备记录只保留为背景，当前执行结果以 11 和 15 为准。
+初始化由 [PerformanceSdk](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceSdk.kt) 编排，共享会话由 Transport 提供，组件准备、启动和逆序关闭见 [PerformanceRuntime](../../performance-core/src/main/java/com/shanshui/performance/core/PerformanceComponent.kt)。
 
 ## 入口与目的
 
-`PerformanceSdk` 把 Crash、Jank、FPS、主进程内存指标，以及 Activity 泄漏检测和 KOOM OOM 触发的启动、配置和资源关闭集中管理。应用在 `Application.onCreate()` 中显式调用；本库自身 Manifest 没有自动初始化 Provider。这里的“自动初始化”是指调用 `PerformanceSdk.initialize` 后，SDK 按配置装配 KOOM 及报告接收方，应用不需要直接调用内部初始化任务。
+`PerformanceSdk` 把 Crash、ANR、Jank、FPS、主进程内存指标，以及 Activity 泄漏检测和 KOOM OOM 触发的启动、配置和资源关闭集中管理。应用在 `Application.onCreate()` 中显式调用；本库自身 Manifest 没有自动初始化 Provider。这里的“自动初始化”是指调用 `PerformanceSdk.initialize` 后，SDK 按配置装配 KOOM 及报告接收方，应用不需要直接调用内部初始化任务。
 
 ~~~kotlin
 // appKey 由应用自己的配置来源提供；完整字段见配置指南。
 val sdk = PerformanceSdk.initialize(application, appKey, PerformanceConfig())
 ~~~
 
-参数清单和默认值统一维护在 [配置指南](16-SDK配置指南.md)。`service` 管网络与公共维度，`crash` 管异常事件，`jank` 管 Rhea 和 ZIP，顶层 `fps` 管 FPS，`memory` 管主进程内存采样和上传，`memoryLeak` 控制 KOOM 监控装配及 report 上传；两条内存链路互不复用事件队列。
+参数清单和默认值统一维护在 [配置指南](16-SDK配置指南.md)。`service` 管网络与公共维度，`crash` 管异常事件，`anr` 分别控制信号采集与上传，`jank` 管 Rhea 和 ZIP，顶层 `fps` 管 FPS，`memory` 管主进程内存采样和上传，`memoryLeak` 控制 KOOM 监控装配及 report 上传；两条内存链路互不复用事件队列。
 
 ## 初始化调用链
 
@@ -24,25 +21,21 @@ val sdk = PerformanceSdk.initialize(application, appKey, PerformanceConfig())
 PerformanceSdk.initialize
   → trim App Key，拒绝空白
   → 持有 instance 锁，检查是否已有相同配置实例
-  → PerformanceConfig 校验并转换为 Transport 配置
-  → ApplicationMetadataResolver.resolve
-  → TransportSession.create
-  → 读取/生成共享匿名设备 ID
-  → PerformanceEventContextFactory.create：生成本进程共享的 sessionId/processId
-  → 按开关 startCrash
-  → 按开关 initializeJank：Rhea → Jank Reporter
-  → 按 FPS 开关与进程条件 initializeFps
-  → 按 memory 开关与主进程条件 initializeMemory
-  → LeakComponent 准备分析进程或检查 Leak 开关、API 与主进程条件
-  → 创建 MemoryLeakReportReporter，恢复 report 队列并启动上传调度
-  → OOMMonitorInitTask 绑定成功报告接收方并启动本次 KOOM 监控
-  → 保存完整 SDK 实例
+  → 按宿主 ServiceConfig 创建 TransportSession
+  → 创建共享事件上下文，解析应用元数据、安装身份和进程身份
+  → 若开启远程配置，读取当前来源的有效缓存并与宿主参数合并
+  → 按匿名设备 ID 和模块执行采样，得到本次生效配置
+  → prepare 阶段优先准备 Leak，处理 KOOM 分析进程与监控会话
+  → start 阶段按 Transport、Leak、Crash、Jank、Metrics、ANR、远程配置顺序启动
+  → 保存 SDK 实例
 ~~~
+
+Leak 在准备阶段已创建的句柄不会重复创建。Metrics 分别管理 FPS 和内存峰值。ANR 组件启动异常会记录失败并降级，调用方通过 `anrInitResult` 查看结果。远程配置后台拉取不阻塞当前组件启动，缓存更新留待下一次冷启动。模块采样与待上传任务的关系见[远程配置与设备采样](16-SDK配置指南.md#远程配置与设备采样)。
 
 匿名设备 ID 由 Crash 目录下的 `anonymous-device-id` 文件保存，即使仅启用 Jank 或 `memoryLeak` 也复用这一实现。应用元数据包含包名、版本名和 versionCode，默认 buildId 为 `versionName-versionCode`。Crash 配置可以覆盖其事件元数据，Jank 另有 buildId 覆盖；FPS 和内存泄漏 report 使用 Application 元数据和公共派生 buildId。
 
 SDK 在本进程第一次初始化时生成并缓存一个 `RuntimeIdentity`。主进程的 `processId` 与本次进程启动的
-`sessionId` 相同；子进程各自生成独立的 `sessionId`/`processId`。Crash、FPS、memory_peak_summary、
+`sessionId` 相同；子进程各自生成独立的 `sessionId`/`processId`。Crash、ANR、FPS、`memory_peak_summary`、
 内存泄漏 report metadata 和 Rhea Jank ZIP 都复用当前进程的 `processId`，事件重试不重新生成；
 JankEvent 仍由调用方提供 `sessionId`，SDK 会拒绝与当前 SDK 会话不一致的事件。Activity 泄漏检测本身
 不单独生成事件，但其 report metadata 使用同一身份。
@@ -65,7 +58,7 @@ KOOM 在后台按弱引用、前后台间隔和调试器策略重检，Activity 
 - `isJankAvailable` 代表 Jank Reporter 就绪；纯异步初始化可返回 `INITIALIZING`，不代表已开始采样，需通过 `JankDiagnostics` 查询两项来源状态；`isFpsAvailable` 代表 FPS Reporter 的开关与进程条件，不代表某个 Window 已开始产生有效帧。
 - `isMemoryAvailable` 代表主进程内存 Reporter 已创建；内存采样不依赖 Jank/FPS 开关，子进程不会创建 Reporter。
 - `isMemoryLeakAvailable` 代表本次 KOOM 监控会话及报告上传器已创建；不满足主进程、API 或 KOOM 版本条件时返回 `false`。
-- FPS 不以 `isJankAvailable` 为直接开关：Rhea 平台降级时仍独立检查 FPS 条件；关闭 `jank.enabled` 则同时关闭 FPS。
+- FPS 由 Metrics 根据有效 FPS 配置和进程条件启动，Rhea 可用性与 FPS 就绪状态分别判断。
 
 初始化失败会尝试清理已创建资源；未包装的组件异常阶段由 SDK 根据组件状态推断，不应把阶段字段理解为对底层根因的完整分类。Leak 初始化失败时释放本次新建的报告上传器；未取得的 KOOM 会话不由本组件关闭。
 
@@ -75,6 +68,7 @@ KOOM 在后台按弱引用、前后台间隔和调试器策略重检，Activity 
 | --- | --- |
 | `current()` | 返回本进程当前实例，未初始化为 null |
 | `flush()/flushAsync()` | 请求后台刷新；不等待上传完成，不跳过重试时间 |
+| `anrInitResult` / `anr` | ANR 初始化状态及可用句柄，上传条件见[冻结与上传](18-ANR客户端采集与本地报告.md#冻结与上传) |
 | `pendingCrashEventCount()` | Crash events 队列项数 |
 | `pendingJankArtifactCount()` | Jank 元数据队列项数，可能包含待本地删除项 |
 | `pendingFpsEventCount()` | FPS 封存事件数，不包含 current.json 和 Helper 当前桶 |
@@ -92,7 +86,7 @@ Crash 初始化先恢复 JVM 与 Native 未完成记录，再安排上传；`nat
 
 `close` 使用原子标志保证重复调用无副作用，与初始化共用锁。Leak 句柄先解除本次 KOOM 绑定并停止本次监控，再关闭报告上传器；其他组件按运行时的逆序关闭，共享网络最后释放。KOOM 的进程级新转储额度不会因关闭而重置。
 
-初始化失败的 `rollback()` 按组件逆序尽量释放本次已经创建的资源。FPS 关闭时把磁盘工作提交给专用线程，但会通过 `task.get()` 等待，因此调用线程仍可能等待持久化完成。泄漏 report 仍在生成后保存到独立队列。内存指标则只累计本轮峰值：新高立即保存 current，无新高按周期提交脏检查点，close 取消本实例任务并把最后检查点排到共享采样线程，不封存或上传当前轮。同进程重建须排在旧采样及最终检查点之后恢复原 eventId、身份和元数据；新进程才先可靠封存旧轮。内存 close 不在调用线程读写快照，但整个 SDK close 仍可能等待其他组件。关闭不承诺上传完成，不删除未确认历史任务；边界见[内存专题](13-内存指标采集与上传.md)。Crash close 恢复旧异常 handler 的前提是当前 handler 仍是自己安装的实例。
+组件启动失败时，`PerformanceRuntime.closeStarted()` 按组件逆序尽量释放本次已经创建的资源。FPS 关闭时把磁盘工作提交给专用线程，但会通过 `task.get()` 等待，因此调用线程仍可能等待持久化完成。泄漏 report 仍在生成后保存到独立队列。内存指标则只累计本轮峰值：新高立即保存 current，无新高按周期提交脏检查点，close 取消本实例任务并把最后检查点排到共享采样线程，不封存或上传当前轮。同进程重建须排在旧采样及最终检查点之后恢复原 eventId、身份和元数据；新进程才先可靠封存旧轮。内存 close 不在调用线程读写快照，但整个 SDK close 仍可能等待其他组件。关闭不承诺上传完成，不删除未确认历史任务；边界见[内存专题](13-内存指标采集与上传.md)。Crash close 恢复旧异常 handler 的前提是当前 handler 仍是自己安装的实例。
 
 ## 源码与验证依据
 
@@ -105,7 +99,7 @@ Crash 初始化先恢复 JVM 与 Native 未完成记录，再安排上传；`nat
 - [配置映射](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceConfig.kt)
 - [ApplicationMetadataTest](../../performance-core/src/test/java/com/shanshui/performance/ApplicationMetadataTest.kt)、[PerformanceConfigTest](../../performance-sdk/src/test/java/com/shanshui/performance/PerformanceConfigTest.kt)、[Metrics 配置测试](../../performance-sdk/src/test/java/com/shanshui/performance/PerformanceConfigTest.kt)、[RuntimeIdentityTest](../../performance-core/src/test/java/com/shanshui/performance/identity/RuntimeIdentityTest.kt)
 
-以上测试覆盖纯值、配置与组件边界；迁移后的 KOOM 设备、混淆消费者和隔离 HTTP 联调证据及限制见[构建测试](11-构建测试与本地发布.md#设备与跨端证据入口)。
+以上测试覆盖纯值、配置与组件边界；迁移后的 KOOM 设备、混淆消费者和隔离 HTTP 联调证据及限制见[构建测试](20-设备验证与采样实验.md#设备与跨端证据入口)。
 
 ## 卡顿导出诊断补充
 

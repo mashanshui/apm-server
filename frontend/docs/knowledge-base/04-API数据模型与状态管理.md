@@ -1,69 +1,29 @@
 # API、数据模型与状态管理
 
-## 当前调用的查询 API
+## 页面与请求入口
 
-认证和应用管理接口：
+接口路径、HTTP 方法、字段和错误语义统一查[正式 API](../../../docs/api/README.md)。从[路由表](03-页面路由与交互.md#路由表)定位页面后，按下表查找请求和状态处理。
 
-```http
-GET   /api/v1/session
-POST  /api/v1/auth/login
-POST  /api/v1/auth/logout
-GET   /api/v1/apps?query=
-POST  /api/v1/apps
-GET   /api/v1/apps/{appId}
-PATCH /api/v1/apps/{appId}
-GET   /api/v1/apps/{appId}/ingest-credential
-POST  /api/v1/apps/{appId}/query-tokens
-GET   /api/v1/apps/{appId}/query-tokens?page=0&size=20
-DELETE /api/v1/apps/{appId}/query-tokens/{tokenId}
-```
+| 场景 | 请求源码 | 正式契约 |
+|---|---|---|
+| 登录与应用 | [认证](../../src/api/authApi.ts)、[应用](../../src/api/appApi.ts) | [会话与应用](../../../docs/api/app-api.md) |
+| 用户分析 | [列表和时间线](../../src/views/UserAnalysisView.vue)、[详情跳转](../../src/api/userAnalysis.ts) | [用户分析](../../../docs/api/user-analysis-api.md) |
+| SDK 配置 | [读取、发布和恢复](../../src/api/sdkConfig.ts) | [配置管理](../../../docs/api/sdk-remote-config-api.md#控制台管理接口) |
+| Crash 与 ANR | [Crash](../../src/api/crashApi.ts)、[ANR](../../src/api/anrApi.ts) | [Crash](../../../docs/api/crash-api.md)、[ANR](../../../docs/api/anr-api.md) |
+| 卡顿、FPS 与挂起率 | [卡顿](../../src/api/jankApi.ts) | [卡顿指标](../../../docs/api/jank-server-api.md) |
+| 内存峰值与异常报告 | [峰值](../../src/api/memoryApi.ts)、[报告](../../src/api/memoryLeakApi.ts) | [峰值](../../../docs/api/memory-metrics-api.md)、[报告](../../../docs/api/memory-leak-reports-api.md) |
+| 符号表与查询 Token | [符号表](../../src/api/symbolApi.ts)、[Token](../../src/api/queryTokenApi.ts) | [符号表](../../../docs/api/symbol-api.md)、[Token](../../../docs/api/query-token-api.md) |
+| 单事件分析 | [分析任务](../../src/api/analysisApi.ts) | [分析](../../../docs/api/analysis-api.md) |
 
-```http
-GET /api/v1/apps/{appId}/crashes/overview
-GET /api/v1/apps/{appId}/crashes/trend?interval=hour|day
-GET /api/v1/apps/{appId}/crashes/issues
-GET /api/v1/apps/{appId}/crashes/issues/{fingerprint}/events
-GET /api/v1/apps/{appId}/crashes/events/{eventId}
-```
+## 页面如何消费响应
 
-卡顿页面已接入以下服务端接口：
-
-```http
-GET /api/v1/apps/{appId}/janks/overview
-GET /api/v1/apps/{appId}/janks/trend?interval=hour|day
-GET /api/v1/apps/{appId}/janks/issues
-GET /api/v1/apps/{appId}/janks/issues/{fingerprint}/events
-GET /api/v1/apps/{appId}/janks/events/{eventId}
-GET /api/v1/apps/{appId}/jank-metrics/fps
-GET /api/v1/apps/{appId}/jank-metrics/suspension-rate
-GET /api/v1/apps/{appId}/jank-metrics/trend?metric=fps|suspension_rate&interval=hour|day
-GET /api/v1/apps/{appId}/jank-metrics/dimensions?metric=fps&dimension=scene
-```
-
-内存指标页面只消费以下两个查询端点：
-
-```http
-GET /api/v1/apps/{appId}/memory-metrics/summary
-GET /api/v1/apps/{appId}/memory-metrics/trend?metric=pss|vss|java_heap&interval=hour|day
-```
-
-内存异常报告页面消费：
-
-```http
-GET /api/v1/apps/{appId}/memory-leaks/issues
-GET /api/v1/apps/{appId}/memory-leaks/trend?interval=5m|hour|day
-GET /api/v1/apps/{appId}/memory-leaks/reports
-GET /api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports
-GET /api/v1/apps/{appId}/memory-leaks/reports/{eventId}
-```
+SDK 配置的已发布快照与编辑草稿分开处理。填入测试预设只修改草稿，发布或恢复默认后再以服务端返回的版本刷新页面。设备生效时机见[发布与验收](../../../docs/client-integration/sdk-remote-config.md#从控制台发布与验收)。
 
 `memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护查询参数白名单；`useMemoryLeakReports` 将问题与趋势请求独立加载、取消和重试，避免趋势失败覆盖列表结果。报告详情读取单份报告，复用事件身份组件展示返回的三个 ID。筛选进入 URL，应用切换沿用 `jankNavigation` 的路由状态保留逻辑。正式字段、统计口径和错误语义见[内存泄漏报告 API](../../../docs/api/memory-leak-reports-api.md)。
 
-内存指标的 summary/trend 两个端点都支持 `from`、`to`、`appVersion`、`osVersion`、`deviceModel`、`processName`、`scene`、`foreground`；其中 `scene` 是采样时当前应用的 Activity 名称。趋势额外使用 `metric` 和 `interval`。服务端响应的三个指标各自包含 `runCount`、平均值和 P50/P90/P95/P99，单位为字节，缺失指标不计入对应统计。前端只在展示层换算 MiB，不把趋势桶重新汇总成概览。
+内存页面独立请求概览和趋势，按各项峰值的上下文筛选。前端将字节换算为 MiB，区分零值和缺失值，不把趋势桶重新汇总成概览。
 
-已发布契约、统计公式和服务端限制以[服务端 API 文档](../../../docs/api/README.md)、[Crash API 文档](../../../docs/api/crash-api.md)、[卡顿服务端 API](../../../docs/api/jank-server-api.md)及[平台查询与 Dashboard](../../../docs/knowledge-base/05-查询与Dashboard.md)为准；本页只记录前端消费方式。
-
-符号表使用 `src/api/symbolApi.ts` 调用 `/api/v1/apps/{appId}/symbols` 的列表、multipart 首次上传、`expectedRevision` 替换/删除及应用版本本轮进度接口。`http.ts` 对 `FormData` 不设置 JSON `Content-Type`，继续携带同源 Session/CSRF；`ApiError.details` 保存冲突响应的当前元数据，页面据此展示摘要并等待明确确认。Crash 详情只包含单份 stack、当前三态、归组和实际来源；API 明确拒绝旧双份字段、旧状态与无来源的成功响应，不作转换。SO 使用 native-batches 接口，完整确认包含每个预期身份/修订号或不存在项；SO 请求不发送应用 buildId，SO 和旧无版本登记不查询 JVM 进度。 认证失效立即取消列表、上传与进度请求并丢弃迟到响应，清空可见状态；重新认证后可重新加载。
+符号表使用 `src/api/symbolApi.ts` 调用列表、multipart 首次上传、`expectedRevision` 替换/删除及应用版本本轮进度接口。`http.ts` 对 `FormData` 不设置 JSON `Content-Type`，继续携带同源 Session/CSRF；`ApiError.details` 保存冲突响应的当前元数据，页面据此展示摘要并等待明确确认。Crash 详情只包含单份 stack、当前三态、归组和实际来源；API 明确拒绝旧双份字段、旧状态与无来源的成功响应，不作转换。SO 使用 native-batches 接口，完整确认包含每个预期身份/修订号或不存在项；SO 请求不发送应用 buildId，SO 和旧无版本登记不查询 JVM 进度。 认证失效立即取消列表、上传与进度请求并丢弃迟到响应，清空可见状态；重新认证后可重新加载。
 
 Crash 详情另有独立 `diagnostics` 对象或 null；`src/types/crashDiagnostics.ts` 和 `src/api/crashDiagnostics.ts` 校验分区、Java 字符串 ID、Native 系统 TID、空帧、独立状态及 raw_frames/retrace_text。Native 主栈仅接受 native_stack，按模块引用、位宽、精确地址、逐帧状态、实际来源及主栈计数联合校验；未知状态/格式或损坏结构显示协议错误，不把旧响应猜成空现场，零值保留。主 stack 和版本 3 分析证据不嵌入诊断。
 

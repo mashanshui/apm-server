@@ -6,6 +6,7 @@
 
 | 需要了解什么 | 首选入口 |
 |---|---|
+| 按功能排查采集、接收、查询与展示 | [跨端功能导航](knowledge-base/15-跨端功能导航.md) |
 | 平台目标、架构、跨端约定与路线图 | [平台知识库](knowledge-base/README.md) |
 | Java 内部实现、数据库、构建和测试 | [后端知识库](../backend/docs/knowledge-base/README.md) |
 | 页面、路由、状态管理、联调和测试 | [前端知识库](../frontend/docs/knowledge-base/README.md) |

@@ -2,7 +2,7 @@
 
 ## 灰度顺序
 
-1. 确认数据库结构符合当前版本；新空库按[ClickHouse 初始化](clickhouse-local.md#空库初始化与已有数据边界)执行 `001～007`，已有数据环境不得重跑整套脚本，尤其不能绕过 `004` 的空表前提。
+1. 确认数据库结构符合当前版本；新空库按[ClickHouse 初始化](clickhouse-local.md#空库初始化与已有数据边界)执行完整迁移清单，已有数据环境不得重跑整套脚本，尤其不能绕过 `004` 的空表前提。
 2. 生产默认使用 ClickHouse；如需隔离外部依赖，可临时以 `APM_STORAGE_MODE=memory` 联调 API 和固定数据集，验收后恢复 ClickHouse。
 3. Android SDK 只灰度发送 JVM fatal Crash，保留本地队列并观察 accepted、rejected、duplicate 和临时失败重试。
 4. 通过 Grafana 检查总览、趋势、问题排行、版本对比、无数据、分母不足和详情下钻。

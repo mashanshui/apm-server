@@ -1,6 +1,6 @@
 # APM 查询 MCP 工具 API
 
-内存指标查询返回运行期观测峰值分布和runCount，按最后持久化采样时间归属，scene/foreground分别匹配各指标峰值上下文；下次启动补报后才可见，不兼容sampleCount别名。客户端联合验收仍待完成。内存工具要求合法非负整数runCount，拒绝sampleCount旧结果及缺失/非法计数；scene最长128、processName/版本/系统/机型最长256字符，趋势metric只支持pss/vss/java_heap。实际HTTP一致性与错误验证见[独立验收](../validation/memory-runtime-peaks/README.md)。
+内存查询工具按[运行峰值契约](memory-metrics-api.md)返回分布和非负整数 `runCount`，拒绝缺失、非法计数及旧 `sampleCount` 别名。补报按原采样截止时间归属，场景和前后台分别匹配各指标峰值。`scene` 最长 128，进程名、版本、系统和机型最长 256，趋势指标限 `pss`、`vss`、`java_heap`。模拟器、隔离服务与 MCP 的对照及错误验证见[联合验收](../validation/memory-runtime-peaks/README.md)。
 
 独立 TypeScript 服务在 /mcp 提供 Streamable HTTP，客户端需支持手工设置 Authorization: Bearer <应用查询Token>。每个 MCP HTTP 请求先调用固定 Java 后端的 /api/agent/v1/application 验证身份，工具查询再由后端重新验证。服务不接收客户端指定的后端 URL，不持有数据库账号，也不执行写入、SQL、HPROF 解析或任意网络访问。
 
@@ -21,7 +21,6 @@
 Crash/卡顿详情默认省略大证据字段并列出 availableSections。使用 section、offset、chunkBytes 续读；content 是该字段 JSON 的 UTF-8 字节段再作 Base64 编码，按 offset 拼接并解析可恢复原字段。续读传前页 contentDigest，若内容变化返回 EVIDENCE_CHANGED。单次后端响应上限 8 MiB，完整 MCP 结果（结构化副本和文本副本合计）上限 256 KiB；超限明确返回 QUERY_BACKEND_RESPONSE_TOO_LARGE 或 RESULT_TOO_LARGE，不静默删条目。分页不提供数据库快照，迟到数据可能改变后续页。
 
 工具业务错误返回 isError，文本 JSON 包含 code、retryable、requestId、retryAfter；不转发不可信的后端错误消息，也不自动重试。MCP 入口缺失或无效 Bearer 为 HTTP 401，后端不可用为 503，关闭开关为 503 MCP_DISABLED。当前允许 HTTP 调试接入，MCP 不检查 HTTPS 代理标记；两个查询开关默认关闭，必须显式开启。Bearer 经 HTTP 明文传输，需限定受控环境；受信 HTTPS 是后续生产化要求。云端不得将 MCP 容器端口直接暴露给客户端。请求体最大 64 KiB。具体业务错误及限额见 [Agent HTTP API](agent-query-api.md)。
-
 
 ## 卡顿续页与查询失败
 

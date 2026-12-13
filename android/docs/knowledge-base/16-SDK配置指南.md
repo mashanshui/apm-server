@@ -11,6 +11,12 @@ Crash 默认使用服务端要求的 schema v2 和 `packageName` 字段，详见
 
 示例应用和独立消费者的构建签名使用本机 `performance.signing.*` 属性或未跟踪的 `.signing/signing.properties`，四个字段及证书保留方式见[本地签名](11-构建测试与本地发布.md#当前工程入口与本地签名)。这些构建参数不属于 SDK 运行配置，不进入 `PerformanceConfig`。
 
+## 快速定位
+
+- [最小初始化](#1-最小初始化) · [示例应用凭据](#11-为示例应用注入-app-key) · [自定义配置](#2-配置结构)
+- [服务](#31-serviceconfig) · [Crash](#32-crashconfig) · [Jank](#33-jankconfig) · [FPS](#34-fpsconfig) · [内存峰值](#35-memoryconfig) · [内存泄漏](#36-memoryleakconfig) · [ANR](#37-anrconfig)
+- [远程覆盖与设备采样](#远程配置与设备采样) · [初始化异常](#5-初始化结果和异常) · [运行时控制](#6-运行时控制) · [Looper](#looper-独立配置)
+
 ## 1. 最小初始化
 
 > 统一初始化入口位于 `performance-sdk`，精简接入可直接依赖对应功能模块。
@@ -81,6 +87,7 @@ val performance = PerformanceSdk.initialize(
         fps = FpsConfig(
             logLevel = FpsLogLevel.SUMMARY,
         ),
+        // 此处演示自定义低频采样，默认周期见下方 MemoryConfig 表。
         memory = MemoryConfig(
             foregroundSamplingIntervalMillis = 60_000L,
             backgroundSamplingIntervalMillis = 5L * 60L * 1_000L,
@@ -150,7 +157,7 @@ val config = PerformanceConfig(
 示例应用的 `app` 模块会在 Gradle 配置阶段为当前构建命令生成一次
 `BuildConfig.PERFORMANCE_BUILD_ID`，格式为
 `versionName-versionCode-UTC时间戳-8位随机十六进制`。`App.onCreate` 将该值传给
-`CrashConfig.buildId`；SDK 会把它作为 Crash、Jank、FPS、内存和内存泄漏 report 的公共
+`CrashConfig.buildId`；SDK 会把它作为 Crash、ANR、Jank、FPS、内存和内存泄漏 report 的公共
 buildId。同一次 Gradle 命令生成的多个构建变体共用该值，重新执行构建命令会生成新的值。
 APK 打包后可从 `app/build/outputs/build-info/<变体名>/build-info.json` 读取同次构建的
 `buildId`，文件结构和归档方式见 [构建说明](11-构建测试与本地发布.md#打包时导出-buildid)。
@@ -255,7 +262,7 @@ FPS 计算。`VERBOSE` 会打印原始帧耗时、帧预算、有效耗时及首
 | `eventTtlMillis` | `90 天` | 历史按原 lastSampledAt 计算，恰好边界过期；活动 current 不因历史 TTL 删除 |
 | `maxAttempts` | `10` | 网络或服务端可重试失败的最大次数 |
 
-三项分别累计观测最大值，相等保留首次上下文，至少一项有效才保存当前轮；缺失不写零。首个有效快照固定原事件 ID、身份、版本/buildId。本轮只写 current，新进程启动先封存到 events 才补报；同进程 SDK 重建不封存。服务端 accepted/duplicate 确认后才删除历史。网络/408/429/5xx 退避、永久错误与重试上限隔离保持不变。自定义客户端 TTL 不改变服务端独立 90 天接收窗口。可靠存储详见[内存专题](13-内存指标采集与上传.md)，10/30 秒默认来自同设备候选实验，完整路径、功耗及观测边界见[构建测试](11-构建测试与本地发布.md#运行期内存峰值验证)。
+三项分别累计观测最大值，相等保留首次上下文，至少一项有效才保存当前轮；缺失不写零。首个有效快照固定原事件 ID、身份、版本/buildId。本轮只写 current，新进程启动先封存到 events 才补报；同进程 SDK 重建不封存。服务端 accepted/duplicate 确认后才删除历史。网络/408/429/5xx 退避、永久错误与重试上限隔离保持不变。自定义客户端 TTL 不改变服务端独立 90 天接收窗口。可靠存储详见[内存专题](13-内存指标采集与上传.md)，10/30 秒默认来自同设备候选实验，完整路径、功耗及观测边界见[设备实验](20-设备验证与采样实验.md#运行期内存峰值验证)。
 
 ### 3.6 `MemoryLeakConfig`
 
@@ -304,13 +311,13 @@ ANR、Jank、FPS、内存峰值和内存泄漏使用持久化的 `anonymousDevic
 
 SDK 初始化时会自动解析并复用以下信息：
 
-- Crash、Jank、FPS、内存和内存泄漏 report 默认从同一 Application 获取元数据，复用公共派生 `buildId`、环境和渠道。
+- Crash、ANR、Jank、FPS、内存和内存泄漏 report 默认从同一 Application 获取元数据，复用公共派生 `buildId`、环境和渠道。
 - SDK 首次初始化时为当前 Android 进程生成规范小写 UUID v4 `sessionId`/`processId`：主进程的
-  `processId` 与 `sessionId` 相同，子进程独立生成；Crash、Jank、FPS、内存和泄漏 report metadata
+  `processId` 与 `sessionId` 相同，子进程独立生成；Crash、ANR、Jank、FPS、内存和泄漏 report metadata
   复用这组身份，队列重试不重新生成。
 - Crash 可覆盖其事件元数据，Jank 可单独覆盖 `buildId`；FPS 使用 Application 元数据和公共派生 `buildId`。
-- 匿名设备 ID 持久化保存，五个 Reporter 复用同一个 ID；仅启用 `memoryLeak` 时也会加载该 ID。
-- 五条链路共用网络客户端、超时参数和 App Key 认证信息；内存请求固定发送 `X-Schema-Version: 2`，内存泄漏 report 使用 multipart。
+- 匿名设备 ID 持久化保存，各采集模块复用同一个 ID；仅启用 `memoryLeak` 时也会加载该 ID。
+- 各上报模块共用网络会话、超时参数和 App Key 认证信息；内存请求固定发送 `X-Schema-Version: 2`，内存泄漏 report 使用 multipart。
 - Jank 的 `mappingId` 不参与自动推导，默认保持为空。
 
 `PerformanceSdk.sessionId` 和 `PerformanceSdk.processId` 是只读属性，供示例或业务构造 JankEvent

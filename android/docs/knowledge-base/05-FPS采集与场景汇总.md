@@ -1,12 +1,8 @@
 # FPS 收集说明：执行时机、调用链与流程图
 
+[返回导航](README.md) · [FPS 配置](16-SDK配置指南.md#34-fpsconfig) · [算法与公式](17-FPS算法说明.md) · [设备证据](20-设备验证与采样实验.md#设备与跨端证据入口)
 
-## 2026-09-22 模块化说明
-
-当前 FPS 实现归属 `performance-metrics`，配置使用 `PerformanceConfig.fps` 顶层字段；完整公式仍见配置与算法说明。
-[返回导航](README.md)
-
-本文按当前源码说明 FPS 从 SDK 初始化、Window 帧回调到场景结算、快照、封存、上传的全过程。核对日期：2026-09-16。本轮 JVM 测试已覆盖统一身份和 current 快照恢复，未执行设备采集或服务端联调。
+本文按 `performance-metrics` 的调用链说明从初始化、Window 帧回调到场景结算、快照、封存与上传的过程。
 
 ## 1. 先明确“FPS 收集”包含哪些阶段
 
@@ -26,13 +22,13 @@ FPS 的逐帧收集由 **Window 的 FrameMetrics 回调驱动**，不是由每�
 
 SDK 当前使用 `FpsHelperV2`；同目录的 `FpsHelper` 是独立的滚动/Choreographer 实现，没有接入这条 Reporter 链路。
 
-FPS 与 Jank 的关联在配置层：FPS 开关是 `jank.enabled && jank.fps.enabled`。它不等待 Looper 消息超过卡顿阈值，也不调用 Rhea 抓栈或导出 ZIP。Rhea 返回预期的平台降级后，SDK 仍可继续独立检查 FPS 的可用条件。
+FPS 由顶层 `PerformanceConfig.fps.enabled` 独立控制。聚合入口按设备和模块采样，Metrics 使用生效后的 FPS 配置。采集不等待 Looper 超时，也不依赖 Rhea 抓栈或 ZIP 导出。见[配置与设备采样](16-SDK配置指南.md#远程配置与设备采样)。
 
 ## 2. 何时执行：完整触发表
 
 | 触发时刻 | 实际调用 | 执行内容 | 是否结算/落盘/上传 |
 | --- | --- | --- | --- |
-| Application 中初始化 SDK | initialize → initializeFps → FpsReporter.create | 恢复旧会话，注册生命周期，安排定时任务 | 恢复时封存旧快照；立即安排旧队列上传，尚未为页面注册帧监听 |
+| Application 中初始化 SDK | PerformanceSdk.initialize → MetricsComponent.start → FpsReporter.create | 采集模式恢复旧会话并注册生命周期，仅补传时只恢复历史队列 | 安排上传，采集模式等页面恢复后才挂帧监听 |
 | Activity created / started | onActivityCreated / onActivityStarted | 可选生命周期日志 | 不开始采集 |
 | Activity resumed | onActivityResumed → mainHandler.post | 延后检查 Window，再 helper.start | 条件满足后开始帧监听 |
 | Window 未挂载 | startSamplingAfterWindowAttach | 按 16ms 延时安排再次检查 | 还未采集；受页面仍 resumed 和 Reporter 未关闭限制 |
@@ -93,14 +89,13 @@ flowchart TD
 ~~~text
 Application.onCreate
   → PerformanceSdk.initialize
-  → 检查 serviceConfig.fpsEnabled && fpsProcessAvailable
-  → DefaultPerformanceComponentFactory.initializeFps
-  → RuntimeIdentityProvider.current
-  → FpsReporter.create
-      → 创建 FpsEventStore、FpsUploader、fps-upload scheduler
+  → 合并配置、执行设备采样并创建 Metrics 组件
+  → MetricsComponent.start
+      → 判断采集或仅补传条件，检查 FpsReporter.isProcessAvailable
+      → FpsReporter.create，传入 context.runtimeIdentity
       → FpsReporter.init
-          → store.startSession(RuntimeIdentity)
-          → application.registerActivityLifecycleCallbacks(this)
+          → 采集时 store.startSession 并注册 Activity 生命周期
+          → 仅补传时 store.restorePendingSession，不注册帧监听
           → registerNetworkRecovery()
           → scheduleTasks()
 ~~~
@@ -109,7 +104,7 @@ Application.onCreate
 
 Store 构造和 `startSession` 的恢复/文件操作直接发生在初始化调用线程。通常应用从 Application.onCreate 调用，所以这部分在主线程；不能把初始化也概括为全部后台执行。
 
-Reporter 初始化只注册后续生命周期回调，没有枚举已经 resumed 的 Activity。因此应在 Application 阶段初始化；若在页面已经恢复后才初始化，当前实现不会主动补发该页面的 resumed 回调。
+采集模式的 Reporter 初始化只注册后续生命周期回调，没有枚举已经 resumed 的 Activity。因此应在 Application 阶段初始化；若在页面已经恢复后才初始化，当前实现不会主动补发该页面的 resumed 回调。
 
 ### 4.2 Activity resumed 后检查 Window
 
@@ -363,7 +358,7 @@ Activity 暂停会停止该页面采集，但不会关闭 Reporter 的周期快�
 - [FpsHelperV2](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsHelperV2.kt)：采集与算法；[FpsEventStore](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsEventStore.kt)：merge/snapshot/sealCurrent/recoverPreviousSession。
 - [FpsUploader](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsUploader.kt)：响应校验。
 - [PerformanceSdk](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceSdk.kt)：initialize 中 FPS 创建条件、setFpsScene、flushAsync、close。
-- [PerformanceComponentFactory](../../performance-core/src/main/java/com/shanshui/performance/core/PerformanceComponent.kt)：initializeFps 到 FpsReporter.create 的生产入口。
+- [MetricsComponent](../../performance-metrics/src/main/java/com/shanshui/performance/metrics/MetricsComponent.kt) 在 `start` 中检查进程和生效配置，决定是否创建 `FpsReporter`。
 - [PerformanceConfig](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceConfig.kt)：顶层 `fps` 配置映射到 Metrics 组件，已移除旧 `NativeServiceConfig`。
 - [FpsNetworkClient](../../performance-metrics/src/main/java/com/shanshui/performance/network/FpsNetworkClient.kt)与[FpsIngestApi](../../performance-metrics/src/main/java/com/shanshui/performance/network/FpsIngestApi.kt)：schema v2、批次请求与网络结果。
 - [FpsHelperV2Test](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsHelperV2Test.kt)：刷新率归一化、过滤、诊断计数。

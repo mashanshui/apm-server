@@ -18,7 +18,7 @@ Android 崩溃分析沿用根当前技能：从本目录启动仍以平台 Git �
 ## 项目结构与模块组织
 
 - `app/` 是可运行的 Android 应用，界面、演示页面和资源分别位于 `src/main/java` 与 `src/main/res`。
-- `performance-core/`、`performance-transport/`、`performance-crash/`、`performance-jank/`、`performance-metrics/`、`performance-leak/`、`performance-sdk/` 是按能力拆分的 Android Library；`performance-native-tools/` 单独承载 Kotlin/Java 工具及 JNI/CMake 原生代码，当前原生构建限定 `arm64-v8a`。
+- `performance-core/`、`performance-transport/`、`performance-crash/`、`performance-anr/`、`performance-jank/`、`performance-metrics/`、`performance-leak/`、`performance-sdk/` 是按能力拆分的 Android Library；`performance-native-tools/` 单独承载 Kotlin/Java 工具及 JNI/CMake 原生代码，当前原生构建限定 `arm64-v8a`。
 - 旧单体 `nativelib/` 已删除；配置与算法说明位于 `docs/knowledge-base/`，原生 SO 名仍为 `nativelib`。
 - 单元测试放在各模块的 `src/test`，设备测试放在 `src/androidTest`。根目录的 `settings.gradle.kts`、`build.gradle.kts` 和 `gradle/libs.versions.toml` 管理模块与依赖。
 
@@ -57,7 +57,7 @@ Kotlin、Java、C++ 均使用 4 个空格缩进，沿用 Android Studio 默认�
 - `docs/knowledge-base/16-SDK配置指南.md` 是配置字段、默认值与校验限制的详细参考；`docs/knowledge-base/17-FPS算法说明.md` 是 FPS 公式与统计口径的详细参考。知识库引用这些文档，避免重复维护完整参数表。
 - 初始化与公共 API 对应知识库 02 和配置指南；Crash/Jank/FPS 对应 03/04/05；Looper 与线程/JNI 对应 06/07。
 - 网络、队列、响应处理与数据模型对应 08/09；服务端契约核对平台根的 [API 文档](../docs/api/README.md)与[客户端接入文档](../docs/client-integration/README.md)，客户端与服务端差异必须明确记录。
-- 示例、构建、依赖与测试入口对应 10/11；能力状态集中维护于 00，待处理差异和验证缺口集中维护于 12。
+- 示例、构建与依赖对应 10/11，主机测试和设备验证见 [19](docs/knowledge-base/19-自动化测试与主机基线.md) 和 [20](docs/knowledge-base/20-设备验证与采样实验.md)；能力状态集中维护于 00，待处理差异和验证缺口集中维护于 12。
 - 文档中的“已实现”“存在测试”“测试通过”“真机通过”“联调通过”分别需要对应证据。未运行的验证标注为未执行，不沿用历史成功记录替代当前结果。
 - 新增专题必须加入总导航，使用仓库相对源码链接和函数名定位；平台内文档使用仓库相对链接，真正的跨仓库引用标明外部检出依赖。迁移文档时同步所有引用。
 - 文档修改完成后检查本地链接、导航覆盖、代码/配置一致性并运行 `git diff --check`。纯文档修改不要求运行 Android 构建；涉及实现时按原测试指南验证。

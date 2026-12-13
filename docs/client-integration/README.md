@@ -68,7 +68,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 | 产物一致性 | ZIP 三个固定条目、大小、SHA-256、消息边界与 processor 输入一致；APK、buildId 和 mapping 来自同次构建 |
 | 隐私 | 日志和持久诊断资料无完整 Key、原始硬件标识、完整 ZIP 或敏感正文；APK 内的构建注入 Key 不作为“零 Key”验收项 |
 
-已有测试与待验收范围分别见 [Android 构建测试](../../android/docs/knowledge-base/11-构建测试与本地发布.md)、[Android 待验证事项](../../android/docs/knowledge-base/12-常见问题与待验证事项.md#客户端接入待验收)和[平台待确认事项](../knowledge-base/13-待确认事项.md)。本机代码、主机自动化、真实设备、联合验收和生产部署分别记录，不能互相替代。
+已有测试与待验收范围分别见 [Android 主机测试](../../android/docs/knowledge-base/19-自动化测试与主机基线.md)、[设备验证](../../android/docs/knowledge-base/20-设备验证与采样实验.md)、[Android 待验证事项](../../android/docs/knowledge-base/12-常见问题与待验证事项.md#客户端接入待验收)和[平台待确认事项](../knowledge-base/13-待确认事项.md)。本机代码、主机自动化、真实设备、联合验收和生产部署分别记录，不能互相替代。
 
 固定样本见[数据集](../datasets/README.md)，独立跨端证据见[验收资料](../validation/README.md)，内存峰值共同证据见[统一验收](../validation/memory-runtime-peaks/README.md)。当前环境与 processor 发布状态统一从[平台状态](../knowledge-base/00-当前实现与验证边界.md)及[二进制解析待确认事项](../knowledge-base/13-待确认事项.md#二进制堆栈解析)查阅。
 

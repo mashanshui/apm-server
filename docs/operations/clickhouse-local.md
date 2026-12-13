@@ -60,8 +60,8 @@ $schemaFiles = @(
   "011_native_crash_state.sql",
   "012_native_symbolication_state.sql",
   "013_anr_events.sql",
-  "014_anr_symbolication_state.sql"
-  "015_user_analysis.sql"
+  "014_anr_symbolication_state.sql",
+  "015_user_analysis.sql",
   "016_unify_report_device_digest.sql"
 )
 
@@ -83,9 +83,9 @@ docker exec apm-clickhouse clickhouse-client `
   --query "SHOW TABLES FROM apm"
 ```
 
-`004` 将应用身份切换为 UUID `app_id`，旧数据不会自动迁移；有数据时不得重跑整套初始化或通过清空表绕过门禁。`005/006` 新增内存相关表，`007` 为六类事件/报告表追加 `process_id`，`008` 独立新增 Crash 事实/状态，`009` 新增运行峰值表；`010` 为 Crash 事实和状态追加诊断列，历史记录默认为空，TTL 不变；`011` 扩展 Crash 状态约束以接纳 Native 原始堆栈，`012` 扩展 Native 三态及剩余工作标记，`013/014` 新建 ANR 事实和还原状态表。已有库应先核对当前结构、已执行版本和数据，再按[持久化与数据库迁移](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md)增量处理。不能把部分脚本的 `IF NOT EXISTS` 推广为全套可安全重跑。
+**已有数据卷**先备份，核对现有结构和已执行版本，按[后端迁移说明](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#clickhouse-增量升级)处理缺失版本。禁止重跑全套初始化。004 会检查并重建受影响的表，不得靠清空表绕过检查。
 
-已有报告执行 016 前必须暂停写入并完成[摘要回填与校验](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#存量报告设备摘要升级)。015 单独执行不会生成历史摘要。
+**存量报告**在执行 015、016 前先阅读[设备摘要升级](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#存量报告设备摘要升级)。必须暂停旧写入并完成回填核验，015 不会生成历史摘要。
 
 ## 后端连接
 

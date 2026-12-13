@@ -15,6 +15,17 @@
 | [接口正确性云端验收](backend-api-cloud-validation.md) | 2026-10-05 JDBC、ClickHouse、Agent/MCP 和真实页面的有限合成样本；历史数据及备份已重置 |
 | [单事件分析验收索引](analysis/README.md) | 当前宿主流程、云端控制面、Skill 交付及历史模型质量证据 |
 
+## 归档专项
+
+- ANR 的[设备采集与断网补传](../../openspec/changes/archive/2026-11-25-add-android-anr-reporting/device-validation.md)和[调度时序](../../openspec/changes/archive/2026-11-28-add-anr-dispatch-timeline/verification/验收记录.md)保留在对应变更中。设备范围和限制见 [Android 专题](../../android/docs/knowledge-base/18-ANR客户端采集与本地报告.md#验证与限制)。
+- 早期联调仅有以下范围摘要。旧内存普通样本与旧 processor 的结果不能用于当前峰值和异步采样验收。
+
+| 主题 | 历史范围 | 未覆盖 |
+|---|---|---|
+| 旧内存样本 | 2026-09-09，本地正式后端、ClickHouse 固定集与 Edge；写入/重复、精确插值、跨接收日期去重、进程/Activity 筛选及三个 PC 视口 | Android 采集/队列、跨浏览器和生产容量 |
+| 内存报告上传 | 2026-09-11，本地 PostgreSQL/ClickHouse/HTTP；metadata+report、可选占位 HPROF、重复/冲突、问题及 5m 趋势 | 当时没有视觉验收；后续有限云端页面见[接口验收](backend-api-cloud-validation.md)；不含真实 HPROF 解析 |
+| 进程身份与设备 ZIP | 2026-09-15，processor 1.0.2 实际设备 v3 ZIP 的 UUID v4 解析、云端首次写入/重复/详情，007 六类进程列及 JSON/报告写入 | 不含 SDK 完整生命周期、持久重试和长期故障恢复 |
+
 固定样本和人工计算结果见[固定数据集](../datasets/README.md)；Crash、卡顿及报告的查询计划与性能证据由[后端知识库](../../backend/docs/knowledge-base/README.md)维护。
 
 返回[项目文档导航](../README.md)。

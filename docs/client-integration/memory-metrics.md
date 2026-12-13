@@ -1,6 +1,6 @@
 # Android 运行期内存峰值上传接入
 
-正式字段与错误见[内存指标 API](../api/memory-metrics-api.md)，身份、认证与响应校验见[接入公共规则](README.md)。Performance 配套实现、采样频率实验及用户指定 Pixel_6 模拟器联合 J1..J7 的证据只维护于[统一验收](../validation/memory-runtime-peaks/README.md)；当前部署状态见[平台状态](../knowledge-base/00-当前实现与验证边界.md)。
+正式字段与错误见[内存指标 API](../api/memory-metrics-api.md)，身份、认证与响应校验见[接入公共规则](README.md)。采样开销见[频率实验](../../android/docs/knowledge-base/20-设备验证与采样实验.md#频率实验和默认值)，Pixel_6 模拟器与隔离服务 J1～J7 的结果见[统一验收](../validation/memory-runtime-peaks/README.md)；当前部署状态见[平台状态](../knowledge-base/00-当前实现与验证边界.md)。
 
 ## 运行边界与采集
 
@@ -18,4 +18,4 @@
 
 峰值历史默认 90 天，以原 `lastSampledAt` 判断，封存和重试不续期；恰好 90 天及更早不上传。服务端窗口独立配置，客户端自定义 TTL 不自动放宽服务端限制。配额、尝试上限、清数据和卸载均可能造成无法补报；活动 `current` 不能被普通历史清理删除。旧 `memory_sample` 任务隔离，不伪造成完整运行峰值。
 
-默认采样频率为前台 10 秒、后台 30 秒；完整采集、比较、可靠写盘与八段各 10 分钟候选实验见[客户端测试页](../../android/docs/knowledge-base/11-构建测试与本地发布.md#运行期内存峰值验证)。模拟器结果不证明真机功耗、绘制帧因果或瞬时尖峰全覆盖。App Key 经本地配置注入，不进入样例或日志。字段示例、查询时间与统计口径统一引用 API，不在此重复维护。
+默认周期和可调范围见 [MemoryConfig](../../android/docs/knowledge-base/16-SDK配置指南.md#35-memoryconfig)，完整采集、比较、可靠写盘与八段各 10 分钟候选实验见[客户端测试页](../../android/docs/knowledge-base/20-设备验证与采样实验.md#运行期内存峰值验证)。模拟器结果不证明真机功耗、绘制帧因果或瞬时尖峰全覆盖。App Key 经本地配置注入，不进入样例或日志。字段示例、查询时间与统计口径统一引用 API，不在此重复维护。

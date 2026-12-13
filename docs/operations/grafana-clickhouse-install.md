@@ -6,7 +6,7 @@
 
 ## 一、准备 ClickHouse
 
-先按[手工启动](clickhouse-local.md#手工启动独立容器)与[空库初始化](clickhouse-local.md#空库初始化与已有数据边界)完成 ClickHouse，确认 `apm-network`、`apm-clickhouse` 和当前终端的 `CH_ADMIN_PASSWORD` 可用。当前结构需要 `001～007`，已有数据环境不得重跑整套初始化；`004` 的空表前提不能绕过。
+先按[手工启动](clickhouse-local.md#手工启动独立容器)与[空库初始化](clickhouse-local.md#空库初始化与已有数据边界)完成 ClickHouse，确认 `apm-network`、`apm-clickhouse` 和当前终端的 `CH_ADMIN_PASSWORD` 可用。看板依赖 `apm_crash_fact` 与 `apm_crash_state`，请按初始化页核对完整结构，已有数据环境不得重跑整套初始化；`004` 的空表前提不能绕过。
 
 Grafana 使用本机 3000 端口，通过 Docker 网络的 `apm-clickhouse:8123` 查询。现有 Dashboard 位于 `backend/src/main/resources/grafana/dashboards/jvm-crash.json`，声明数据源类型为 `vertamedia-clickhouse-datasource`；下文使用与该资源一致的插件。
 

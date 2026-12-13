@@ -2,6 +2,8 @@
 
 本知识库是 `frontend/` 工程的中文维护入口，记录前端当前已经实现的页面、代码边界、接口契约、本地联调、测试与发布约束。平台级架构、后端协议、数据存储和 Grafana 仍以仓库根目录的[平台知识库](../../../docs/knowledge-base/README.md)为准。
 
+按功能查找其他工程、契约与验收资料，见[跨端功能导航](../../../docs/knowledge-base/15-跨端功能导航.md)。
+
 ## 阅读入口与工程边界
 
 本页只维护导航和源码入口。页面能力与限制见[产品范围](01-产品范围与当前状态.md)和[页面交互](03-页面路由与交互.md)，前端验证方法与最近完整基线见[测试页](06-测试与质量保障.md)；跨端验收和本地/云端部署结论统一见[平台状态](../../../docs/knowledge-base/00-当前实现与验证边界.md)。
@@ -35,10 +37,8 @@
 - 页面：`src/views/`
 - 复用组件：`src/components/`
 - 查询编排：`src/composables/`
-- API 客户端：`src/api/crashApi.ts`、`src/api/jankApi.ts`、`src/api/memoryApi.ts`、`src/api/memoryLeakApi.ts`、`src/api/symbolApi.ts`
-- 认证/应用 API：`src/api/http.ts`、`src/api/authApi.ts`、`src/api/appApi.ts`
-- 查询 Token 管理：`src/api/queryTokenApi.ts`、`src/components/QueryTokenPanel.vue`、`src/types/queryToken.ts`
-- 接口类型：`src/types/crash.ts`、`src/types/jank.ts`、`src/types/memory.ts`、`src/types/memoryLeak.ts`
+- 各页面请求源码与契约见[页面与请求入口](04-API数据模型与状态管理.md#页面与请求入口)，公共会话处理见 [http.ts](../../src/api/http.ts)。
+
 - 用户/应用状态：`src/stores/pinia.ts`、`src/stores/session.ts`、`src/stores/apps.ts`
 - 查询参数、应用切换、报告展示、图表主题、证据/图表布局与格式化：`src/utils/query.ts`、`src/utils/jankQuery.ts`、`src/utils/memoryQuery.ts`、`src/utils/memoryLeakQuery.ts`、`src/utils/memoryLeakReport.ts`、`src/utils/jankNavigation.ts`、`src/utils/jankEvidence.ts`、`src/utils/jankMetricChart.ts`、`src/utils/chartTheme.ts`、`src/utils/format.ts`
 - 构建和测试：`package.json`、`vite.config.ts`、`vitest.config.ts`
