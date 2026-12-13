@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.memory.internal.application;
 
+import com.shanshui.apmserver.platform.api.AnalysisDeviceKey;
 import com.shanshui.apmserver.memory.api.MemoryLeakPathNode;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportConfiguration;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportValidationException;
@@ -30,7 +31,12 @@ public class MemoryLeakReportParser {
     private final ObjectMapper objectMapper;
     private final MemoryLeakReportConfiguration config;
 
-    public MemoryLeakReportParser(ObjectMapper objectMapper, MemoryLeakReportConfiguration config) {
+    /** 与其他监控信号使用同一部署盐。 */
+    private final AnalysisDeviceKey keys;
+
+    /** 注入报告解析配置与设备脱敏服务。 */
+    public MemoryLeakReportParser(ObjectMapper objectMapper, MemoryLeakReportConfiguration config, AnalysisDeviceKey keys) {
+        this.keys = keys;
         this.objectMapper = objectMapper;
         this.config = config;
     }
@@ -50,7 +56,8 @@ public class MemoryLeakReportParser {
         String packageName = text(metadata, "packageName");
         String appVersion = text(metadata, "appVersion");
         long versionCode = integer(metadata.get("versionCode"), "versionCode", 0, 9_007_199_254_740_991L);
-        String device = text(metadata, "anonymousDeviceId");
+        // 仅脱敏持久化字段，保持下方原始 metadata 的幂等摘要不变。
+        String device = keys.hash(text(metadata, "anonymousDeviceId"));
         String processId = text(metadata, "processId");
         if (!ProcessIdentity.isUuidV4(processId)) throw invalid("processId 必须是 UUID v4");
         String process = text(metadata, "processName");
@@ -63,8 +70,10 @@ public class MemoryLeakReportParser {
         String manufacturer = optionalText(running, "manufacture");
         Integer sdkInt = optionalInteger(running == null ? null : running.get("sdkInt"));
         String dumpReason = optionalText(running, "dumpReason");
+        // 仅规范化索引字段，原 metadata 仍参与幂等摘要。
+        String session = optionalText(metadata, "sessionId");
         return new MemoryLeakReport(appId, eventId, occurredAt, receivedAt, packageName, appVersion,
-                versionCode, device, processId, process, optionalText(metadata, "sessionId"), optionalText(metadata, "buildId"),
+                versionCode, device, processId, process, session == null ? null : session.trim(), optionalText(metadata, "buildId"),
                 optionalText(metadata, "environment"), optionalText(metadata, "channel"), deviceModel, scene,
                 manufacturer, sdkInt, dumpReason, report, paths,
                 sha256("{\"metadata\":" + canonical(metadata) + ",\"report\":" + canonical(report) + "}"),

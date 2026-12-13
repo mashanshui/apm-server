@@ -67,7 +67,7 @@ const backToIssue = computed(() => contextFilters.value.fingerprint ? ({
           <div class="meta-item"><dt>问题指纹</dt><dd class="fingerprint" :title="event.fingerprint">{{ event.fingerprint }}</dd></div>
           <div class="meta-item"><dt>指纹版本</dt><dd>{{ event.fingerprintVersion || '—' }}</dd></div>
         </dl>
-        <EventIdentityFields
+        <EventIdentityFields :app-id="appId" :occurred-at="event.occurredAt"
           :anonymous-device-id="event.anonymousDeviceId"
           :session-id="event.sessionId"
           :process-id="event.processId"

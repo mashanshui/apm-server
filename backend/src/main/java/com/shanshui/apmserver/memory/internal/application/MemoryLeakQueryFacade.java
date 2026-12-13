@@ -134,7 +134,7 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
         Integer sdk = query.get("sdkInt") == null ? null : integer(query.get("sdkInt"), "sdkInt");
         return new MemoryLeakQueryFilter(appId, from, to, query.get("appVersion"), query.get("deviceModel"),
                 query.get("processName"), query.get("scene"), query.get("manufacturer"), sdk,
-                query.get("dumpReason"), query.get("anonymousDeviceId"), query.get("signature"), query.get("keyword"));
+                query.get("dumpReason"), com.shanshui.apmserver.platform.api.AnalysisDeviceKey.normalize(query.get("anonymousDeviceId")), query.get("signature"), query.get("keyword"));
     }
 
     private Instant instant(String value) {

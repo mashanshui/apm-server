@@ -80,7 +80,7 @@ class VersionedSymbolsHttpTests {
         properties.setUrl("http://" + CLICKHOUSE.getHost() + ":" + CLICKHOUSE.getMappedPort(8123));
         properties.setUsername("test"); properties.setPassword("test-only"); properties.setDatabase("default");
         var client = new ClickHouseHttpClient(properties);
-        for (String name : List.of("008_background_crash_symbolication.sql", "006_memory_leak_reports.sql", "010_crash_diagnostics.sql", "011_native_crash_state.sql", "012_native_symbolication_state.sql")) {
+        for (String name : List.of("008_background_crash_symbolication.sql", "006_memory_leak_reports.sql", "010_crash_diagnostics.sql", "011_native_crash_state.sql", "012_native_symbolication_state.sql", "015_user_analysis.sql")) {
             String ddl = Files.readString(Path.of("src/main/resources/db/clickhouse", name));
             for (String statement : ddl.split(";")) if (!statement.isBlank()) client.execute(statement);
         }

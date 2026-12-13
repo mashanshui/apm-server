@@ -1,0 +1,126 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { routerKey } from 'vue-router'
+import { requestJson } from '../api/http'
+import { prepareTarget, takeTarget } from '../api/userAnalysis'
+import EventIdentityFields from '../components/EventIdentityFields.vue'
+import UserAnalysisView from './UserAnalysisView.vue'
+
+/** 可变应用上下文。 */
+const route = reactive({ params: { appId: 'one' } })
+vi.mock('vue-router', async (original) => ({ ...await original<typeof import('vue-router')>(), useRoute: () => route }))
+vi.mock('../api/http', () => ({ requestJson: vi.fn(), errorMessage: () => '读取失败' }))
+enableAutoUnmount(afterEach)
+/** 测试身份。 */
+const device = 'a'.repeat(64)
+/** 同一组的汇总记录。 */
+const item = { type: 'fps', eventId: 'first', occurredAt: 1000, receivedAt: 2000, summary: '59 FPS', deviceId: device, sessionId: '' }
+/** 挂载含真实查询行为的页面。 */
+function page() {
+  return mount(UserAnalysisView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: true } } })
+}
+/** 解析最近请求。 */
+function body() {
+  return JSON.parse(String(vi.mocked(requestJson).mock.calls.at(-1)?.[1]?.body))
+}
+describe('用户分析', () => {
+  beforeEach(() => {
+    route.params.appId = 'one'
+    prepareTarget()
+    vi.mocked(requestJson).mockReset().mockResolvedValue({ items: [], nextCursor: null })
+  })
+  /** 未指定身份不调用时间线。 */
+  it('共享摘要筛选并重置', async () => {
+    const view = page()
+    await flushPromises()
+    expect(body().types).toHaveLength(6)
+    expect(body().to - body().from).toBe(7 * 86400000)
+    expect(body()).not.toHaveProperty('deviceIdType')
+    expect(view.text()).toContain('暂无数据')
+    await view.findAll('nav button')[1].trigger('click')
+    expect(requestJson).toHaveBeenCalledTimes(1)
+    expect(view.text()).toContain('请输入设备')
+    expect(view.findAll('select')).toHaveLength(1)
+    await view.findAll('input[placeholder]')[0].setValue(device)
+    await view.findAll('input[type=checkbox]')[6].setValue(true)
+    await view.get('form').trigger('submit')
+    expect(body()).toMatchObject({ view: 'timeline', deviceId: device })
+    expect(body().types).toContain('fps')
+    await view.get('footer button').trigger('click')
+    expect(body()).toMatchObject({ view: 'list', deviceId: '' })
+  })
+  /** 迟到响应不能跨应用显示。 */
+  it('清理旧请求并处理错误重试', async () => {
+    let finish!: (data: unknown) => void
+    vi.mocked(requestJson).mockReturnValueOnce(new Promise(resolve => { finish = resolve })).mockRejectedValueOnce(new Error())
+    const view = page()
+    route.params.appId = 'two'
+    await flushPromises()
+    finish({ items: [item] })
+    await flushPromises()
+    expect(view.text()).toContain('读取失败')
+    expect(view.text()).not.toContain('59 FPS')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.text()).toContain('暂无数据')
+  })
+  /** 时间线续页保持原组。 */
+  it('按报告摘要定位并合并跨页未知启动', async () => {
+    prepareTarget({ appId: 'one', field: 'deviceId', value: device, occurredAt: '2026-12-01T00:00:00Z' })
+    vi.mocked(requestJson).mockResolvedValueOnce({ items: [item], nextCursor: 'next' })
+      .mockResolvedValueOnce({ items: [{ ...item, eventId: 'second' }], nextCursor: null })
+    const view = page()
+    await flushPromises()
+    expect(body()).toMatchObject({ timeField: 'occurredAt', view: 'timeline' })
+    expect(body().to - body().from).toBe(2 * 86400000)
+    // jsdom 对未挂载到文档的 summary 不执行原生切换，直接模拟用户收起。
+    const group = view.get<HTMLDetailsElement>('.run').element
+    expect(group.open).toBe(true)
+    group.open = false
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    expect(body().cursor).toBe('next')
+    expect(view.findAll('.run')).toHaveLength(1)
+    expect(view.get<HTMLDetailsElement>('.run').element.open).toBe(false)
+    expect(view.findAll('article')).toHaveLength(2)
+    expect(view.text()).toContain('启动 未知')
+    expect(view.find('a').exists()).toBe(false)
+  })
+  /** 补传 ANR 跨页追加到原启动，即使接收时间晚于下一次启动。 */
+  it('按发生时间保留两次启动及补传归属', async () => {
+    prepareTarget({ appId: 'one', field: 'deviceId', value: device, occurredAt: '2026-12-01T00:00:00Z' })
+    vi.mocked(requestJson).mockResolvedValueOnce({
+      items: [{ ...item, sessionId: 'previous', type: 'app_start', summary: '首次启动' }], nextCursor: 'next',
+    }).mockResolvedValueOnce({ items: [
+      { ...item, eventId: 'late', sessionId: 'previous', type: 'anr', occurredAt: 2000, receivedAt: 5000, summary: '补传事件' },
+      { ...item, eventId: 'new', sessionId: 'current', type: 'app_start', occurredAt: 3000, receivedAt: 3500, summary: '再次启动' },
+    ], nextCursor: null })
+    const view = page()
+    await flushPromises()
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    // 分组与顺序均由实际渲染结果验证。
+    const groups = view.findAll('.run')
+    expect(groups).toHaveLength(2)
+    expect(groups[0].get('summary').text()).toContain('previous')
+    expect(groups[0].findAll('article').map(row => row.text())).toEqual([
+      expect.stringContaining('首次启动'), expect.stringContaining('补传事件'),
+    ])
+    expect(groups[1].get('summary').text()).toContain('current')
+    expect(groups[1].text()).not.toContain('补传事件')
+  })
+  /** 复制与跳转独立，只传递设备摘要。 */
+  it('按详情摘要预填设备标识', async () => {
+    const push = vi.fn()
+    const view = mount(EventIdentityFields, { props: { appId: 'one', occurredAt: '2026-12-01T00:00:00Z',
+      anonymousDeviceId: device, processId: 'same', sessionId: 'same' },
+      global: { provide: { [routerKey as symbol]: { push } } } })
+    await view.get('.identity-link').trigger('click')
+    expect(push).toHaveBeenCalledWith({ name: 'user-analysis', params: { appId: 'one' } })
+    expect(takeTarget('one')).toMatchObject({ field: 'deviceId', value: device })
+    await view.findAll('.identity-link')[2].trigger('click')
+    expect(takeTarget('one')).toMatchObject({ field: 'processId', value: 'same' })
+    expect(takeTarget('one')).toBeUndefined()
+  })
+})

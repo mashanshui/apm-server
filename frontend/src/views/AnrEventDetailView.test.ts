@@ -9,7 +9,7 @@ import AnrEventDetailView from './AnrEventDetailView.vue'
 /** 响应式详情路由。 */
 const routeState = vi.hoisted(() => ({ params: { appId: 'app-1', eventId: 'event-1' }, query: {}, fullPath: '/apps/app-1/anrs/events/event-1' }))
 const route = reactive(routeState)
-vi.mock('vue-router', () => ({ useRoute: () => route, RouterLink: { template: '<a><slot /></a>' } }))
+vi.mock('vue-router', () => ({ routerKey: Symbol('router'), useRoute: () => route, RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('../api/anrApi', () => ({ anrApi: { event: vi.fn() } }))
 enableAutoUnmount(afterEach)
 

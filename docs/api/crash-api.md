@@ -144,7 +144,7 @@ ClickHouse 只查询新 `apm_crash_fact` 及最新 `apm_crash_state`，在数据
 
 Issue 摘要增加 `groupingKind=temporary|resolved`，temporary 必须附 `buildId`，resolved 的 buildId 为空；事件摘要也包含 groupingKind 和持久化三态。临时指纹被移空后返回空事件列表，不伪造一对一跳转；已知 eventId 的详情仍可访问。后台归组变化与新增/迟到事件一样属于非快照分页边界。
 
-详情保留设备 ID、启动 ID和进程实例 `processId`，不生成身份关联跳转，只返回一份 `stack`：
+详情保留设备 ID、启动 ID和进程实例 `processId`，网页可按单个身份进入[用户分析](user-analysis-api.md)，只返回一份 `stack`：
 
 | 字段 | 当前语义 |
 |---|---|

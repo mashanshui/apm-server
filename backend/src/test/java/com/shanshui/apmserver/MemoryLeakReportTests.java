@@ -29,7 +29,7 @@ class MemoryLeakReportTests {
     private static final UUID APP_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final MemoryLeakReportConfiguration config = new MemoryLeakReportProperties();
-    private final MemoryLeakReportParser parser = new MemoryLeakReportParser(objectMapper, config);
+    private final MemoryLeakReportParser parser = new MemoryLeakReportParser(objectMapper, config, new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test"));
 
     @Test
     void parsesStringCountersAndDoesNotJoinIndependentArrays() {
@@ -38,6 +38,7 @@ class MemoryLeakReportTests {
                         "[{\"className\":\"A\",\"instanceCount\":\"2\"}]",
                         "[{\"className\":\"A\",\"objectId\":\"obj-1\",\"size\":\"1024\"}]")),
                 Instant.parse("2026-01-01T00:00:00Z"));
+        assertThat(report.anonymousDeviceId()).isEqualTo("ea9d192e6a02c343e0396e4ab1306496de298997b42265682e468d0f67568ca7");
         assertThat(report.paths()).hasSize(1);
         assertThat(report.report().get("classInfos")).hasSize(1);
         assertThat(report.report().get("leakObjects")).hasSize(1);

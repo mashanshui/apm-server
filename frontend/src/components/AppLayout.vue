@@ -86,6 +86,8 @@ function switchApp(event: Event) {
   /** 最终路由跳转目标。 */
   const target = anrActive.value
     ? { name: 'anr-list', params: { appId: nextAppId } }
+    : route.name === 'user-analysis'
+    ? { name: 'user-analysis', params: { appId: nextAppId } }
     : route.name === 'app-sdk-config'
     ? { name: 'app-sdk-config', params: { appId: nextAppId } }
     : route.name === 'app-symbols'
@@ -242,6 +244,14 @@ async function logout() {
               :to="{ name: 'memory-leak-reports', params: { appId: props.appId } }"
             >内存报告列表</RouterLink>
           </div>
+          <RouterLink class="nav-link" :to="{ name: 'user-analysis', params: { appId: props.appId } }">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 11-6M16 10v10m4-6v6"/>
+              </svg>
+            </span>
+            <span>用户分析</span>
+          </RouterLink>
           <RouterLink
             class="nav-link"
             :class="{ 'router-link-active': settingsActive }"

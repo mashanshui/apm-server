@@ -45,7 +45,7 @@ function submit(): void {
         <div class="field"><label for="memory-leak-manufacturer">厂商</label><input id="memory-leak-manufacturer" v-model="draft.manufacturer" /></div>
         <div class="field"><label for="memory-leak-sdk">SDK 整数版本</label><input id="memory-leak-sdk" v-model="draft.sdkInt" inputmode="numeric" /></div>
         <div class="field"><label for="memory-leak-reason">触发原因</label><input id="memory-leak-reason" v-model="draft.dumpReason" /></div>
-        <div class="field"><label for="memory-leak-device-id">设备 ID</label><input id="memory-leak-device-id" v-model="draft.anonymousDeviceId" /></div>
+        <div class="field"><label for="memory-leak-device-id">设备 ID</label><input id="memory-leak-device-id" v-model="draft.anonymousDeviceId" placeholder="64 位十六进制摘要" pattern="[0-9a-fA-F]{64}" /></div>
         <div v-if="showSignature" class="field"><label for="memory-leak-signature">Signature</label><input id="memory-leak-signature" v-model="draft.signature" /></div>
       </div>
     </details>

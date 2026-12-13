@@ -24,6 +24,12 @@ const router = createRouter({
       component: () => import('../views/AppCreateView.vue'),
     },
     {
+      path: '/apps/:appId/user-analysis',
+      name: 'user-analysis',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/UserAnalysisView.vue'),
+    },
+    {
       path: '/apps/:appId/settings',
       name: 'app-settings',
       meta: { requiresAuth: true, appContext: true },

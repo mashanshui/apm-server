@@ -61,7 +61,7 @@ curl -X POST "https://example.invalid/ingest/v1/memory-reports" \
 
 服务端限制默认值为 metadata 2 MiB、report 文件 2 MiB、HPROF 256 MiB、总请求 260 MiB、JSON 深度 32、数组 1000 项、单条引用链 256 节点、字符串 16 KiB。请求不支持压缩；无 `Content-Length` 时仍按流读取限制。纯 `application/json` 请求不再支持。
 
-上述大小是报告业务校验上限。当前 Spring multipart 与 Compose 默认单文件 `256MB`、总请求 `260MB`；调整业务上限时需同步配置 `APM_MULTIPART_MAX_FILE_SIZE`、`APM_MULTIPART_MAX_REQUEST_SIZE`，为 multipart 边界预留空间并核对网关的 `260m` 请求上限。配置细节见[后端运行说明](../../backend/docs/knowledge-base/05-构建配置与本地运行.md#二进制堆栈解析配置)。报告 parser 保留 metadata 的 `anonymousDeviceId` 和受限 report 原始 JSON，不执行 Crash/卡顿/内存采样 sanitizer 的部署级盐哈希或文本模式脱敏；客户端应提供匿名随机标识及不含个人信息的诊断内容。
+上述大小是报告业务校验上限。当前 Spring multipart 与 Compose 默认单文件 `256MB`、总请求 `260MB`；调整业务上限时需同步配置 `APM_MULTIPART_MAX_FILE_SIZE`、`APM_MULTIPART_MAX_REQUEST_SIZE`，为 multipart 边界预留空间并核对网关的 `260m` 请求上限。配置细节见[后端运行说明](../../backend/docs/knowledge-base/05-构建配置与本地运行.md#二进制堆栈解析配置)。报告解析器对 metadata 的 `anonymousDeviceId` 使用部署级加盐 SHA-256，去除可选启动 ID 的首尾空白，内容幂等摘要仍按规范化原始输入计算。受限 report 原始 JSON 不执行文本模式脱敏；客户端应提供匿名随机标识及不含个人信息的诊断内容。
 
 成功响应（HTTP 200）：
 
@@ -95,6 +95,8 @@ curl -X POST "https://example.invalid/ingest/v1/memory-reports" \
 ```http
 GET /api/v1/apps/{appId}/memory-leaks/issues
 ```
+
+列表和详情中的 `anonymousDeviceId` 为设备摘要，可直接用于[用户分析](user-analysis-api.md)的 `deviceId`。报告查询的非空 `anonymousDeviceId` 仅接受 64 位十六进制摘要，忽略大小写，格式错误返回 `400 INVALID_DEVICE_ID`。
 
 公共筛选参数：`from`、`to`（ISO-8601，UTC 左闭右开，默认最近 24 小时，最长 31 天）、`appVersion`、`deviceModel`、`processName`、`scene`、`manufacturer`、`sdkInt`、`dumpReason`、`anonymousDeviceId`、`signature` 和 `keyword`。除 `keyword` 对类名、引用、GC Root、原因和 signature 做字面子串匹配外，其余为精确匹配。
 

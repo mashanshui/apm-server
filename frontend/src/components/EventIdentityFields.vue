@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { inject, ref } from 'vue'
+import { routerKey } from 'vue-router'
+import { prepareTarget, type IdentityTarget } from '../api/userAnalysis'
 
 interface Props {
-  /** 设备 ID，具体存储口径由各事件类型决定。 */
+  /** 跳转所属应用。 */ appId?: string
+  /** 用于定位事件窗口。 */ occurredAt?: string
+  /** 设备 ID，统一使用部署级加盐摘要。 */
   anonymousDeviceId: string | null
   /** 客户端启动级会话身份。 */
   sessionId: string | null
@@ -10,6 +14,21 @@ interface Props {
   processId: string | null
 }
 
+/** 详情所属路由。 */
+const router = inject(routerKey, null)
+/** 点击字段本身定位对应时间线。 */
+async function trace(field: IdentityTarget['field'], value: string | null) {
+  if (!router || !props.appId || !props.occurredAt || !hasValue(value)) return
+  prepareTarget({ appId: props.appId, occurredAt: props.occurredAt, field, value })
+  try {
+    if (await router.push({ name: 'user-analysis', params: { appId: props.appId } })) prepareTarget()
+  } catch {
+    prepareTarget()
+    copyError.value = '打开用户分析失败，请重试'
+  }
+}
+
+/** 当前事件身份。 */
 const props = defineProps<Props>()
 /** 当前已经完成复制的身份字段，用于给按钮提供短暂的成功状态。 */
 const copiedField = ref<string | null>(null)
@@ -50,7 +69,9 @@ async function copyValue(label: string, value: string | null) {
     <div class="meta-item">
       <dt>设备 ID</dt>
       <dd class="identity-value">
-        <code>{{ displayValue(props.anonymousDeviceId) }}</code>
+        <button v-if="appId && occurredAt && hasValue(props.anonymousDeviceId)" type="button" class="identity-link"
+          @click="trace('deviceId', props.anonymousDeviceId)"><code>{{ props.anonymousDeviceId }}</code></button>
+        <code v-else>{{ displayValue(props.anonymousDeviceId) }}</code>
         <button
           class="identity-copy-button"
           type="button"
@@ -63,7 +84,9 @@ async function copyValue(label: string, value: string | null) {
     <div class="meta-item">
       <dt>启动 ID</dt>
       <dd class="identity-value">
-        <code>{{ displayValue(props.sessionId) }}</code>
+        <button v-if="appId && occurredAt && hasValue(props.sessionId)" type="button" class="identity-link"
+          @click="trace('sessionId', props.sessionId)"><code>{{ props.sessionId }}</code></button>
+        <code v-else>{{ displayValue(props.sessionId) }}</code>
         <button
           class="identity-copy-button"
           type="button"
@@ -76,7 +99,9 @@ async function copyValue(label: string, value: string | null) {
     <div class="meta-item">
       <dt>进程 ID</dt>
       <dd class="identity-value">
-        <code>{{ displayValue(props.processId) }}</code>
+        <button v-if="appId && occurredAt && hasValue(props.processId)" type="button" class="identity-link"
+          @click="trace('processId', props.processId)"><code>{{ props.processId }}</code></button>
+        <code v-else>{{ displayValue(props.processId) }}</code>
         <button
           class="identity-copy-button"
           type="button"
@@ -90,3 +115,8 @@ async function copyValue(label: string, value: string | null) {
   <p v-if="copiedField" class="identity-feedback identity-feedback-success" role="status">已复制{{ copiedField }}。</p>
   <p v-if="copyError" class="identity-feedback identity-feedback-error" role="alert">{{ copyError }}</p>
 </template>
+
+<style scoped>
+.identity-link { background: none; border: 0; padding: 0; text-align: left; color: #1559bf; cursor: pointer; overflow-wrap: anywhere; min-width: 0; }
+.identity-link:hover { text-decoration: underline; }
+</style>

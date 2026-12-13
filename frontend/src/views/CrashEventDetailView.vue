@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
           </template>
           <div class="meta-item"><dt>归组</dt><dd>{{ event.groupingKind === 'temporary' ? `临时问题 · ${event.buildId}` : '正式问题' }}</dd></div>
         </dl>
-        <EventIdentityFields
+        <EventIdentityFields :app-id="appId" :occurred-at="event.occurredAt"
           :anonymous-device-id="event.anonymousDeviceId"
           :session-id="event.sessionId"
           :process-id="event.processId"
