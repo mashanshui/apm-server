@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import CrashIssuePanel from '../components/CrashIssuePanel.vue'
 import FilterBar from '../components/FilterBar.vue'
-import IssueTable from '../components/IssueTable.vue'
 import StatCard from '../components/StatCard.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import TrendChart from '../components/TrendChart.vue'
@@ -12,30 +12,39 @@ import type { CrashFilterForm } from '../types/crash'
 import { formatDateTime, metricValue, statusLabel, statusTone } from '../utils/format'
 import { filtersToQuery, parseFilters } from '../utils/query'
 
+/** 当前路由。 */
 const route = useRoute()
+/** 页面导航。 */
 const router = useRouter()
+/** 应用标识。 */
 const appId = computed(() => String(route.params.appId))
+/** 已提交筛选。 */
 const filters = ref<CrashFilterForm>(parseFilters(route.query))
+/** 统计与趋势共享一次加载状态。 */
 const {
   overview,
   trend,
-  issues,
-  nextCursor,
   loading,
   error,
-  issueError,
-  issueCursorInvalid,
   load,
-  loadMoreIssues,
 } = useCrashOverview(appId, filters)
 
 watch(() => route.fullPath, () => {
+  if (route.name !== 'crash-overview') return
   filters.value = parseFilters(route.query)
+  // 首次访问先固定默认窗口，浏览器后退或刷新时恢复同一批次的筛选。
+  if (!route.query.from || !route.query.to) {
+    void router.replace({ query: filtersToQuery(filters.value) })
+    return
+  }
   void load()
 }, { immediate: true })
 
+/** 统计值。 */
 const stats = computed(() => overview.value?.stats ?? null)
+/** 统计状态。 */
 const currentStatus = computed(() => stats.value?.status)
+/** 数据来源。 */
 const dataSourceLabel = computed(() => {
   if (overview.value?.dataSource === 'clickhouse') {
     return 'ClickHouse'
@@ -45,6 +54,7 @@ const dataSourceLabel = computed(() => {
   }
   return overview.value?.dataSource ?? '未知'
 })
+/** 服务端时间范围。 */
 const overviewRange = computed(() => {
   if (!overview.value) {
     return ''
@@ -52,6 +62,7 @@ const overviewRange = computed(() => {
   return `${formatDateTime(overview.value.from)} — ${formatDateTime(overview.value.to)}`
 })
 
+/** 提交新筛选。 */
 function applyFilters(nextFilters: CrashFilterForm) {
   void router.push({
     name: 'crash-overview',
@@ -60,28 +71,18 @@ function applyFilters(nextFilters: CrashFilterForm) {
   })
 }
 
-function openIssue(issue: { fingerprint: string }) {
-  void router.push({
-    name: 'crash-issue-events',
-    params: {
-      appId: appId.value,
-      fingerprint: issue.fingerprint,
-    },
-    query: filtersToQuery({ ...filters.value, fingerprint: issue.fingerprint }),
-  })
-}
-
+/** 显示统计状态。 */
 function statusFootnote(): string {
   return stats.value ? statusLabel(stats.value.status) : '等待查询'
 }
 </script>
 
 <template>
-  <AppLayout :app-id="appId">
+  <AppLayout :app-id="appId" :crash-filters="filters">
     <header class="page-header">
       <div>
-        <h1>Crash</h1>
-        <p class="subtitle">从整体趋势定位问题，再查看当前单份堆栈。临时问题按构建隔离，后台还原后归入正式问题。</p>
+        <h1>崩溃概述</h1>
+        <p class="subtitle">查看崩溃对会话和设备的影响，按时间追踪变化。</p>
       </div>
       <div class="page-header-badges">
         <span v-if="overview" class="badge badge-success">数据源 · {{ dataSourceLabel }}</span>
@@ -98,14 +99,14 @@ function statusFootnote(): string {
       @retry="load"
     />
 
-    <div class="stats-grid">
+    <div v-if="!error" class="stats-grid">
       <StatCard
         label="启动会话"
         :value="metricValue(stats?.startedSessions, currentStatus, 'number')"
         :footnote="statusFootnote()"
       />
       <StatCard
-        label="Crash 事件"
+        label="崩溃事件"
         :value="metricValue(stats?.crashEvents, currentStatus, 'number')"
         :footnote="statusFootnote()"
       />
@@ -134,12 +135,12 @@ function statusFootnote(): string {
       />
     </div>
 
-    <div class="content-grid">
+    <div v-if="!error" class="content-grid">
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2>Crash 趋势</h2>
-            <p>按{{ filters.interval === 'hour' ? '小时' : '天' }}统计唯一 Crash 事件</p>
+            <h2>崩溃趋势</h2>
+            <p>按{{ filters.interval === 'hour' ? '小时' : '天' }}统计唯一崩溃事件</p>
           </div>
           <span v-if="trend" class="badge">{{ trend.points.length }} 个时间点</span>
         </div>
@@ -179,36 +180,11 @@ function statusFootnote(): string {
                 <dt>数据源</dt>
                 <dd>{{ dataSourceLabel }}</dd>
               </div>
-              <div class="status-summary-row">
-                <dt>已加载问题</dt>
-                <dd>{{ issues.length }} 个</dd>
-              </div>
             </dl>
           </template>
         </div>
       </section>
     </div>
-
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2>Crash 问题排行</h2>
-          <p>按事件数量排序，点击问题进入事件列表</p>
-        </div>
-        <span v-if="issues.length" class="badge">{{ issues.length }} 个问题</span>
-      </div>
-      <div v-if="issueError" class="notice">
-        {{ issueError }}
-        <button class="link-button" type="button" @click="issueCursorInvalid ? load() : loadMoreIssues()">{{ issueCursorInvalid ? '重新查询' : '重试' }}</button>
-      </div>
-      <IssueTable
-        :cursor-invalid="issueCursorInvalid"
-        :issues="issues"
-        :next-cursor="nextCursor"
-        :loading="loading"
-        @open="openIssue"
-        @next="loadMoreIssues"
-      />
-    </section>
+    <CrashIssuePanel v-if="route.name === 'crash-overview' && route.query.from && route.query.to" :app-id="appId" :filters="filters" />
   </AppLayout>
 </template>

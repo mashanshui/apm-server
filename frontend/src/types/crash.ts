@@ -64,6 +64,23 @@ export interface CrashIssueResponse {
   dataSource: string
 }
 
+/** 三个可排序的聚合字段。 */
+export type IssueSort = 'lastSeenAt' | 'eventCount' | 'affectedDeviceCount'
+
+/** 仅供问题页使用的查询条件。 */
+export interface IssuePaging {
+  page: number
+  sortBy: IssueSort
+  order: 'asc' | 'desc'
+}
+
+/** 分母来自同一筛选下的全部问题。 */
+export interface CrashIssuePage extends CrashIssueResponse {
+  totalIssues: number
+  totalEvents: number
+  totalAffectedDevices: number
+}
+
 export interface CrashEventSummary {
   eventId: string
   occurredAt: string

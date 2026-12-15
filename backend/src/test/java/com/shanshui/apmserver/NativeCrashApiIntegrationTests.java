@@ -41,6 +41,36 @@ class NativeCrashApiIntegrationTests extends AppIngestApiTestSupport {
         resetAppCredential("com.example.app");
     }
 
+    /** 共享设备的两类崩溃按发生时间排名，晚补传的旧事件不能排在最新事件之前。 */
+    @Test
+    void pagesMixedIssuesByOccurrenceAndValidatesPagingAfterAuthorization() throws Exception {
+        // 先接收较新的 Native 崩溃，再补传更早发生的 JVM 崩溃。
+        long recent = System.currentTimeMillis() - 60_000;
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\":\"first\",\"events\":[" + nativeEvent("recent", recent, "0x0", "0x0", "first") + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1));
+        mvc.perform(post("/ingest/v1/batches").header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\":\"late\",\"events\":[" + jvmEvent("older", recent - 60_000) + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1));
+        // 使用真实会话校验控制器参数绑定和序列化。
+        MockHttpSession session = login();
+        // 仅页码模式返回全局分母。
+        String path = "/api/v1/apps/" + appId() + "/crashes/issues";
+        mvc.perform(get(path).session(session).param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalIssues").value(2))
+                .andExpect(jsonPath("$.totalEvents").value(2)).andExpect(jsonPath("$.totalAffectedDevices").value(1))
+                .andExpect(jsonPath("$.issues[0].fingerprintVersion").value("native-tmp-v1"));
+        mvc.perform(get(path).session(session).param("limit", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalIssues").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.nextCursor").isNotEmpty());
+        mvc.perform(get(path).session(session).param("page", "1").param("limit", ""))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ISSUE_PAGE"));
+        mvc.perform(get(path).session(session).param("page", "1", "2"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/apps/" + UUID.randomUUID() + "/crashes/issues").session(session).param("page", "0"))
+                .andExpect(status().isNotFound());
+    }
+
     /** Native 与 JVM 混合接收，非法 Native 地址按事件拒绝。 */
     @Test
     void acceptsMixedEventsAndReturnsPreciseNativeDetails() throws Exception {

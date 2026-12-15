@@ -53,13 +53,18 @@ public class CrashController {
         return queryService.trend(appId, from, to, interval, params);
     }
 
+    /** 授权后按参数选择页码或游标模式。 */
     @GetMapping("/issues")
     public CrashIssueResponse issues(@PathVariable java.util.UUID appId,
                                      @RequestParam(required = false) String from,
                                      @RequestParam(required = false) String to,
                                      @ModelAttribute QueryParams params,
+                                     @RequestParam org.springframework.util.MultiValueMap<String, String> query,
                                      Authentication authentication) {
         authorizationService.requireView(appId, authentication);
+        // 保留原始参数以检测重复和空值。
+        var paging = com.shanshui.apmserver.crash.api.CrashIssuePaging.parse(query);
+        if (paging != null) return queryService.issuePage(appId, from, to, params, paging);
         return queryService.issues(appId, from, to, params);
     }
 

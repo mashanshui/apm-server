@@ -10,7 +10,7 @@
 
 | 排查目标 | 如何理解结果 | 口径与筛选 |
 |---|---|---|
-| 定位致命异常 | 从趋势和问题排行进入事件。还原可能改变 JVM 归组，不增加事件数。 | [Crash 查询](../api/crash-api.md#查询接口) |
+| 定位致命异常 | 从概述高频榜或[问题列表](../../frontend/docs/knowledge-base/03-页面路由与交互.md#崩溃问题列表)进入双栏详情，在同一指纹内切换上报。还原可能改变 JVM 归组，不增加事件数。 | [Crash 查询](../api/crash-api.md#查询接口) |
 | 分析无响应 | 结合主线程、消息调度时序与 trace 查看单次现场。事件数和设备数不能直接换算为 ANR 率。 | [ANR 查询](../api/anr-api.md#查询) |
 | 判断卡顿严重度 | 先看精确消息耗时，再结合采样覆盖率、空洞和估算调用树定位原因。 | [卡顿查询](../api/jank-server-api.md#卡顿查询-api) |
 | 观察流畅度 | 按算法版本比较场景 FPS 和设备日挂起率，区分无数据、无有效记录与分母不足。 | [指标查询](../api/jank-server-api.md#fps设备日挂起率和多维查询) |
@@ -74,7 +74,7 @@ Vue 通过同源 HTTP 调用后端。Grafana 独立访问 ClickHouse，运维和
 
 ## JVM Crash 查询与 Dashboard 实现
 
-总览、趋势、问题与事件共享应用和时间范围。Crash 与启动会话共用统计基础，缺少分母时不能把崩溃率显示为零。JVM 首次成功后固定还原来源，Native 按帧处理，详情读取当前状态，不触发同步还原。分页期间归组可能改变，复核排行时应固定绝对时间窗重新查询。见[还原机制](../../backend/docs/knowledge-base/symbol-mapping.md)。
+概述、趋势、问题与事件共享应用和时间范围。排行榜按发生次数取前 20 个问题，完整列表默认按最近发生时间降序。两项占比分别使用全范围事件数和跨问题去重设备数作为分母。Crash 与启动会话共用统计基础，缺少分母时不能把崩溃率显示为零。JVM 首次成功后固定还原来源，Native 按帧处理，详情读取当前状态，不触发同步还原。分页期间归组可能改变，复核排行时应固定绝对时间窗重新查询。见[还原机制](../../backend/docs/knowledge-base/symbol-mapping.md)。
 
 Grafana JSON 位于 `backend/src/main/resources/grafana/dashboards/jvm-crash.json`，包含总览卡片、趋势、问题排行、版本对比、状态说明和下钻链接，当前数据源类型为 `vertamedia-clickhouse-datasource`。Dashboard 验收应覆盖固定数据集中的正常、无数据、分母不足和堆栈下钻状态；这些验收不等同于多租户生产权限或大规模性能验收。
 

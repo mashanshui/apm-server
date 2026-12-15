@@ -7,57 +7,60 @@ defineProps<{
   nextCursor: string | null
   loading?: boolean
   cursorInvalid?: boolean
+  /** 当前正在查看的事件。 */
+  selected?: string
+  /** 首次加载失败时避免展示空态。 */
+  error?: string | null
 }>()
 
+/** 切换右侧详情或请求下一批记录。 */
 const emit = defineEmits<{
   open: [event: CrashEventSummary]
   next: []
+  retry: []
 }>()
 </script>
 
 <template>
-  <div v-if="loading" class="loading-state"><p>正在加载 Crash 事件…</p></div>
-  <div v-else-if="events.length === 0" class="empty-state"><p>当前问题没有事件；临时问题可能已在后台还原后归入正式问题，请返回总览刷新。</p></div>
-  <template v-else>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>发生时间</th>
-            <th>事件 ID</th>
-            <th>版本 / 构建</th>
-            <th>设备 / 系统</th>
-            <th>异常类型</th>
-            <th>状态</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="event in events" :key="event.eventId">
-            <td>{{ formatDateTime(event.occurredAt) }}</td>
-            <td>
-              <button class="link-button fingerprint" type="button" :title="event.eventId" @click="emit('open', event)">
-                {{ event.eventId }}
-              </button>
-            </td>
-            <td>{{ event.appVersion }} / {{ event.buildId }}</td>
-            <td>{{ event.deviceModel }} / Android {{ event.osVersion }}</td>
-            <td class="issue-exception-cell">{{ event.exceptionType || '未知异常' }}</td>
-            <td>
-              <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">
-                {{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+  <div class="report-scroll">
+    <button v-for="event in events" :key="event.eventId" type="button" class="report-row"
+      :aria-pressed="selected === event.eventId" @click="emit('open', event)">
+      <span class="report-line"><strong>版本 {{ event.appVersion }}</strong><time>{{ formatDateTime(event.occurredAt) }}</time></span>
+      <span :title="event.anonymousDeviceId ?? ''">设备 ID　{{ event.anonymousDeviceId || '—' }}</span>
+      <span>Android {{ event.osVersion || '—' }}　{{ event.deviceModel || '—' }}</span>
+      <span class="report-line">
+        <span :title="event.buildId">{{ event.groupingKind === 'temporary' ? '临时' : '正式' }} · {{ event.buildId || '—' }}</span>
+        <span>{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</span>
+      </span>
+    </button>
+    <div v-if="error" class="notice">
+      {{ error }}
+      <button class="link-button" type="button" @click="emit('retry')">{{ cursorInvalid ? '重新查询' : '重试' }}</button>
     </div>
-    <div class="pagination-bar">
-      <span>{{ cursorInvalid ? '游标已失效，请重新查询' : nextCursor ? '可继续加载更多事件' : '已显示全部事件' }}</span>
-      <div class="pagination-actions">
-        <button class="button" type="button" :disabled="!nextCursor || loading || cursorInvalid" @click="emit('next')">
-          加载更多
-        </button>
-      </div>
+    <div v-else-if="loading" class="loading-state">正在加载上报…</div>
+    <div v-else-if="!events.length" class="empty-state">当前范围没有上报，临时问题可能已重新归组。请调整筛选或返回问题列表。</div>
+    <div v-if="events.length && !loading" class="pagination-actions">
+      <span v-if="cursorInvalid">游标已失效，请重新查询</span>
+      <button v-if="nextCursor" class="button" type="button" :disabled="cursorInvalid" @click="emit('next')">加载更多</button>
+      <span v-else>已加载全部记录</span>
     </div>
-  </template>
+  </div>
 </template>
+
+<style scoped>
+.report-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.report-row {
+  width: 100%; display: grid; gap: 6px; text-align: left; padding: 14px 18px;
+  color: var(--text); border: 0; border-bottom: 1px solid var(--line);
+  background: white; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.report-row > span, .report-line > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.report-line { display: flex; justify-content: space-between; gap: 8px; }
+.report-line > :last-child { flex-shrink: 0; }
+.report-row > span:last-child { font-size: 12px; color: var(--muted); }
+.report-row:hover { background: var(--surface-soft); }
+.report-row[aria-pressed=true] { color: #085fd7; background: #e6f3ff; box-shadow: inset -4px 0 #176cff; }
+.report-row[aria-pressed=true] > span { color: inherit; }
+.report-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+.pagination-actions, .empty-state { padding: 16px; justify-content: center; color: var(--muted); font-size: 13px; }
+</style>

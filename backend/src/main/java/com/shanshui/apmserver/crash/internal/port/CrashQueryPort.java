@@ -5,7 +5,9 @@ import com.shanshui.apmserver.crash.internal.domain.CrashQueryFilter;
 import com.shanshui.apmserver.crash.internal.domain.CrashPage;
 import com.shanshui.apmserver.crash.api.CrashStats;
 import com.shanshui.apmserver.crash.api.CrashTrendPoint;
+import com.shanshui.apmserver.crash.api.CrashIssuePaging;
 import com.shanshui.apmserver.crash.api.CrashIssueSummary;
+import com.shanshui.apmserver.crash.internal.domain.CrashIssuePage;
 import com.shanshui.apmserver.crash.api.CrashEventSummary;
 import com.shanshui.apmserver.crash.internal.application.CrashReferenceQueries;
 
@@ -31,6 +33,11 @@ public interface CrashQueryPort {
     /** 按聚合排序读取 Issue 页。 */
     default CrashPage<CrashIssueSummary> issues(CrashQueryFilter filter) {
         return CrashReferenceQueries.issues(findAll(filter.appId()), filter);
+    }
+
+    /** 内存联调使用参考实现，ClickHouse 下推至数据库。 */
+    default CrashIssuePage issuePage(CrashQueryFilter filter, CrashIssuePaging paging) {
+        return CrashReferenceQueries.issuePage(findAll(filter.appId()), filter, paging);
     }
 
     /** 按事件时间和 ID 读取事件摘要页。 */

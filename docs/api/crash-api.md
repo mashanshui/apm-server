@@ -136,7 +136,18 @@ GET /api/v1/apps/{appId}/crashes/events/{eventId}
 
 查询支持 `from`、`to`（ISO-8601）、`appVersion`、`channel`、`environment`、`osVersion`、`deviceModel`、`fingerprint`、`limit`、`cursor` 和 `timeoutMs`。网页查询必须携带登录 Session，并由服务端依据当前用户与 `app_member` 的成员关系授权；无成员关系统一返回 404，避免泄露应用存在性。`X-App-Id`、`X-User-App-Ids` 和 `X-App-Key` 不参与网页查询授权。
 
-Issue 与事件列表的 `nextCursor` 是版本化不透明值，绑定当前应用、首次实际绝对时间窗、筛选和排序；继续请求可传同一 `from`/`to`，若首次省略，后续也可省略，服务端从游标恢复原窗口。旧版纯指纹/事件 ID 游标不再兼容，返回 `400 INVALID_CURSOR`；跨应用、跨指纹或更改筛选同样返回该错误。网页显示“重新查询”操作，不会悄悄回到第一页。事件按发生时间降序、事件 ID 升序；Issue 按事件数降序、最后出现时间降序、指纹升序。分页未持久化快照，新增或迟到数据可能改变后续页排行；需要一致对照时重新查询同一绝对时间窗。
+网页问题查询提供两种分页方式。筛选窗口按发生时间计算，包含 `from`，不包含 `to`。翻页时应保持同一组绝对时间和筛选条件。
+
+```http
+GET /api/v1/apps/{appId}/crashes/issues?page=1&sortBy=eventCount&order=desc
+```
+
+- 指定 `page` 时每页固定 20 个问题，页码为 1 至 2147483647 的十进制正整数，不带前导零。仅此模式接受 `sortBy` 和 `order`。这三个参数不能重复，页码模式不能同时指定 `cursor` 或 `limit`。非法组合、页码或排序值返回 `400 INVALID_ISSUE_PAGE`。
+- `sortBy` 支持 `lastSeenAt`（默认，最近一次崩溃发生时间）、`eventCount`（发生次数）和 `affectedDeviceCount`（影响设备数）。`order` 为 `asc` 或 `desc`，默认降序。对所有匹配指纹排序后取页，同值按指纹升序。上例用于概述排行榜。
+- 页码响应保留 `issues`，不提供续页游标，另含全范围的精确问题数 `totalIssues`、事件数 `totalEvents` 和跨问题去重设备数 `totalAffectedDevices`。越界时问题数组为空，仍返回真实总数。无匹配时总数均为 0。
+- 两项占比分别为 `eventCount / totalEvents` 和 `affectedDeviceCount / totalAffectedDevices`。例如共 10 次、3 台设备，某问题发生 6 次、影响 2 台，网页显示 60% 和 66.67%。设备可跨问题重复出现，设备占比之和可能超过 100%。零分母显示“—”。
+
+未指定 `page` 的问题查询与问题内事件查询沿用游标模式。两者的 `nextCursor` 是版本化不透明值，绑定当前应用、首次实际绝对时间窗、筛选和排序；继续请求可传同一 `from`/`to`，若首次省略，后续也可省略，服务端从游标恢复原窗口。旧版纯指纹/事件 ID 游标不再兼容，返回 `400 INVALID_CURSOR`；跨应用、跨指纹或更改筛选同样返回该错误。网页显示“重新查询”操作，不会悄悄回到第一页。事件按发生时间降序、事件 ID 升序；Issue 按事件数降序、最后出现时间降序、指纹升序。分页未持久化快照，新增或迟到数据可能改变后续页排行；需要一致对照时重新查询同一绝对时间窗。
 
 ClickHouse 只查询新 `apm_crash_fact` 及最新 `apm_crash_state`，在数据库侧完成应用、时间和维度筛选、最新状态选择、精确统计与分页；Issue/事件摘要不读取堆栈。默认查询预算为 2 秒、最大可请求 5 秒，扫描上限 500 万行/512 MiB、数据库内存 256 MiB、HTTP 响应 8 MiB。超时返回 `408 QUERY_TIMEOUT`，扫描、内存或结果字节超限返回 `422 QUERY_RESOURCE_LIMIT`，存储暂不可用返回 503；失败不以空数据或部分统计替代。大范围内即使列表 `limit` 较小也可能超过扫描预算。
 

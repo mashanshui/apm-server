@@ -8,6 +8,8 @@ public interface CrashQueries {
     CrashOverviewResponse overview(UUID appId, String from, String to, QueryParams params);
     CrashTrendResponse trend(UUID appId, String from, String to, String interval, QueryParams params);
     CrashIssueResponse issues(UUID appId, String from, String to, QueryParams params);
+    /** 独立于游标的全局排序和页码查询。 */
+    CrashIssueResponse issuePage(UUID appId, String from, String to, QueryParams params, CrashIssuePaging paging);
     CrashEventListResponse events(UUID appId, String fingerprint, String from, String to, QueryParams params);
     CrashEventDetailResponse event(UUID appId, String eventId);
     /** 冻结同一已发布状态，来源来自事件。 */

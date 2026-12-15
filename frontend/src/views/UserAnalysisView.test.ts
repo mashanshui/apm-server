@@ -1,4 +1,4 @@
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { RouterLinkStub, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { routerKey } from 'vue-router'
@@ -29,6 +29,18 @@ describe('用户分析', () => {
     route.params.appId = 'one'
     prepareTarget()
     vi.mocked(requestJson).mockReset().mockResolvedValue({ items: [], nextCursor: null })
+  })
+  /** 两类崩溃都通过事件标识直达现场。 */
+  it.each(['java_crash', 'native_crash'])('从 %s 打开指定崩溃详情', async type => {
+    vi.mocked(requestJson).mockResolvedValueOnce({ items: [{ ...item, type }], nextCursor: null })
+    /** 用路由桩核对链接参数。 */
+    const view = mount(UserAnalysisView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub,
+    } } })
+    await flushPromises()
+    expect(view.getComponent(RouterLinkStub).props('to')).toEqual({
+      name: 'crash-event-detail', params: { appId: 'one', eventId: 'first' },
+    })
   })
   /** 未指定身份不调用时间线。 */
   it('共享摘要筛选并重置', async () => {

@@ -10,7 +10,7 @@ import { formatDate } from '../utils/format'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
-/** Crash 趋势图入参：时间桶列表与当前查询粒度。 */
+/** 崩溃趋势图入参：时间桶列表与当前查询粒度。 */
 const props = defineProps<{
   points: CrashTrendPoint[]
   interval: string
@@ -21,14 +21,14 @@ const element = ref<HTMLDivElement | null>(null)
 /** 当前图表实例，卸载时统一释放。 */
 let chart: echarts.ECharts | null = null
 
-/** 渲染 Crash 事件趋势折线与柔和面积填充。 */
+/** 渲染崩溃事件趋势折线与柔和面积填充。 */
 function renderChart(): void {
   if (!chart) {
     return
   }
   /** 格式化后的时间横轴标签。 */
   const labels = props.points.map((point) => formatDate(point.bucketStart))
-  /** 各时间桶对应的唯一 Crash 事件数。 */
+  /** 各时间桶对应的唯一崩溃事件数。 */
   const values = props.points.map((point) => point.stats.crashEvents)
   chart.setOption({
     animationDuration: 360,
@@ -36,13 +36,13 @@ function renderChart(): void {
     tooltip: buildAxisTooltip({
       formatter: (params: unknown) => {
         const item = Array.isArray(params) ? params[0] as { dataIndex: number; axisValue: string } : null
-        return item ? `${item.axisValue}<br/>Crash 事件：<strong>${values[item.dataIndex] ?? 0}</strong>` : ''
+        return item ? `${item.axisValue}<br/>崩溃事件：<strong>${values[item.dataIndex] ?? 0}</strong>` : ''
       },
     }),
     xAxis: buildCategoryXAxis(labels),
     yAxis: buildValueYAxis({ minInterval: 1 }),
     series: [{
-      name: 'Crash 事件',
+      name: '崩溃事件',
       type: 'line',
       smooth: 0.25,
       symbol: 'circle',
@@ -54,7 +54,7 @@ function renderChart(): void {
       areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.16)', 'rgba(14, 98, 208, 0.01)') },
     }],
   }, true)
-  console.debug('[TrendChart] Crash 趋势图已渲染', { points: values.length, interval: props.interval })
+  console.debug('[TrendChart] 崩溃趋势图已渲染', { points: values.length, interval: props.interval })
 }
 
 /** 视口变化时同步调整画布尺寸。 */
@@ -82,6 +82,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="chart-wrap">
-    <div ref="element" class="chart" aria-label="Crash 趋势图" />
+    <div ref="element" class="chart" aria-label="崩溃趋势图" />
   </div>
 </template>

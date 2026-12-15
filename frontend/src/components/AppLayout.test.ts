@@ -161,6 +161,10 @@ describe('AppLayout', () => {
     expect(wrapper.get('#memory-navigation').isVisible()).toBe(false)
     await jankToggle.trigger('click')
     await memoryToggle.trigger('click')
+    /** 原生按钮支持回车与空格激活。 */
+    const crashToggle = wrapper.get('button[aria-controls="crash-navigation"]')
+    await crashToggle.trigger('click')
+    expect(crashToggle.attributes('aria-expanded')).toBe('false')
     await flushPromises()
     expect(wrapper.get('#jank-navigation').isVisible()).toBe(true)
     expect(wrapper.get('#memory-navigation').isVisible()).toBe(true)
@@ -176,6 +180,10 @@ describe('AppLayout', () => {
   })
 
   it.each([
+    ['crash-overview', 'crash-navigation', '概述'],
+    ['crash-issues', 'crash-navigation', '问题列表'],
+    ['crash-issue-events', 'crash-navigation', '问题列表'],
+    ['crash-event-detail', 'crash-navigation', '问题列表'],
     ['jank-metrics', 'jank-navigation', '卡顿指标分析'],
     ['jank-issues', 'jank-navigation', '卡顿问题分析'],
     ['jank-issue-events', 'jank-navigation', '卡顿问题分析'],

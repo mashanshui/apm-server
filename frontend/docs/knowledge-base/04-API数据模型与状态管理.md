@@ -78,8 +78,8 @@ Pinia 只管理跨页面的认证和应用状态；路由查询参数保存可�
 - `useSessionStore` 管理用户、初始化、登录、退出、401 过期清理，不持久化密码、Session 或 Token。
 - `useAppStore` 管理应用列表、搜索、当前应用、创建、更新和会话失效清理。
 
-- `useCrashOverview` 管理总览、趋势、问题排行和问题分页。
-- `useCrashIssueEvents` 管理某一指纹的事件列表和事件分页。
+- `useCrashOverview` 管理统计和趋势。`CrashIssuePanel` 调用 `crashApi.issuePage`，将问题行和全局分母一起替换。页码查询不发送游标与页长。
+- `useCrashIssueEvents` 分别请求固定指纹的问题摘要和上报游标页。`useCrashPage` 按事件 ID 去重，切换事件时不重建列表。
 - Crash 详情页直接管理单事件请求状态；收到 401 会话失效事件或有效会话退出时立即中止请求、递增请求令牌并清除详情，拒绝迟到响应。页面仍挂载时禁止重新加载，建立新会话后重新请求。
 - `jankQuery.ts` 维护卡顿公共/指标筛选的最近 24 小时默认值、白名单和 URL 往返；切换到挂起率时强制 `day`、清空 `scene`，并把 `scene` 维度回退到 `deviceModel`。
 - `useJankQuery.ts` 提供独立区域的加载/错误/数据状态、`AbortController`、请求令牌和游标按稳定键去重；`useJankIssues.ts`、`useJankIssueEvents.ts` 和 `useJankMetrics.ts` 分别组合问题、Issue 和指标页面请求。

@@ -5,6 +5,10 @@ import { fromDateTimeLocal, toDateTimeLocal } from '../utils/format'
 
 const props = defineProps<{
   modelValue: CrashFilterForm
+  /** 问题详情由路径限定指纹。 */
+  fixedIssue?: boolean
+  /** 仅概述需要趋势粒度。 */
+  hideInterval?: boolean
   loading?: boolean
 }>()
 
@@ -38,8 +42,8 @@ watch(() => props.modelValue, (next) => {
 
 function submit() {
   emit('submit', {
-    from: fromDateTimeLocal(draft.from),
-    to: fromDateTimeLocal(draft.to),
+    from: draft.from === toDateTimeLocal(props.modelValue.from) ? props.modelValue.from : fromDateTimeLocal(draft.from),
+    to: draft.to === toDateTimeLocal(props.modelValue.to) ? props.modelValue.to : fromDateTimeLocal(draft.to),
     appVersion: draft.appVersion.trim(),
     channel: draft.channel.trim(),
     environment: draft.environment.trim(),
@@ -82,11 +86,11 @@ function submit() {
         <label for="device-model">设备型号</label>
         <input id="device-model" v-model="draft.deviceModel" placeholder="例如 Pixel-8" />
       </div>
-      <div class="field">
+      <div v-if="!fixedIssue" class="field">
         <label for="fingerprint">问题指纹</label>
         <input id="fingerprint" v-model="draft.fingerprint" placeholder="可选" />
       </div>
-      <div class="field">
+      <div v-if="!hideInterval" class="field">
         <label for="interval">趋势粒度</label>
         <select id="interval" v-model="draft.interval">
           <option value="hour">按小时</option>

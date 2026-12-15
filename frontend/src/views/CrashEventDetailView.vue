@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import CrashReports from '../components/CrashReports.vue'
+import FilterBar from '../components/FilterBar.vue'
+import { useRoute, useRouter } from 'vue-router'
 import CrashAnalysisPanel from '../components/CrashAnalysisPanel.vue'
 import DetailTabs from '../components/DetailTabs.vue'
 import DiagnosticLogcat from '../components/DiagnosticLogcat.vue'
@@ -16,33 +18,80 @@ import StackTrace from '../components/StackTrace.vue'
 import NativeCrashPanel from '../components/NativeCrashPanel.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { crashApi, errorMessage, isAbortError } from '../api/crashApi'
-import type { CrashEventDetailResponse } from '../types/crash'
+import type { CrashFilterForm, CrashEventDetailResponse } from '../types/crash'
 import { formatDateTime } from '../utils/format'
-import { filtersToQuery, parseFilters } from '../utils/query'
+import { createDefaultFilters, filtersToQuery, issueOrigin, parseFilters, parseIssueOrigin } from '../utils/query'
 
 /** 当前应用角色只适用于相同 appId，防止切换时沿用其他应用权限。 */
 const apps = useAppStore()
 /** 当前用户用于创建者取消判断。 */
 const session = useSessionStore()
+/** 详情和记录共用路由。 */
 const route = useRoute()
+/** 选择事件通过替换地址同步。 */
+const router = useRouter()
+/** 当前应用身份。 */
 const appId = computed(() => String(route.params.appId))
-const eventId = computed(() => String(route.params.eventId))
+/** 直达路径优先，问题路径允许指定上报。 */
+const eventId = computed(() => String(route.params.eventId || route.query.eventId || ''))
+/** 直达时从事件确定指纹。 */
+const fingerprint = ref('')
+/** 原始筛选和路径指纹分开保存。 */
+const filters = ref(parseFilters(route.query))
+/** 切换事件和折叠不改变记录列表的身份。 */
+const scopeKey = computed(() => JSON.stringify([appId.value, fingerprint.value, filters.value]))
+/** 左栏默认展开。 */
+const expanded = ref(true)
+// 新问题或筛选窗口应展示加载、空态及重试入口，单纯折叠不改变请求范围。
+watch(scopeKey, () => { expanded.value = true })
+/** 右栏切换事件时滚回顶部。 */
+const pane = ref<HTMLElement>()
+/** 进入详情时的原始位置。 */
+const origin = computed(() => parseIssueOrigin(route.query))
+/** 切换现场或调整筛选后仍在地址中保留原始位置。 */
+const source = computed(() => origin.value ? issueOrigin(origin.value.filters, origin.value.paging) : {})
+/** 面包屑只向列表传递页码。 */
+const overviewTarget = computed(() => ({ name: 'crash-overview', params: { appId: appId.value },
+  query: filtersToQuery(origin.value?.filters ?? filters.value) }))
+/** 直达事件时沿用原有列表入口。 */
+const listTarget = computed(() => ({ name: 'crash-issues', params: { appId: appId.value },
+  query: { ...overviewTarget.value.query, ...origin.value?.paging } }))
+
+/** 切换记录时保留列表并避免增加历史记录。 */
+function selectEvent(id: string) {
+  if (authInvalidated.value || id === eventId.value) return
+  void router.replace({ name: 'crash-issue-events', params: { appId: appId.value, fingerprint: fingerprint.value },
+    query: { ...filtersToQuery(filters.value), ...source.value, eventId: id } })
+}
+
+/** 变更筛选后，不沿用原来的事件选择。 */
+function applyFilters(next: CrashFilterForm) {
+  void router.push({ name: 'crash-issue-events', params: { appId: appId.value, fingerprint: fingerprint.value },
+    query: { ...filtersToQuery(next), ...source.value } })
+}
+
 /** 创建与管理权限来自当前应用实时角色，后端独立验证。 */
 const analysisRole = computed(() => apps.apps.find(app => app.appId === appId.value)?.role ?? null)
 /** Developer 也可创建。 */
 const canAnalyze = computed(() => ['OWNER', 'ADMIN', 'DEVELOPER'].includes(analysisRole.value ?? ''))
 /** 构建登记与停止核验仅管理员。 */
 const canManageAnalysis = computed(() => ['OWNER', 'ADMIN'].includes(analysisRole.value ?? ''))
+/** 当前单次现场。 */
 const event = ref<CrashEventDetailResponse | null>(null)
+/** 单次请求状态。 */
 const loading = ref(false)
+/** 详情错误。 */
 const error = ref<string | null>(null)
 /** 认证失效后阻止当前页面重新加载，直到建立新的会话。 */
 const authInvalidated = ref(false)
+/** 在途详情请求。 */
 let controller: AbortController | null = null
+/** 隔离过期请求。 */
 let requestToken = 0
 
 /** 返回符号化失败原因的中文说明。 */
 function symbolicationReason(reason: string | null): string {
+  /** 失败原因翻译。 */
   const labels: Record<string, string> = {
     awaiting_processing: '等待后台处理；请确认此 buildId 的 mapping 已上传',
     mapping_missing: '当前 buildId 没有可用 mapping',
@@ -55,11 +104,11 @@ function symbolicationReason(reason: string | null): string {
   return reason ? (labels[reason] ?? reason) : '无失败原因'
 }
 
-const contextFilters = computed(() => parseFilters(route.query))
 /** 当前选中的详情分区；事件切换后回到堆栈。 */
 const activeTab = ref('stack')
 /** 详情分区按钮列表；本地分析仅 JVM fatal 事件提供。 */
 const detailTabs = computed(() => {
+  /** 基础分区。 */
   const tabs = [
     { key: 'stack', label: '崩溃堆栈' },
     { key: 'threads', label: '线程快照' },
@@ -71,43 +120,38 @@ const detailTabs = computed(() => {
   if (event.value?.crashKind === 'jvm' && event.value.fatal) tabs.push({ key: 'analysis', label: '本地分析' })
   return tabs
 })
-// 更换事件后不沿用上一个事件的分区选择。
-watch(() => eventId.value, () => { activeTab.value = 'stack' })
-const backToIssue = computed(() => {
-  if (!contextFilters.value.fingerprint) {
-    return null
-  }
-  return {
-    name: 'crash-issue-events',
-    params: {
-      appId: appId.value,
-      fingerprint: contextFilters.value.fingerprint,
-    },
-    query: filtersToQuery(contextFilters.value),
-  }
-})
-const backToOverview = computed(() => ({
-  name: 'crash-overview',
-  params: { appId: appId.value },
-  query: filtersToQuery(contextFilters.value),
-}))
-
 /** 详情仅读取持久化状态，不触发还原。 */
 async function load() {
   // 跳转登录页可能被延迟，期间的路由变化和重试不能重新加载旧详情。
   if (authInvalidated.value) return
+  /** 本次请求序号。 */
   const token = ++requestToken
   controller?.abort()
   controller = new AbortController()
   event.value = null
   error.value = null
-  loading.value = true
+  activeTab.value = 'stack'
+  if (pane.value) pane.value.scrollTop = 0
+  loading.value = Boolean(eventId.value)
+  if (!eventId.value) return
   try {
-    // 旧应用/事件的迟到详情不能挂载到当前分析入口。
+    /** 选中的完整诊断。 */
     const result = await crashApi.event(appId.value, eventId.value, controller.signal)
-    if (token === requestToken) event.value = result
+    if (token !== requestToken) return
+    event.value = result
+    if (!route.params.fingerprint) {
+      // 上界为开区间，保留事件发生的那一毫秒。
+      if (!route.query.from && !route.query.to && Number.isFinite(Date.parse(result.occurredAt))) {
+        /** 历史事件的默认查询范围。 */
+        const range = createDefaultFilters(new Date(Date.parse(result.occurredAt) + 1))
+        filters.value = { ...filters.value, from: range.from, to: range.to }
+      }
+      fingerprint.value = result.fingerprint
+    }
+    console.debug('[CrashEventDetailView] 事件详情加载完成')
   } catch (requestError) {
     if (token === requestToken && !isAbortError(requestError)) {
+      console.warn('[CrashEventDetailView] 事件详情加载失败')
       error.value = errorMessage(requestError)
     }
   } finally {
@@ -142,7 +186,14 @@ watch(() => session.isAuthenticated, (authenticated, previouslyAuthenticated) =>
     void load()
   }
 }, { flush: 'sync' })
-watch(() => route.fullPath, () => { void load() }, { immediate: true })
+watch(() => route.fullPath, () => {
+  if (!route.params.fingerprint && !route.params.eventId) return
+  fingerprint.value = String(route.params.fingerprint || '')
+  /** 地址中的已提交条件，切换记录时不覆盖未提交的输入。 */
+  const next = parseFilters(route.query)
+  if (JSON.stringify(next) !== JSON.stringify(filters.value)) filters.value = next
+  void load()
+}, { immediate: true })
 onBeforeUnmount(() => {
   window.removeEventListener('apm:auth-expired', invalidateDetailForAuth)
   requestToken += 1
@@ -151,99 +202,148 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppLayout :app-id="appId">
+  <AppLayout :app-id="appId" :crash-filters="filters">
     <div class="breadcrumb">
-      <RouterLink :to="backToOverview">Crash</RouterLink>
-      <template v-if="backToIssue">
-        <span class="breadcrumb-separator">/</span>
-        <RouterLink :to="backToIssue">问题事件</RouterLink>
-      </template>
-      <span class="breadcrumb-separator">/</span>
-      <span>事件详情</span>
+      <RouterLink :to="overviewTarget">崩溃</RouterLink> /
+      <RouterLink :to="listTarget">问题列表</RouterLink> / 问题详情
     </div>
-
-    <header class="page-header">
-      <div>
-        <h1>事件详情</h1>
-        <p class="subtitle">事件 ID <span class="fingerprint">{{ eventId }}</span></p>
-      </div>
-      <RouterLink class="button" :to="backToIssue || backToOverview">返回列表</RouterLink>
-    </header>
-
     <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
-    <StatusMessage
-      v-else-if="error"
-      kind="error"
-      :message="error"
-      @retry="load"
-    />
-    <StatusMessage v-else-if="loading" kind="loading" message="正在加载事件详情…" />
-
-    <template v-else-if="event">
-      <div v-if="event.crashKind === 'native'" class="notice">Native 帧按实际符号来源独立处理；归组仍按构建隔离。</div>
-      <div v-if="event.nativeFrameCounts" class="notice">主栈：已还原 {{ event.nativeFrameCounts.symbolicated }} · 等待 {{ event.nativeFrameCounts.pending }} · 失败 {{ event.nativeFrameCounts.failed }} · 无法处理 {{ event.nativeFrameCounts.notApplicable }}</div>
-      <div v-else-if="event.symbolicationStatus === 'pending'" class="notice">
-        {{ symbolicationReason(event.symbolicationReason) }}。{{ event.crashKind === 'native' ? '以下为待处理的原始 Native 现场。' : '以下为待处理的脱敏原始异常链。' }}
-      </div>
-      <div v-else-if="event.symbolicationStatus === 'failed'" class="notice notice-warning">
-        {{ symbolicationReason(event.symbolicationReason) }}，已保留脱敏原始异常链；上传新的 mapping 可触发重试。
-      </div>
-
-      <section class="panel detail-card" style="margin-bottom: 20px">
-        <div class="panel-header" style="padding: 0 0 17px">
-          <div>
-            <h2>事件元数据</h2>
-            <p>App {{ event.appId }} · 包名 {{ event.packageName }}</p>
+    <template v-else>
+      <header class="issue-heading">
+        <h1>问题详情</h1>
+        <code :title="fingerprint">{{ fingerprint }}</code>
+        <RouterLink v-if="origin && !origin.paging" class="button" :to="overviewTarget">返回概述</RouterLink>
+        <RouterLink v-else class="button" :to="listTarget">返回问题列表</RouterLink>
+      </header>
+      <details v-if="fingerprint" class="issue-filter">
+        <summary>筛选上报　{{ formatDateTime(filters.from) }} — {{ formatDateTime(filters.to) }}</summary>
+        <FilterBar :model-value="filters" fixed-issue hide-interval @submit="applyFilters" />
+      </details>
+      <section class="panel crash-workspace" :class="{ split: expanded && fingerprint }">
+        <CrashReports v-if="fingerprint" v-show="expanded" :key="scopeKey" :app-id="appId"
+          :fingerprint="fingerprint" :filters="filters" :selected="eventId" @select="selectEvent" />
+        <button v-if="fingerprint" class="report-toggle" type="button" aria-controls="crash-reports"
+          :aria-expanded="expanded" :aria-label="expanded ? '收起上报记录' : '展开上报记录'" @click="expanded = !expanded">
+          {{ expanded ? '‹' : '›' }}
+        </button>
+        <article ref="pane" class="crash-pane">
+          <div v-if="event && event.fingerprint !== fingerprint" class="notice">
+            指定事件已重新归组，右侧仍展示该事件。
+            <RouterLink :to="{ name: 'crash-issue-events', params: { appId, fingerprint: event.fingerprint },
+              query: { ...filtersToQuery(filters), ...source, eventId } }">查看当前归组</RouterLink>
           </div>
-          <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">
-            {{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}
-          </span>
-        </div>
-        <dl class="meta-grid">
-          <div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.occurredAt) }}</dd></div>
-          <div class="meta-item"><dt>接收时间</dt><dd>{{ formatDateTime(event.receivedAt) }}</dd></div>
-          <div class="meta-item"><dt>崩溃类型</dt><dd>{{ event.crashKind === 'native' ? 'Native' : 'JVM' }}</dd></div>
-          <div class="meta-item"><dt>异常类型</dt><dd>{{ event.exceptionType || '未知异常' }}</dd></div>
-          <div class="meta-item"><dt>应用版本</dt><dd>{{ event.appVersion }}（{{ event.versionCode ?? '—' }}）</dd></div>
-          <div class="meta-item"><dt>构建</dt><dd>{{ event.buildId || '—' }}</dd></div>
-          <div class="meta-item"><dt>渠道 / 环境</dt><dd>{{ event.channel || '—' }} / {{ event.environment || '—' }}</dd></div>
-          <div class="meta-item"><dt>Android / 设备</dt><dd>{{ event.osVersion || '—' }} / {{ event.deviceModel || '—' }}</dd></div>
-          <div class="meta-item"><dt>网络类型</dt><dd>{{ event.networkType || '—' }}</dd></div>
-          <div class="meta-item"><dt>指纹</dt><dd class="fingerprint" :title="event.fingerprint">{{ event.fingerprint }}</dd></div>
-          <div class="meta-item"><dt>指纹版本</dt><dd>{{ event.fingerprintVersion || '—' }}</dd></div>
-          <template v-if="event.crashKind === 'jvm'">
-            <div class="meta-item"><dt>符号表版本</dt><dd>{{ event.symbolFileRevision ? `revision ${event.symbolFileRevision}` : '—' }}</dd></div>
-            <div class="meta-item"><dt>实际符号表 ID</dt><dd>{{ event.symbolFileId ?? '—' }}</dd></div>
-            <div class="meta-item"><dt>实际 SHA-256</dt><dd class="fingerprint">{{ event.symbolFileSha256 ?? '—' }}</dd></div>
-            <div class="meta-item"><dt>处理时间</dt><dd>{{ event.processedAt ? formatDateTime(event.processedAt) : '—' }}</dd></div>
-            <div class="meta-item"><dt>处理原因</dt><dd>{{ symbolicationReason(event.symbolicationReason) }}</dd></div>
-          </template>
-          <div class="meta-item"><dt>归组</dt><dd>{{ event.groupingKind === 'temporary' ? `临时问题 · ${event.buildId}` : '正式问题' }}</dd></div>
-        </dl>
-        <EventIdentityFields :app-id="appId" :occurred-at="event.occurredAt"
-          :anonymous-device-id="event.anonymousDeviceId"
-          :session-id="event.sessionId"
-          :process-id="event.processId"
-        />
-      </section>
+          <StatusMessage
+            v-if="error"
+            kind="error"
+            :message="error"
+            @retry="load"
+          />
+          <StatusMessage v-else-if="loading" kind="loading" message="正在加载事件详情…" />
 
-      <div v-if="event.diagnostics?.coreTruncation?.truncated" class="notice notice-warning">{{ event.crashKind === 'native' ? '主崩溃信息' : '主异常' }}在设备端因大小限制被裁剪，以下堆栈可能不完整。</div>
-      <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="crash-detail" />
-      <div v-show="activeTab === 'stack'" id="crash-detail-panel-stack" class="detail-tab-panel" role="tabpanel" aria-labelledby="crash-detail-tab-stack" tabindex="0">
-        <section v-if="event.stack.format === 'retrace_text'" class="panel detail-card symbolicated-panel">
-          <div class="panel-header" style="padding: 0 0 16px"><div><h2>还原堆栈</h2><p>首次成功结果已固定。完整保留内联与候选；成功不保证每一帧都准确。</p></div></div>
-          <pre class="symbolicated-stack">{{ event.stack.content }}</pre>
-        </section>
-        <NativeCrashPanel :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" v-else-if="event.stack.format === 'native_stack'" :crash="event.stack.content" />
-        <StackTrace v-else :crash="event.stack.content" />
-        <div v-if="event.crashKind === 'jvm' && canManageAnalysis && event.symbolicationStatus !== 'symbolicated'" class="detail-actions"><RouterLink class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'MAPPING', appVersion: event.appVersion, buildId: event.buildId } }">上传此版本的 mapping</RouterLink></div>
-      </div>
-      <DiagnosticThreads v-show="activeTab === 'threads'" :key="`${appId}:${eventId}`" id="crash-detail-panel-threads" role="tabpanel" aria-labelledby="crash-detail-tab-threads" tabindex="0" :diagnostics="event.diagnostics" :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" :native-crash="event.stack.format === 'native_stack' ? event.stack.content : null" />
-      <DiagnosticLogcat v-show="activeTab === 'logcat'" id="crash-detail-panel-logcat" role="tabpanel" aria-labelledby="crash-detail-tab-logcat" tabindex="0" :logcat="event.diagnostics?.logcat ?? null" />
-      <DiagnosticMemory v-show="activeTab === 'memory'" id="crash-detail-panel-memory" role="tabpanel" aria-labelledby="crash-detail-tab-memory" tabindex="0" :memory="event.diagnostics?.memory ?? null" />
-      <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="crash-detail-panel-openFiles" role="tabpanel" aria-labelledby="crash-detail-tab-openFiles" tabindex="0" :open-files="event.diagnostics?.openFiles ?? null" />
-      <DiagnosticProcess v-show="activeTab === 'process'" id="crash-detail-panel-process" role="tabpanel" aria-labelledby="crash-detail-tab-process" tabindex="0" :process="event.diagnostics?.process ?? null" :device="event.diagnostics?.device ?? null" />
-      <CrashAnalysisPanel v-if="event.crashKind === 'jvm' && event.fatal" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" :can-create="canAnalyze" :can-manage="canManageAnalysis" :user-id="session.user?.id ?? null" />
+          <template v-else-if="event">
+            <div v-if="event.crashKind === 'native'" class="notice">Native 帧按实际符号来源独立处理；归组仍按构建隔离。</div>
+            <div v-if="event.nativeFrameCounts" class="notice">主栈：已还原 {{ event.nativeFrameCounts.symbolicated }} · 等待 {{ event.nativeFrameCounts.pending }} · 失败 {{ event.nativeFrameCounts.failed }} · 无法处理 {{ event.nativeFrameCounts.notApplicable }}</div>
+            <div v-else-if="event.symbolicationStatus === 'pending'" class="notice">
+              {{ symbolicationReason(event.symbolicationReason) }}。{{ event.crashKind === 'native' ? '以下为待处理的原始 Native 现场。' : '以下为待处理的脱敏原始异常链。' }}
+            </div>
+            <div v-else-if="event.symbolicationStatus === 'failed'" class="notice notice-warning">
+              {{ symbolicationReason(event.symbolicationReason) }}，已保留脱敏原始异常链；上传新的 mapping 可触发重试。
+            </div>
+
+            <section class="panel detail-card" style="margin-bottom: 20px">
+              <div class="panel-header" style="padding: 0 0 17px">
+                <div>
+                  <h2>错误详情</h2>
+                  <p>App {{ event.appId }} · 包名 {{ event.packageName }}</p>
+                </div>
+                <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">
+                  {{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}
+                </span>
+              </div>
+              <dl class="meta-grid">
+                <div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.occurredAt) }}</dd></div>
+                <div class="meta-item"><dt>接收时间</dt><dd>{{ formatDateTime(event.receivedAt) }}</dd></div>
+                <div class="meta-item"><dt>崩溃类型</dt><dd>{{ event.crashKind === 'native' ? 'Native' : 'JVM' }}</dd></div>
+                <div class="meta-item"><dt>异常类型</dt><dd>{{ event.exceptionType || '未知异常' }}</dd></div>
+                <div class="meta-item"><dt>应用版本</dt><dd>{{ event.appVersion }}（{{ event.versionCode ?? '—' }}）</dd></div>
+                <div class="meta-item"><dt>构建</dt><dd>{{ event.buildId || '—' }}</dd></div>
+                <div class="meta-item"><dt>渠道 / 环境</dt><dd>{{ event.channel || '—' }} / {{ event.environment || '—' }}</dd></div>
+                <div class="meta-item"><dt>Android / 设备</dt><dd>{{ event.osVersion || '—' }} / {{ event.deviceModel || '—' }}</dd></div>
+                <div class="meta-item"><dt>网络类型</dt><dd>{{ event.networkType || '—' }}</dd></div>
+                <div class="meta-item"><dt>指纹</dt><dd class="fingerprint" :title="event.fingerprint">{{ event.fingerprint }}</dd></div>
+                <div class="meta-item"><dt>事件 ID</dt><dd>{{ eventId }}</dd></div>
+                <div class="meta-item"><dt>指纹版本</dt><dd>{{ event.fingerprintVersion || '—' }}</dd></div>
+                <template v-if="event.crashKind === 'jvm'">
+                  <div class="meta-item"><dt>符号表版本</dt><dd>{{ event.symbolFileRevision ? `revision ${event.symbolFileRevision}` : '—' }}</dd></div>
+                  <div class="meta-item"><dt>实际符号表 ID</dt><dd>{{ event.symbolFileId ?? '—' }}</dd></div>
+                  <div class="meta-item"><dt>实际 SHA-256</dt><dd class="fingerprint">{{ event.symbolFileSha256 ?? '—' }}</dd></div>
+                  <div class="meta-item"><dt>处理时间</dt><dd>{{ event.processedAt ? formatDateTime(event.processedAt) : '—' }}</dd></div>
+                  <div class="meta-item"><dt>处理原因</dt><dd>{{ symbolicationReason(event.symbolicationReason) }}</dd></div>
+                </template>
+                <div class="meta-item"><dt>归组</dt><dd>{{ event.groupingKind === 'temporary' ? `临时问题 · ${event.buildId}` : '正式问题' }}</dd></div>
+              </dl>
+              <EventIdentityFields :app-id="appId" :occurred-at="event.occurredAt"
+                :anonymous-device-id="event.anonymousDeviceId"
+                :session-id="event.sessionId"
+                :process-id="event.processId"
+              />
+            </section>
+
+            <div v-if="event.diagnostics?.coreTruncation?.truncated" class="notice notice-warning">{{ event.crashKind === 'native' ? '主崩溃信息' : '主异常' }}在设备端因大小限制被裁剪，以下堆栈可能不完整。</div>
+            <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="crash-detail" />
+            <div v-show="activeTab === 'stack'" id="crash-detail-panel-stack" class="detail-tab-panel" role="tabpanel" aria-labelledby="crash-detail-tab-stack" tabindex="0">
+              <section v-if="event.stack.format === 'retrace_text'" class="panel detail-card symbolicated-panel">
+                <div class="panel-header" style="padding: 0 0 16px"><div><h2>还原堆栈</h2><p>首次成功结果已固定。完整保留内联与候选；成功不保证每一帧都准确。</p></div></div>
+                <pre class="symbolicated-stack">{{ event.stack.content }}</pre>
+              </section>
+              <NativeCrashPanel :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" v-else-if="event.stack.format === 'native_stack'" :crash="event.stack.content" />
+              <StackTrace v-else :crash="event.stack.content" />
+              <div v-if="event.crashKind === 'jvm' && canManageAnalysis && event.symbolicationStatus !== 'symbolicated'" class="detail-actions"><RouterLink class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'MAPPING', appVersion: event.appVersion, buildId: event.buildId } }">上传此版本的 mapping</RouterLink></div>
+            </div>
+            <DiagnosticThreads v-show="activeTab === 'threads'" :key="`${appId}:${eventId}`" id="crash-detail-panel-threads" role="tabpanel" aria-labelledby="crash-detail-tab-threads" tabindex="0" :diagnostics="event.diagnostics" :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" :native-crash="event.stack.format === 'native_stack' ? event.stack.content : null" />
+            <DiagnosticLogcat v-show="activeTab === 'logcat'" id="crash-detail-panel-logcat" role="tabpanel" aria-labelledby="crash-detail-tab-logcat" tabindex="0" :logcat="event.diagnostics?.logcat ?? null" />
+            <DiagnosticMemory v-show="activeTab === 'memory'" id="crash-detail-panel-memory" role="tabpanel" aria-labelledby="crash-detail-tab-memory" tabindex="0" :memory="event.diagnostics?.memory ?? null" />
+            <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="crash-detail-panel-openFiles" role="tabpanel" aria-labelledby="crash-detail-tab-openFiles" tabindex="0" :open-files="event.diagnostics?.openFiles ?? null" />
+            <DiagnosticProcess v-show="activeTab === 'process'" id="crash-detail-panel-process" role="tabpanel" aria-labelledby="crash-detail-tab-process" tabindex="0" :process="event.diagnostics?.process ?? null" :device="event.diagnostics?.device ?? null" />
+            <CrashAnalysisPanel v-if="event.crashKind === 'jvm' && event.fatal" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" :can-create="canAnalyze" :can-manage="canManageAnalysis" :user-id="session.user?.id ?? null" />
+          </template>
+          <StatusMessage v-else kind="empty" message="暂无选中的上报记录" />
+        </article>
+      </section>
     </template>
   </AppLayout>
 </template>
+
+<style scoped>
+.issue-heading { display: flex; align-items: center; gap: 16px; }
+.issue-heading h1, .issue-heading .button { flex-shrink: 0; margin: 0; }
+.issue-heading code { flex: 1; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
+.issue-filter { margin: 8px 0 16px; font-size: 13px; color: var(--muted-strong); }
+.issue-filter summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+.crash-workspace {
+  --reports-width: clamp(300px, 24vw, 360px);
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr); height: max(520px, calc(100dvh - 242px)); overflow: hidden;
+}
+.crash-workspace.split { grid-template-columns: var(--reports-width) minmax(0, 1fr); }
+.report-toggle {
+  position: absolute; top: 50%; transform: translateY(-50%); left: 0; z-index: 1;
+  width: 20px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0;
+  background: #8291aa; color: white; font-size: 24px;
+}
+.split .report-toggle { left: var(--reports-width); }
+.report-toggle:hover, .report-toggle:focus-visible { background: var(--primary); }
+.crash-pane { min-width: 0; overflow: auto; padding: 22px 20px 24px 28px; overflow-wrap: anywhere; }
+.crash-pane > .detail-card { padding: 0; border: 0; box-shadow: none; }
+.crash-pane h2 { border-left: 4px solid var(--primary); padding-left: 9px; }
+.crash-pane > .detail-card :deep(.meta-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
+.crash-pane > .detail-card :deep(.meta-item) {
+  display: flex; gap: 10px; background: transparent; padding: 0; border: 0; line-height: 1.6;
+}
+.crash-pane > .detail-card :deep(dt) { color: var(--muted); white-space: nowrap; font-size: 13px; font-weight: 400; margin: 0; }
+.crash-pane > .detail-card :deep(dd) { min-width: 0; max-width: none; font-size: 13px; overflow-wrap: anywhere; }
+.crash-pane :deep(.identity-link) { min-width: 0; }
+.crash-pane :deep(.detail-tabs button) { padding: 0 10px; }
+.crash-pane :deep(.detail-tab-panel) { min-width: 0; overflow: auto; }
+.crash-pane .symbolicated-stack { white-space: pre; }
+</style>

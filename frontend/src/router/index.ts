@@ -54,10 +54,16 @@ const router = createRouter({
       component: () => import('../views/CrashOverviewView.vue'),
     },
     {
+      path: '/apps/:appId/crashes/issues',
+      name: 'crash-issues',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/CrashIssuesView.vue'),
+    },
+    {
       path: '/apps/:appId/crashes/issues/:fingerprint',
       name: 'crash-issue-events',
       meta: { requiresAuth: true, appContext: true },
-      component: () => import('../views/CrashIssueEventsView.vue'),
+      component: () => import('../views/CrashEventDetailView.vue'),
     },
     {
       path: '/apps/:appId/crashes/events/:eventId',

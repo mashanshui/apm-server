@@ -3,7 +3,9 @@ package com.shanshui.apmserver.crash.internal.persistence;
 import com.shanshui.apmserver.crash.api.CrashPayload;
 import com.shanshui.apmserver.crash.api.CrashStats;
 import com.shanshui.apmserver.crash.api.CrashTrendPoint;
+import com.shanshui.apmserver.crash.api.CrashIssuePaging;
 import com.shanshui.apmserver.crash.api.CrashIssueSummary;
+import com.shanshui.apmserver.crash.internal.domain.CrashIssuePage;
 import com.shanshui.apmserver.crash.api.CrashEventSummary;
 import com.shanshui.apmserver.crash.internal.application.CrashCursor;
 import com.shanshui.apmserver.crash.internal.domain.CrashPage;
@@ -110,10 +112,10 @@ public class ClickHouseCrashRepository implements CrashWritePort, CrashQueryPort
         }).toList();
     }
 
-    /** Issue 在数据库内聚合排序和续页，不读取异常链。 */
-    @Override
-    public CrashPage<CrashIssueSummary> issues(CrashQueryFilter filter) {
-        String aggregates = "SELECT crash_fingerprint AS fingerprint, "
+    /** 两种分页共用问题投影。页码模式同时生成跨指纹精确汇总行。 */
+    private String issueAggregates(CrashQueryFilter filter, boolean paged) {
+        return "SELECT " + (paged ? "GROUPING(crash_fingerprint) AS is_total, " : "")
+                + "crash_fingerprint AS fingerprint, "
                 + "argMin(fingerprint_version, tuple(event_time, event_id)) AS fingerprint_version, "
                 + "argMin(crash_exception_type, tuple(event_time, event_id)) AS exception_type, "
                 + "argMin(grouping_kind, tuple(event_time,event_id)) AS issue_grouping_kind, "
@@ -122,8 +124,49 @@ public class ClickHouseCrashRepository implements CrashWritePort, CrashQueryPort
                 + "uniqExact(nullIf(anonymous_device_id, '')) AS affected_devices, "
                 + "min(event_time) AS first_seen_at, max(event_time) AS last_seen_at "
                 + "FROM (" + logicalRows(filter, Projection.ISSUE) + ") WHERE event_type = 'crash' "
-                + "GROUP BY crash_fingerprint";
-        StringBuilder sql = new StringBuilder("SELECT * FROM (").append(aggregates).append(")");
+                + (paged ? "GROUP BY GROUPING SETS ((crash_fingerprint), ())" : "GROUP BY crash_fingerprint");
+    }
+
+    /** 解析单个问题，汇总行不经过此方法。 */
+    private CrashIssueSummary issueSummary(JsonNode row) {
+        return new CrashIssueSummary(text(row, "fingerprint"),
+                        emptyToNull(text(row, "fingerprint_version")), emptyToNull(text(row, "exception_type")),
+                        row.path("event_count").asLong(), row.path("crashed_sessions").asLong(),
+                        row.path("affected_devices").asLong(), parseTime(text(row, "first_seen_at")),
+                        parseTime(text(row, "last_seen_at")), text(row, "issue_grouping_kind"), emptyToNull(text(row, "temporary_build_id")));
+    }
+
+    /** 单次查询按指纹聚合并编号，保留独立汇总行，越界页仍可读取分母。 */
+    @Override
+    public CrashIssuePage issuePage(CrashQueryFilter filter, CrashIssuePaging paging) {
+        // 排序只使用预定义列名。
+        String column = switch (paging.field()) {
+            case LAST_SEEN -> "last_seen_at";
+            case EVENTS -> "event_count";
+            case DEVICES -> "affected_devices";
+        };
+        // 汇总行单独分区，不参与问题编号。
+        String sql = "SELECT * FROM (SELECT *, countIf(is_total = 0) OVER () AS total_issues, "
+                + "row_number() OVER (PARTITION BY is_total ORDER BY " + column
+                + (paging.ascending() ? " ASC" : " DESC") + ", fingerprint ASC) AS issue_rank FROM ("
+                + issueAggregates(filter, true) + ")) WHERE is_total = 1 OR issue_rank BETWEEN "
+                + (paging.offset() + 1) + " AND " + (paging.offset() + CrashIssuePaging.SIZE)
+                + " ORDER BY is_total DESC, issue_rank ASC FORMAT JSONEachRow";
+        // 使用原有扫描、内存、超时预算，最多接收一条汇总和二十条摘要。
+        var result = rows(client.executeQuery(sql, budget(filter.timeoutMs())));
+        if (result.isEmpty()) return new CrashIssuePage(List.of(), 0, 0, 0);
+        // 汇总必须置顶，禁止把缺失分母解释为部分成功。
+        var total = result.getFirst();
+        if (total.path("is_total").asInt() != 1) throw new EventStoreUnavailableException("缺少问题汇总");
+        return new CrashIssuePage(result.stream().skip(1).map(this::issueSummary).toList(),
+                total.path("total_issues").asLong(), total.path("event_count").asLong(),
+                total.path("affected_devices").asLong());
+    }
+
+    /** Issue 在数据库内聚合排序和续页，不读取异常链。 */
+    @Override
+    public CrashPage<CrashIssueSummary> issues(CrashQueryFilter filter) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM (").append(issueAggregates(filter, false)).append(")");
         if (filter.cursor() != null) {
             CrashCursor.State position = CrashCursor.validate(filter.cursor(), CrashCursor.Kind.ISSUES, filter);
             sql.append(" WHERE event_count < ").append(position.count())
@@ -137,11 +180,7 @@ public class ClickHouseCrashRepository implements CrashWritePort, CrashQueryPort
         sql.append(" ORDER BY event_count DESC, last_seen_at DESC, fingerprint ASC LIMIT ")
                 .append(filter.limit() + 1).append(" FORMAT JSONEachRow");
         List<CrashIssueSummary> values = rows(client.executeQuery(sql.toString(), budget(filter.timeoutMs()))).stream()
-                .map(row -> new CrashIssueSummary(text(row, "fingerprint"),
-                        emptyToNull(text(row, "fingerprint_version")), emptyToNull(text(row, "exception_type")),
-                        row.path("event_count").asLong(), row.path("crashed_sessions").asLong(),
-                        row.path("affected_devices").asLong(), parseTime(text(row, "first_seen_at")),
-                        parseTime(text(row, "last_seen_at")), text(row, "issue_grouping_kind"), emptyToNull(text(row, "temporary_build_id")))).toList();
+                .map(this::issueSummary).toList();
         boolean more = values.size() > filter.limit();
         List<CrashIssueSummary> page = more ? values.subList(0, filter.limit()) : values;
         return new CrashPage<>(page, more ? CrashCursor.issue(filter, page.getLast()) : null);

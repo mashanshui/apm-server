@@ -1,7 +1,9 @@
 package com.shanshui.apmserver.crash.internal.application;
 
 import com.shanshui.apmserver.crash.api.CrashEventSummary;
+import com.shanshui.apmserver.crash.api.CrashIssuePaging;
 import com.shanshui.apmserver.crash.api.CrashIssueSummary;
+import com.shanshui.apmserver.crash.internal.domain.CrashIssuePage;
 import com.shanshui.apmserver.crash.api.CrashStats;
 import com.shanshui.apmserver.crash.api.CrashTrendPoint;
 import com.shanshui.apmserver.crash.internal.domain.CrashPage;
@@ -101,6 +103,28 @@ public final class CrashReferenceQueries {
         int start = indexAfterIssue(values, filter);
         List<CrashIssueSummary> page = values.subList(Math.min(start, values.size()), Math.min(values.size(), start + filter.limit()));
         return new CrashPage<>(page, start + page.size() < values.size() ? CrashCursor.issue(filter, page.getLast()) : null);
+    }
+
+    /** 仅供内存仓库与固定集对照。反转主排序时保持指纹升序。 */
+    public static CrashIssuePage issuePage(List<CrashStoredSignal> all, CrashQueryFilter filter, CrashIssuePaging paging) {
+        // 概述和问题行使用同一组逻辑事件。
+        var matched = filtered(all, filter);
+        // 设备分母不能累加各问题的设备数。
+        var totals = stats(matched);
+        // 只按指纹聚合崩溃。
+        var groups = matched.stream().filter(CrashStoredSignal::isCrash)
+                .collect(java.util.stream.Collectors.groupingBy(CrashStoredSignal::crashFingerprint));
+        // 先按主字段全局排序，再取当前页。
+        Comparator<CrashIssueSummary> primary = switch (paging.field()) {
+            case LAST_SEEN -> Comparator.comparing(CrashIssueSummary::lastSeenAt);
+            case EVENTS -> Comparator.comparingLong(CrashIssueSummary::eventCount);
+            case DEVICES -> Comparator.comparingLong(CrashIssueSummary::affectedDeviceCount);
+        };
+        // 允许直接跳到超出结果范围的页码。
+        var items = groups.entrySet().stream().map(entry -> issue(entry.getKey(), entry.getValue()))
+                .sorted((paging.ascending() ? primary : primary.reversed()).thenComparing(CrashIssueSummary::fingerprint))
+                .skip(paging.offset()).limit(CrashIssuePaging.SIZE).toList();
+        return new CrashIssuePage(items, groups.size(), totals.crashEvents(), totals.affectedDevices());
     }
 
     /** 内存事件摘要页，不载入详情之外的额外证据。 */

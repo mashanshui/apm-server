@@ -12,7 +12,9 @@ import com.shanshui.apmserver.crash.api.CrashEventDetailResponse;
 import com.shanshui.apmserver.crash.api.CrashEventListResponse;
 import com.shanshui.apmserver.crash.api.CrashEventSummary;
 import com.shanshui.apmserver.crash.api.CrashIssueResponse;
+import com.shanshui.apmserver.crash.api.CrashIssuePaging;
 import com.shanshui.apmserver.crash.api.CrashIssueSummary;
+import com.shanshui.apmserver.crash.internal.domain.CrashIssuePage;
 import com.shanshui.apmserver.crash.api.CrashOverviewResponse;
 import com.shanshui.apmserver.crash.internal.domain.CrashQueryFilter;
 import com.shanshui.apmserver.crash.api.CrashStats;
@@ -105,7 +107,25 @@ public class CrashQueryService implements CrashQueries {
     public CrashIssueResponse issues(java.util.UUID appId, String from, String to, CrashQueryCommand params) {
         CrashQueryFilter filter = filter(appId, from, to, params, CrashCursor.Kind.ISSUES);
         var page = repository.issues(filter);
-        return new CrashIssueResponse(appId, filter.from(), filter.to(), page.items(), page.nextCursor(), dataSource());
+        return new CrashIssueResponse(appId, filter.from(), filter.to(), page.items(), page.nextCursor(), dataSource(), null, null, null);
+    }
+
+    /** 与游标共用筛选和资源预算，页码模式始终返回完整分母。 */
+    @Override
+    public CrashIssueResponse issuePage(java.util.UUID appId, String from, String to, QueryParams params,
+                                        CrashIssuePaging paging) {
+        // 同一时间窗口只计算一次。
+        CrashQueryFilter filter = filter(appId, from, to, command(params).withLimit(CrashIssuePaging.SIZE));
+        try {
+            // 存储层只返回当前页。
+            CrashIssuePage page = repository.issuePage(filter, paging);
+            log.debug("崩溃问题查询完成，页码={}，返回问题数={}", paging.page(), page.items().size());
+            return new CrashIssueResponse(appId, filter.from(), filter.to(), page.items(), null, dataSource(),
+                    page.totalIssues(), page.totalEvents(), page.totalAffectedDevices());
+        } catch (RuntimeException failure) {
+            log.warn("崩溃问题查询失败，页码={}，错误类型={}", paging.page(), failure.getClass().getSimpleName());
+            throw failure;
+        }
     }
 
     public CrashEventListResponse events(java.util.UUID appId, String fingerprint,

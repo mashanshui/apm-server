@@ -5,6 +5,11 @@ import com.shanshui.apmserver.platform.api.QueryProperties;
 import com.shanshui.apmserver.platform.api.StorageProperties;
 
 import com.shanshui.apmserver.crash.api.CrashOverviewResponse;
+import com.shanshui.apmserver.crash.api.CrashIssuePaging;
+import com.shanshui.apmserver.platform.api.QueryParams;
+import com.shanshui.apmserver.platform.api.QueryValidationException;
+import java.util.List;
+import java.util.Map;
 import com.shanshui.apmserver.ingest.api.EventBatchRequest;
 import com.shanshui.apmserver.ingest.api.EventEnvelope;
 import com.shanshui.apmserver.crash.internal.persistence.InMemoryCrashRepository;
@@ -68,6 +73,45 @@ class CrashDatasetStatisticsTests {
         assertEquals("denominator_insufficient", noStart.status());
         assertEquals(2, noStart.crashEvents());
         assertNull(noStart.crashRatePer1000Sessions());
+    }
+
+    /** 缺省排序按发生时间，禁止混合游标、自定义页长与未知排序。 */
+    @Test
+    void validatesIssuePagingAndKeepsExactTotals() throws Exception {
+        // 默认游标和最大页码。
+        assertNull(CrashIssuePaging.parse(Map.of("limit", List.of("50"))));
+        assertEquals(42949672920L, CrashIssuePaging.parse(Map.of("page", List.of("2147483647"))).offset());
+        for (var bad : List.of("", "0", "-1", "2.5", "2147483648", "12345678901234567890")) {
+            assertThrows(QueryValidationException.class, () -> CrashIssuePaging.parse(Map.of("page", List.of(bad))));
+        }
+        for (var key : List.of("cursor", "limit", "sortBy", "order")) {
+            assertThrows(QueryValidationException.class,
+                    () -> CrashIssuePaging.parse(Map.of("page", List.of("1"), key, List.of("invalid"))));
+        }
+        assertThrows(QueryValidationException.class, () -> CrashIssuePaging.parse(Map.of("order", List.of("asc"))));
+        assertThrows(QueryValidationException.class, () -> CrashIssuePaging.parse(Map.of("page", List.of("1", "2"))));
+        // 固定集按最近发生时间降序。
+        var app = TestAppIds.id("demo-app");
+        ingestion.ingest(app, fixture());
+        // 以原接口的完整问题集作为独立对照。
+        var rows = query.issues(app, from, to, CrashQueryCommand.empty()).issues();
+        // 查询缺省页。
+        var paging = CrashIssuePaging.parse(Map.of("page", List.of("1")));
+        assertEquals(new CrashIssuePaging(1, CrashIssuePaging.Field.LAST_SEEN, false), paging);
+        // 校验完整分母和排序。
+        var params = new QueryParams();
+        var page = query.issuePage(app, from, to, params, paging);
+        assertEquals(rows.size(), page.totalIssues());
+        assertEquals(4L, page.totalEvents());
+        assertEquals(4L, page.totalAffectedDevices());
+        assertEquals(rows.stream().map(row -> row.lastSeenAt()).sorted(java.util.Comparator.reverseOrder()).toList(),
+                page.issues().stream().map(row -> row.lastSeenAt()).toList());
+        params.setFingerprint("missing");
+        // 无匹配时所有分母都为零。
+        var empty = query.issuePage(app, from, to, params, paging);
+        assertEquals(0L, empty.totalIssues());
+        assertEquals(0L, empty.totalEvents());
+        assertEquals(0L, empty.totalAffectedDevices());
     }
 
     @BeforeEach

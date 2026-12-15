@@ -2,6 +2,8 @@ import type {
   CrashEventDetailResponse,
   CrashEventListResponse,
   CrashIssueResponse,
+  CrashIssuePage,
+  IssuePaging,
   CrashOverviewResponse,
   CrashQueryFilters,
   CrashTrendResponse,
@@ -51,7 +53,26 @@ async function requestJson<T>(
   return request<T>(`${path}${queryText ? `?${queryText}` : ''}`, { signal })
 }
 
+/** 页码和游标响应使用相同的归组约束。 */
+function validateIssues(result: CrashIssueResponse) {
+  if (!Array.isArray(result.issues) || !result.issues.every(item => validGrouping(item.groupingKind) && (item.groupingKind !== 'temporary' || Boolean(item.buildId)))) throw protocolError()
+}
+
 export const crashApi = {
+  /** 页码模式使用固定页长，不发送上报游标或自定义页长。 */
+  async issuePage(appId: string, filters: CrashQueryFilters, paging: IssuePaging, signal?: AbortSignal) {
+    /** 按服务器全局排序返回的单页。 */
+    const result = await requestJson<CrashIssuePage>(
+      appId, `/api/v1/apps/${pathSegment(appId)}/crashes/issues`,
+      { ...filters, cursor: undefined, limit: undefined }, signal,
+      { ...paging, page: String(paging.page) },
+    )
+    validateIssues(result)
+    if (result.issues.length > 20 || [result.totalIssues, result.totalEvents, result.totalAffectedDevices]
+      .some(value => !Number.isSafeInteger(value) || value < 0)) throw protocolError()
+    return result
+  },
+
   overview(appId: string, filters: CrashQueryFilters, signal?: AbortSignal) {
     return requestJson<CrashOverviewResponse>(
       appId,
@@ -83,7 +104,7 @@ export const crashApi = {
       filters,
       signal,
     )
-    if (!Array.isArray(result.issues) || !result.issues.every(item => validGrouping(item.groupingKind) && (item.groupingKind !== 'temporary' || Boolean(item.buildId)))) throw protocolError()
+    validateIssues(result)
     return result
   },
 

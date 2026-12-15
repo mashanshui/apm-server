@@ -3,10 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/apps'
 import { useSessionStore } from '../stores/session'
+import type { CrashFilterForm } from '../types/crash'
+import { filtersToQuery } from '../utils/query'
 import { jankAppSwitchTarget } from '../utils/jankNavigation'
 
 /** 应用壳层入参：进入具体应用工作区时由路由页面提供 appId。 */
-const props = defineProps<{ appId?: string }>()
+const props = defineProps<{ appId?: string; crashFilters?: CrashFilterForm }>()
 /** 当前路由实例，用于导航高亮与查询参数透传。 */
 const route = useRoute()
 /** 路由器实例，用于切换应用和注销跳转。 */
@@ -20,6 +22,10 @@ const session = useSessionStore()
 const currentApp = computed(() => apps.apps.find((app) => app.appId === props.appId))
 /** Crash 模块及其深层页面激活态。 */
 const crashActive = computed(() => String(route.name ?? '').startsWith('crash-'))
+/** 同一应用内仅传递已提交的筛选。 */
+const crashQuery = computed(() => props.crashFilters && filtersToQuery(props.crashFilters))
+/** 独立控制崩溃子菜单。 */
+const crashExpanded = ref(false)
 /** 详情页也保持 ANR 导航高亮。 */
 const anrActive = computed(() => String(route.name ?? '').startsWith('anr-'))
 /** 卡顿指标分析页面激活态。 */
@@ -54,16 +60,17 @@ const memoryExpanded = ref(false)
 
 /** 进入子页面或详情时展开所属分组，不干扰另一分组的手动状态。 */
 function expandActiveGroup() {
+  if (crashActive.value) crashExpanded.value = true
   if (jankMetricsActive.value || jankIssuesActive.value) jankExpanded.value = true
   if (memoryMetricsActive.value || memoryLeaksActive.value || memoryReportsActive.value) memoryExpanded.value = true
 }
 
-watch(() => [route.name, route.query.issueSignature], expandActiveGroup, { immediate: true })
+watch([() => route.name, () => route.query.issueSignature, () => props.appId], expandActiveGroup, { immediate: true })
 
 /** 切换分析分组的展开状态，保留当前页面及查询上下文。 */
-function toggleAnalysisGroup(group: 'jank' | 'memory') {
+function toggleAnalysisGroup(group: 'crash' | 'jank' | 'memory') {
   /** 当前操作的分组状态。 */
-  const expanded = group === 'jank' ? jankExpanded : memoryExpanded
+  const expanded = { crash: crashExpanded, jank: jankExpanded, memory: memoryExpanded }[group]
   expanded.value = !expanded.value
   console.debug('[AppLayout] 分析导航分组切换', { group, expanded: expanded.value })
 }
@@ -149,18 +156,26 @@ async function logout() {
 
         <template v-if="props.appId">
           <p class="nav-group-label nav-group-spaced">应用分析</p>
-          <RouterLink
-            class="nav-link"
-            :class="{ 'router-link-active': crashActive }"
-            :to="{ name: 'crash-overview', params: { appId: props.appId } }"
-          >
+          <button type="button" class="nav-link nav-group-toggle" :class="{ 'nav-group-active': crashActive }"
+            :aria-expanded="crashExpanded" aria-controls="crash-navigation" @click="toggleAnalysisGroup('crash')">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
               </svg>
             </span>
-            <span>Crash</span>
-          </RouterLink>
+            <span>崩溃</span>
+            <span class="nav-group-chevron" :class="{ 'is-expanded': crashExpanded }" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </span>
+          </button>
+          <div id="crash-navigation" v-show="crashExpanded" class="nav-submenu">
+            <RouterLink class="nav-link" :class="{ 'router-link-active': route.name === 'crash-overview' }"
+              :to="{ name: 'crash-overview', params: { appId: props.appId }, query: crashQuery }">概述</RouterLink>
+            <RouterLink class="nav-link" :class="{ 'router-link-active': crashActive && route.name !== 'crash-overview' }"
+              :to="{ name: 'crash-issues', params: { appId: props.appId }, query: crashQuery }">问题列表</RouterLink>
+          </div>
           <RouterLink
             class="nav-link"
             :class="{ 'router-link-active': anrActive }"

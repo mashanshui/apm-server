@@ -1,6 +1,8 @@
 package com.shanshui.apmserver;
 
 import com.shanshui.apmserver.crash.internal.domain.CrashQueryCommand;
+import com.shanshui.apmserver.crash.api.CrashIssuePaging;
+import com.shanshui.apmserver.platform.api.QueryParams;
 import com.shanshui.apmserver.crash.internal.persistence.ClickHouseCrashRepository;
 import com.shanshui.apmserver.crash.internal.application.CrashQueryService;
 import com.shanshui.apmserver.crash.internal.application.CrashReferenceQueries;
@@ -191,6 +193,11 @@ class ClickHouseCrashQueryIntegrationTests {
         assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(com.shanshui.apmserver.platform.api.QueryValidationException.class,
                 () -> limited.overview(appId, from, to, CrashQueryCommand.empty())).getCode());
 
+        // 任一预算失败都必须拒绝整页。
+        assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(com.shanshui.apmserver.platform.api.QueryValidationException.class,
+                () -> limited.issuePage(appId, from, to, new QueryParams(),
+                        new CrashIssuePaging(1, CrashIssuePaging.Field.EVENTS, false))).getCode());
+
         // 补还原只改变状态归组，不允许重写事实维度或原日期。
         var original = (CrashEvent) signal(appId, "crash-1", "crash", "10:15:00", "s1", "d1", "fp-a");
         new com.shanshui.apmserver.crash.internal.persistence.ClickHouseCrashStateStore(client, new ObjectMapper(), CrashTestSupport.queryProperties()).publish(
@@ -202,6 +209,25 @@ class ClickHouseCrashQueryIntegrationTests {
         assertEquals(2, query.overview(appId, from, to, CrashQueryCommand.empty().withFingerprint("fp-a")).stats().crashEvents());
         assertEquals(1, query.overview(appId, from, to, CrashQueryCommand.empty().withFingerprint("fp-resolved")).stats().crashEvents());
 
+        // 最新归组后跨问题共享 d1，检查各个排序和越界空页的全局分母。
+        for (var field : CrashIssuePaging.Field.values()) {
+            for (boolean asc : List.of(true, false)) {
+                // 页码查询与游标查询读取同一份状态。
+                var page = query.issuePage(appId, from, to, new QueryParams(), new CrashIssuePaging(1, field, asc));
+                assertEquals(3L, page.totalIssues());
+                assertEquals(4L, page.totalEvents());
+                assertEquals(2L, page.totalAffectedDevices());
+                assertEquals(3, page.issues().size());
+                assertNull(page.nextCursor());
+            }
+        }
+        // 最大页码不溢出，仍返回全局分母。
+        var deep = query.issuePage(appId, from, to, new QueryParams(),
+                new CrashIssuePaging(Integer.MAX_VALUE, CrashIssuePaging.Field.LAST_SEEN, false));
+        assertTrue(deep.issues().isEmpty());
+        assertEquals(3L, deep.totalIssues());
+        assertEquals(4L, deep.totalEvents());
+        assertEquals(2L, deep.totalAffectedDevices());
         // 两条 Native 与已有 JVM 事件混合，重复上报和大诊断不得改变计数或摘要读取列。
         insertNative(client, appId, "native-1", "10:30:00", "s1", "d1");
         insertNative(client, appId, "native-1", "10:30:00", "s1", "d1");
@@ -256,6 +282,44 @@ class ClickHouseCrashQueryIntegrationTests {
         assertTrue(!actualSql.isBlank());
         String plan = client.execute("EXPLAIN PLAN actions=1 " + actualSql);
         assertTrue(!plan.contains("diagnostics_payload") && !plan.contains("stack_payload"));
+        verifyIssuePages(client, query, from, to);
+    }
+
+    /** 41 个问题共享设备且存在大面积同值，按第三页、第一页、第二页的顺序对照内存实现。 */
+    private void verifyIssuePages(ClickHouseHttpClient client, CrashQueryService query, String from, String to) {
+        // 独立应用，排除前面写入的混合事件。
+        UUID app = UUID.fromString("44444444-4444-4444-8444-444444444444");
+        // 以相同逻辑事件作为参考输入，接收时间相同但发生时间不同。
+        var events = new java.util.ArrayList<CrashStoredSignal>();
+        for (int i = 0; i < 44; i++) {
+            // 最后 3 条分别重复前 3 个问题，其中一个问题重复使用相同设备。
+            String id = "event-" + i;
+            // 前 40 条同一毫秒。
+            String time = i < 40 ? "10:00:00" : "11:00:00";
+            // 设备 0、1 同时出现在多个问题中。
+            String device = "d" + (i == 41 ? 0 : i % 2);
+            // 指纹与事件 ID 分离。
+            String fingerprint = "issue-" + i % 41;
+            insert(client, app, id, "crash", time, "session", device, fingerprint);
+            events.add(signal(app, id, "crash", time, "session", device, fingerprint));
+        }
+        // 同一窗口下对照全部行和分母。
+        var filter = query.filter(app, from, to, CrashQueryCommand.empty());
+        for (var field : CrashIssuePaging.Field.values()) {
+            for (boolean asc : List.of(true, false)) {
+                for (int number : List.of(3, 1, 2)) {
+                    // 每种排序直接跳到末页，确保全局排序发生在截断之前。
+                    var paging = new CrashIssuePaging(number, field, asc);
+                    // 使用真实查询端口。
+                    var page = query.issuePage(app, from, to, new QueryParams(), paging);
+                    assertEquals(number == 3 ? 1 : 20, page.issues().size());
+                    assertEquals(CrashReferenceQueries.issuePage(events, filter, paging).items(), page.issues());
+                    assertEquals(41L, page.totalIssues());
+                    assertEquals(44L, page.totalEvents());
+                    assertEquals(2L, page.totalAffectedDevices());
+                }
+            }
+        }
     }
 
     /** 生成同一采集身份的两轮 Native 快照，不改变指纹或原始分母。 */

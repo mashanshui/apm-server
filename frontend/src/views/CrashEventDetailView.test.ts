@@ -15,6 +15,7 @@ const routeMock = reactive({
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeMock,
+  useRouter: () => ({ replace: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
@@ -25,6 +26,7 @@ vi.mock('../api/crashApi', async importOriginal => ({
   isAbortError: () => false,
 }))
 
+vi.mock('../components/CrashReports.vue', () => ({ default: { template: '<aside />' } }))
 vi.mock('../components/CrashAnalysisPanel.vue', () => ({ default: { props: ['canCreate', 'canManage'], template: '<section class="analysis-stub" :data-create="canCreate" :data-manage="canManage" />' } }))
 vi.mock('../components/StackTrace.vue', () => ({ default: { template: '<div class="raw-stack">原始堆栈</div>' } }))
 vi.mock('../components/EventIdentityFields.vue', () => ({ default: { template: '<div />' } }))
@@ -104,6 +106,30 @@ describe('CrashEventDetailView', () => {
     expect(wrapper.find('.analysis-stub').exists()).toBe(false)
     expect(wrapper.text().includes('上传此模块 SO')).toBe(['OWNER', 'ADMIN'].includes(role))
     wrapper.unmount()
+  })
+
+  /** Native 主栈成功不改变构建内临时归组。 */
+  it('已还原 Native 仍保留临时指纹和构建标识', async () => {
+    mockedCrashApi.event.mockResolvedValue(eventResponse({
+      crashKind: 'native', groupingKind: 'temporary', fingerprintVersion: 'native-tmp-v1',
+      symbolicationStatus: 'symbolicated', symbolFileId: null, symbolFileRevision: null, symbolFileSha256: null,
+      nativeFrameCounts: { symbolicated: 1, pending: 0, failed: 0, notApplicable: 0 },
+      stack: { format: 'native_stack', content: { abi: 'arm64-v8a', systemTid: 7,
+        signal: { number: 11, name: 'SIGSEGV', code: 1 },
+        registers: { status: 'ok', truncated: false, values: {} }, modules: [],
+        backtrace: { status: 'ok', truncated: false, frames: [{ index: 0, relativePc: '0x11',
+          resolution: { status: 'symbolicated', inline: [{ function: 'sample' }] } }] } } },
+    }))
+    /** 使用实际元数据和状态展示。 */
+    const page = mount(CrashEventDetailView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: true,
+    } } })
+    await flushPromises()
+    expect(page.get('.badge-success').text()).toBe('已还原')
+    expect(page.text()).toContain('临时问题 · release-1')
+    expect(page.text()).toContain('native-tmp-v1')
+    expect(page.text()).not.toContain('正式问题')
+    page.unmount()
   })
 
   /** 未还原时保留原始内容和原因，并安全渲染服务端返回的文本。 */

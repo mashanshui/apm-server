@@ -6,6 +6,17 @@ afterEach(() => {
 })
 
 describe('crashApi', () => {
+  it('页码模式剔除游标和页长，拒绝缺少分母的响应', async () => {
+    /** 模拟只有问题行的旧响应。 */
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ issues: [] })))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(crashApi.issuePage('demo', { limit: 50, cursor: 'old', channel: 'prod' },
+      { page: 3, sortBy: 'eventCount', order: 'asc' })).rejects.toThrow('协议错误')
+    /** 实际请求的参数。 */
+    const params = new URL(fetchMock.mock.calls[0][0], 'https://example.invalid').searchParams
+    expect(Object.fromEntries(params)).toEqual({ channel: 'prod', page: '3', sortBy: 'eventCount', order: 'asc' })
+  })
+
   it('builds supported query parameters and omits empty values', () => {
     const params = buildQueryParams({
       from: '2026-08-19T00:00:00Z',
