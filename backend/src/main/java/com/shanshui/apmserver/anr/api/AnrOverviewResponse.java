@@ -9,4 +9,4 @@ public record AnrOverviewResponse(
         /** 包含的起始时间。 */ Instant from,
         /** 不包含的结束时间。 */ Instant to,
         /** 逻辑事件数。 */ long eventCount,
-        /** 去重的匿名设备数。 */ long deviceCount) { }
+        /** 去重的匿名设备数。 */ long deviceCount, /** 问题数。 */ long issueCount) { }

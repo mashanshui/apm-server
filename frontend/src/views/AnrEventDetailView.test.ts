@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { reactive } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/http'
 import { anrApi } from '../api/anrApi'
 import type { AnrEventDetail } from '../types/anr'
 import AnrEventDetailView from './AnrEventDetailView.vue'
@@ -9,13 +10,16 @@ import AnrEventDetailView from './AnrEventDetailView.vue'
 /** 响应式详情路由。 */
 const routeState = vi.hoisted(() => ({ params: { appId: 'app-1', eventId: 'event-1' }, query: {}, fullPath: '/apps/app-1/anrs/events/event-1' }))
 const route = reactive(routeState)
-vi.mock('vue-router', () => ({ routerKey: Symbol('router'), useRoute: () => route, RouterLink: { template: '<a><slot /></a>' } }))
-vi.mock('../api/anrApi', () => ({ anrApi: { event: vi.fn() } }))
+/** 记录同一历史项内的事件切换。 */
+const replace = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ replace }), routerKey: Symbol('router'), useRoute: () => route, RouterLink: { template: '<a><slot /></a>' } }))
+vi.mock('../api/anrApi', () => ({ anrApi: { event: vi.fn(), overview: vi.fn(), events: vi.fn() } }))
 enableAutoUnmount(afterEach)
 
 /** 构造独立分区包含零值、缺失及部分还原的响应。 */
 function detail(eventId = 'event-1'): AnrEventDetail {
   return {
+    group: { status: 'temporary', fingerprintVersion: 'anr-tmp-v1', fingerprint: 'a'.repeat(64), summary: 'demo.Main.run' },
     metadata: { eventId, occurredAt: '2026-11-20T00:00:00Z', receivedAt: '2026-11-20T00:00:01Z',
       packageName: 'com.example', appVersion: '1', versionCode: 1, buildId: 'b1', osVersion: '35', deviceModel: 'Pixel',
       environment: 'test', channel: 'test', sessionId: 'session', processId: 'process', anonymousDeviceId: 'device' },
@@ -29,10 +33,22 @@ function detail(eventId = 'event-1'): AnrEventDetail {
   }
 }
 
+/** 合成同设备不同事件。 */
+function batch(start: number, size: number) {
+  return { appId: 'app-1', from: '', to: '', nextCursor: 'next', events: Array.from({ length: size }, (_, i) => ({
+    ...detail('event-' + (i + start)).metadata, source: 'message_timeout' as const, group: detail().group,
+    buildId: 'b1', osVersion: '35', anonymousDeviceId: 'demo', deviceModel: 'Phone', appVersion: '1', versionCode: 1,
+  })) }
+}
+
 describe('ANR 详情', () => {
   beforeEach(() => {
     setActivePinia(createPinia()); vi.resetAllMocks()
     route.params.eventId = 'event-1'; route.fullPath = '/apps/app-1/anrs/events/event-1'
+    route.query = {}
+    Reflect.deleteProperty(route.params, 'fingerprint')
+    vi.mocked(anrApi.overview).mockResolvedValue({ appId: 'app-1', from: '', to: '', eventCount: 1216, deviceCount: 86, issueCount: 1 })
+    vi.mocked(anrApi.events).mockResolvedValue(batch(0, 50))
     vi.mocked(anrApi.event).mockResolvedValue(detail())
   })
 
@@ -74,7 +90,7 @@ describe('ANR 详情', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     const wrapper = mount(AnrEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
-    await wrapper.get('.page-header button').trigger('click')
+    await wrapper.get('.diagnosis > p .identity-copy-button').trigger('click')
     expect(writeText).toHaveBeenCalledWith('event-1')
     expect(wrapper.text()).toContain('已复制事件 ID')
   })
@@ -183,4 +199,93 @@ describe('ANR 详情', () => {
     expect(wrapper.get('#anr-detail-panel-dispatch').text()).toContain('短消息组')
     expect(wrapper.get('#anr-detail-panel-dispatch').text()).not.toContain('StaleHandler')
   })
+
+  /** 独立于游标页的全量分母以及事件键去重。 */
+  it('默认选择最新上报，续页保留同一设备不同事件，游标失效重查', async () => {
+    Object.assign(route.params, { eventId: '', fingerprint: 'a'.repeat(64) })
+    route.query = { from: '2026-11-19T00:00:00Z', to: '2026-11-21T00:00:00Z' }
+    vi.mocked(anrApi.events).mockResolvedValueOnce(batch(0, 50)).mockResolvedValueOnce(batch(49, 3))
+      .mockRejectedValueOnce(new ApiError({ code: 'INVALID_CURSOR', message: '游标失效', status: 400 }))
+    /** 不挂载共享导航。 */
+    const wrapper = renderDetail()
+    await flushPromises()
+    expect(wrapper.text()).toContain('1216 次 · 86 台设备')
+    expect(replace).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ eventId: 'event-0' }) }))
+    expect(wrapper.findAll('.report')).toHaveLength(50)
+    await wrapper.get('.report-scroll .button').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.report')).toHaveLength(52)
+    await wrapper.get('.report-scroll .button').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === '重新查询')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.report')).toHaveLength(50)
+    expect(vi.mocked(anrApi.events).mock.calls[3][2]).toBeUndefined()
+  })
+
+  /** 折叠不卸载详情和列表。 */
+  it('保留选中、滚动和时序分区，旧地址按事件固定窗口', async () => {
+    /** 直达工作区。 */
+    const wrapper = renderDetail()
+    await flushPromises()
+    expect(vi.mocked(anrApi.events).mock.calls[0][1].to).toBe('2026-11-20T00:00:00.001Z')
+    await wrapper.get('#anr-detail-tab-dispatch').trigger('click')
+    wrapper.get('.report-scroll').element.scrollTop = 240
+    await wrapper.get('.rail-toggle').trigger('click')
+    expect(wrapper.get('.rail-toggle').attributes('aria-expanded')).toBe('false')
+    await wrapper.get('.rail-toggle').trigger('click')
+    expect(wrapper.get('.report-scroll').element.scrollTop).toBe(240)
+    expect(wrapper.get('#anr-detail-tab-dispatch').attributes('aria-selected')).toBe('true')
+    expect(wrapper.findAll('[aria-pressed=true].report')).toHaveLength(1)
+    expect(anrApi.event).toHaveBeenCalledTimes(1)
+    expect(anrApi.events).toHaveBeenCalledTimes(1)
+    await wrapper.findAll('.report')[3].trigger('click')
+    expect(replace).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ eventId: 'event-3' }) }))
+  })
+
+  /** 已移组时保留指定现场，原组不混入该记录。 */
+  it('旧组为空，重归组直达仍显示指定事件', async () => {
+    Object.assign(route.params, { eventId: '', fingerprint: 'b'.repeat(64) })
+    route.query = { eventId: 'event-1', origin: 'issues', page: '3', sortBy: 'eventCount', order: 'asc',
+      from: '2026-11-19T00:00:00Z', to: '2026-11-21T00:00:00Z' }
+    vi.mocked(anrApi.events).mockResolvedValue({ ...batch(0, 0), nextCursor: null })
+    /** 旧指纹地址。 */
+    const wrapper = renderDetail()
+    await flushPromises()
+    expect(wrapper.text()).toContain('归组已变化')
+    expect(wrapper.text()).toContain('当前问题已无上报')
+    expect(wrapper.text()).toContain('返回问题列表')
+    expect(wrapper.text()).toContain('raw trace')
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  /** 统计、列表、详情独立失败与会话清理。 */
+  it('保留授权范围内可见区域，过期后清空所有数据', async () => {
+    Object.assign(route.params, { fingerprint: 'a'.repeat(64) })
+    route.query = { from: '2026-11-19T00:00:00Z', to: '2026-11-21T00:00:00Z' }
+    vi.mocked(anrApi.event).mockRejectedValueOnce(new ApiError({ status: 404, message: '无法查看' }))
+    vi.mocked(anrApi.overview).mockRejectedValueOnce(new Error())
+    vi.mocked(anrApi.events).mockRejectedValueOnce(new Error())
+    /** 独立区域。 */
+    const wrapper = renderDetail()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('raw trace')
+    expect(replace).not.toHaveBeenCalled()
+    for (const button of wrapper.findAll('button').filter(b => b.text() === '重试')) await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.report')).toHaveLength(50)
+    expect(wrapper.text()).toContain('raw trace')
+    expect(wrapper.text()).toContain('1216 次')
+    window.dispatchEvent(new Event('apm:auth-expired'))
+    await flushPromises()
+    expect(wrapper.findAll('.report')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('raw trace')
+    expect(wrapper.text()).not.toContain('1216 次')
+  })
 })
+
+/** 仅替换全局导航。 */
+function renderDetail() {
+  return mount(AnrEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' },
+    RouterLink: { template: '<a><slot /></a>' } } } })
+}

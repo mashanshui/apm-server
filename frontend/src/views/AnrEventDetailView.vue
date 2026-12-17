@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, reactive, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { anrApi } from '../api/anrApi'
 import { errorMessage, isAbortError } from '../api/http'
 import AnrStackPanel from '../components/AnrStackPanel.vue'
@@ -14,19 +14,30 @@ import DiagnosticProcess from '../components/DiagnosticProcess.vue'
 import EventIdentityFields from '../components/EventIdentityFields.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { useSessionStore } from '../stores/session'
-import type { AnrEventDetail, AnrTextPartition } from '../types/anr'
-import { anrSourceLabel } from '../utils/anrQuery'
+import type { AnrEventDetail, AnrTextPartition, AnrOverview, AnrEventSummary, AnrFilters } from '../types/anr'
+import { createJankCursorQuery, createJankQueryRegion } from '../composables/useJankQuery'
+import { anrSourceLabel, anrFiltersToQuery, parseAnrFilters, anrPage } from '../utils/anrQuery'
 import { formatDateTime } from '../utils/format'
 
 /** 应用和事件身份始终由路由提供。 */
 const route = useRoute()
+/** 替换详情历史。 */
+const router = useRouter()
+/** 登录会话。 */
 const session = useSessionStore()
+/** 当前授权应用。 */
 const appId = computed(() => String(route.params.appId))
-const eventId = computed(() => String(route.params.eventId))
+/** 旧地址优先取路径身份，问题地址取指定上报。 */
+const eventId = computed(() => String(route.params.eventId || route.query.eventId || ''))
+/** 当前事件现场。 */
 const event = ref<AnrEventDetail | null>(null)
+/** 详情读取状态。 */
 const loading = ref(false)
+/** 当前诊断错误。 */
 const error = ref<string | null>(null)
+/** 认证失效后禁止恢复旧结果。 */
 const authInvalidated = ref(false)
+/** 事件标识复制反馈。 */
 const copyStatus = ref('')
 /** 当前选中的详情分区；事件切换后回到主线程 Java 栈。 */
 const activeTab = ref('main')
@@ -43,12 +54,113 @@ const detailTabs = [
 ] as const
 // 更换事件后不沿用上一个事件的分区选择。
 watch(() => eventId.value, () => { activeTab.value = 'main' })
+/** 详情请求序号。 */
 let token = 0
+/** 可取消的详情请求。 */
 let controller: AbortController | null = null
+
+/** 独立的左栏统计及游标。 */
+const stats = reactive(createJankQueryRegion<AnrOverview>())
+/** 只按事件身份去重。 */
+const reports = reactive(createJankCursorQuery<AnrEventSummary>(row => row.eventId))
+/** 手动收起只隐藏 DOM。 */
+const collapsed = ref(false)
+/** 固定的问题窗口。 */
+const scope = ref<AnrFilters | null>(null)
+/** 路由指定问题。 */
+const fingerprint = computed(() => String(route.params.fingerprint ?? ''))
+/** 来源只允许概述和列表。 */
+const fromIssues = computed(() => route.query.origin === 'issues')
+/** 返回时去掉事件、问题以及不受信任的参数。 */
+const back = computed(() => ({
+  name: fromIssues.value ? 'anr-issues' : 'anr-list', params: { appId: appId.value },
+  query: { ...anrFiltersToQuery(scope.value ?? parseAnrFilters(route.query)), ...(fromIssues.value ? anrPage(route.query) : {}) },
+}))
+/** 显式直达事件在列表外时继续显示原现场。 */
+const notice = computed(() => {
+  if (!event.value || !scope.value) return ''
+  if (event.value.group.fingerprint !== scope.value.fingerprint) return '该事件归组已变化，当前仍展示指定现场。'
+  /** 按发生毫秒判定是否在已提交窗口中。 */
+  const time = Date.parse(event.value.metadata.occurredAt)
+  if (time < Date.parse(scope.value.from) || time >= Date.parse(scope.value.to)) return '指定事件在当前时间范围外。'
+  if (!reports.loading && !reports.items.some(row => row.eventId === eventId.value)) return '指定事件不在已加载记录中。'
+  return ''
+})
+
+/** 查询整个问题的统计，不依赖首批条数。 */
+function loadStats() {
+  if (scope.value) void stats.run(signal => anrApi.overview(appId.value, scope.value!, signal))
+}
+
+/** 首屏和续页共享固定窗口。 */
+async function readPage(cursor: string | undefined, signal: AbortSignal) {
+  /** 同组上报页。 */
+  const page = await anrApi.events(appId.value, scope.value!, cursor, signal)
+  return { items: page.events, nextCursor: page.nextCursor }
+}
+
+/** 替换当前历史记录，返回一步即可恢复来源。 */
+function select(id: string) {
+  if (!scope.value || id === eventId.value) return
+  void router.replace({ name: 'anr-issue-events', params: { appId: appId.value, fingerprint: scope.value.fingerprint },
+    query: { ...back.value.query, origin: fromIssues.value ? 'issues' : 'overview', eventId: id } })
+}
+
+/** 仅在没有直达身份时选择第一条。 */
+async function loadReports() {
+  if (!scope.value) return
+  /** 避免重试或切换后使用旧批次。 */
+  const current = scope.value
+  await reports.load(readPage)
+  if (scope.value === current && !eventId.value && reports.items.length) select(reports.items[0].eventId)
+}
+
+/** 初始化或恢复左栏，切换右栏不清空已加载页。 */
+function openScope(filters: AnrFilters, fp: string) {
+  scope.value = { ...filters, fingerprint: fp }
+  loadStats()
+  void loadReports()
+}
+
+/** 应用、筛选和指纹变化时才需要重置左栏。 */
+function clearScope() {
+  scope.value = null
+  stats.reset()
+  reports.reset()
+  collapsed.value = false
+}
+
+/** 已打开问题的应用标识。 */
+let currentApp = ''
+/** 直达事件独立读取，有绝对时间窗与问题时两栏并行。 */
+function refresh() {
+  if (authInvalidated.value) return
+  /** 规范化路由筛选。 */
+  const filters = parseAnrFilters(route.query)
+  /** 精确比较已提交范围。 */
+  const same = currentApp === appId.value && fingerprint.value && scope.value?.fingerprint === fingerprint.value
+    && JSON.stringify(anrFiltersToQuery(scope.value)) === JSON.stringify(anrFiltersToQuery(filters))
+  if (!same) {
+    clearScope()
+    currentApp = appId.value
+    if (fingerprint.value && (!eventId.value || (route.query.from && route.query.to))) {
+      openScope(filters, fingerprint.value)
+    }
+  }
+  if (eventId.value) void load()
+  else {
+    token++
+    controller?.abort()
+    event.value = null
+    error.value = null
+    loading.value = false
+  }
+}
 
 /** 路由变化后取消旧请求，并禁止迟到结果覆盖当前事件。 */
 async function load(): Promise<void> {
   if (authInvalidated.value) return
+  /** 仅最后一次选择可以刷新诊断。 */
   const requestToken = ++token
   controller?.abort()
   controller = new AbortController()
@@ -57,9 +169,14 @@ async function load(): Promise<void> {
   copyStatus.value = ''
   loading.value = true
   try {
+    /** 单独按事件授权。 */
     const result = await anrApi.event(appId.value, eventId.value, controller.signal)
     if (requestToken === token) {
       event.value = result
+      if (!scope.value) {
+        // 旧事件地址缺省以发生时间后 1 毫秒作为右端点。
+        openScope(parseAnrFilters(route.query, Date.parse(result.metadata.occurredAt) + 1), fingerprint.value || result.group.fingerprint)
+      }
       console.info('[AnrEventDetailView] ANR 详情已加载')
     }
   } catch (failure) {
@@ -90,16 +207,21 @@ function captureTime(value: number | null | undefined): string {
 
 /** 复制完整事件 ID 并反馈浏览器权限失败。 */
 async function copyEventId(): Promise<void> {
+  /** 切换事件后不向新现场写入旧操作反馈。 */
+  const current = eventId.value
   try {
-    await navigator.clipboard.writeText(eventId.value)
+    await navigator.clipboard.writeText(current)
+    if (current !== eventId.value || authInvalidated.value) return
     copyStatus.value = '已复制事件 ID。'
   } catch {
+    if (current !== eventId.value || authInvalidated.value) return
     copyStatus.value = '复制事件 ID 失败，请检查浏览器剪贴板权限。'
   }
 }
 
 /** 会话失效后立即清空原始现场。 */
 function invalidate(): void {
+  clearScope()
   authInvalidated.value = true
   token++
   controller?.abort()
@@ -108,13 +230,14 @@ function invalidate(): void {
   error.value = null
 }
 
-watch(() => route.fullPath, () => { void load() }, { immediate: true })
+watch(() => route.fullPath, refresh, { immediate: true })
 window.addEventListener('apm:auth-expired', invalidate)
 watch(() => session.isAuthenticated, (authenticated, previous) => {
   if (!authenticated && previous) invalidate()
-  else if (authenticated && !previous && authInvalidated.value) { authInvalidated.value = false; void load() }
+  else if (authenticated && !previous && authInvalidated.value) { authInvalidated.value = false; refresh() }
 }, { flush: 'sync' })
 onBeforeUnmount(() => {
+  clearScope()
   window.removeEventListener('apm:auth-expired', invalidate)
   token++
   controller?.abort()
@@ -123,30 +246,81 @@ onBeforeUnmount(() => {
 
 <template>
   <AppLayout :app-id="appId">
-    <div class="breadcrumb"><RouterLink :to="{ name: 'anr-list', params: { appId }, query: route.query }">ANR</RouterLink><span class="breadcrumb-separator">/</span><span>事件详情</span></div>
-    <header class="page-header"><div><h1>ANR 事件详情</h1><p class="subtitle">事件 ID <span class="fingerprint">{{ eventId }}</span> <button class="identity-copy-button" type="button" @click="copyEventId">复制</button></p><p v-if="copyStatus" class="identity-feedback identity-feedback-success" role="status">{{ copyStatus }}</p></div><RouterLink class="button" :to="{ name: 'anr-list', params: { appId }, query: route.query }">返回列表</RouterLink></header>
-    <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
-    <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load" />
-    <StatusMessage v-else-if="loading" kind="loading" message="正在加载 ANR 详情…" />
-    <template v-else-if="event">
-      <section class="panel detail-card"><div class="panel-header"><div><h2>事件信息</h2><p>发生时间和身份来自原进程，诊断分区按实际采集状态展示。</p></div><span class="badge">{{ anrSourceLabel(event.anr.source) }}</span></div>
-        <dl class="meta-grid"><div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.metadata.occurredAt) }}</dd></div><div class="meta-item"><dt>应用版本 / 构建</dt><dd>{{ event.metadata.appVersion }} / {{ event.metadata.buildId }}</dd></div><div class="meta-item"><dt>设备 / 系统</dt><dd>{{ event.metadata.deviceModel }} / Android {{ event.metadata.osVersion }}</dd></div><div class="meta-item"><dt>前后台</dt><dd>{{ event.anr.foreground == null ? '未知' : event.anr.foreground ? '前台' : '后台' }}</dd></div><div class="meta-item"><dt>消息时间差</dt><dd>{{ event.anr.messageWhenMillis == null ? '—' : `${event.anr.messageWhenMillis} ms` }}</dd></div><div class="meta-item"><dt>队首消息</dt><dd>{{ event.anr.message ?? '—' }}</dd></div></dl>
-        <EventIdentityFields :app-id="appId" :occurred-at="event.metadata.occurredAt" :key="event.metadata.eventId" :anonymous-device-id="event.metadata.anonymousDeviceId" :session-id="event.metadata.sessionId" :process-id="event.metadata.processId" />
-      </section>
-      <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="anr-detail" />
-      <AnrStackPanel v-show="activeTab === 'main'" :key="`${event.metadata.eventId}-main`" id="anr-detail-panel-main" role="tabpanel" aria-labelledby="anr-detail-tab-main" tabindex="0" title="主线程 Java 栈" :event-id="event.metadata.eventId" :raw="event.anr.mainThreadStack" :truncated="event.anr.mainThreadStackTruncated" :view="event.mainThreadJava" />
-      <AnrDispatchTimelinePanel v-show="activeTab === 'dispatch'" :key="`${event.metadata.eventId}-dispatch`" id="anr-detail-panel-dispatch" role="tabpanel" aria-labelledby="anr-detail-tab-dispatch" tabindex="0" :active="activeTab === 'dispatch'" :timeline="event.anr.dispatchTimeline" :message="event.anr.message" :message-when-millis="event.anr.messageWhenMillis" />
-      <AnrStackPanel v-show="activeTab === 'trace'" :key="`${event.metadata.eventId}-trace`" id="anr-detail-panel-trace" role="tabpanel" aria-labelledby="anr-detail-tab-trace" tabindex="0" title="系统 trace（采集片段）" :event-id="event.metadata.eventId" :raw="event.anr.trace?.text" :truncated="event.anr.trace?.truncated" :part="event.anr.trace" :view="event.traceJava" trace />
-      <section v-show="activeTab === 'anrInfo'" id="anr-detail-panel-anrInfo" class="panel detail-card anr-info" role="tabpanel" aria-labelledby="anr-detail-tab-anrInfo" tabindex="0"><div class="panel-header"><div><h2>ANR_INFO</h2><p>系统进程错误状态提供的详细说明。<template v-if="event.anr.anrInfo?.capturedAt != null"> 采集于 {{ captureTime(event.anr.anrInfo.capturedAt) }}。</template></p></div><span class="badge">{{ partitionText(event.anr.anrInfo) }}</span></div><pre v-if="event.anr.anrInfo?.text" class="anr-pre">{{ event.anr.anrInfo.text }}</pre><p v-else class="subtitle">未取得可展示的系统说明。</p></section>
-      <DiagnosticLogcat v-show="activeTab === 'logcat'" id="anr-detail-panel-logcat" role="tabpanel" aria-labelledby="anr-detail-tab-logcat" tabindex="0" :logcat="event.anr.diagnostics?.logcat ?? null" />
-      <DiagnosticMemory v-show="activeTab === 'memory'" id="anr-detail-panel-memory" role="tabpanel" aria-labelledby="anr-detail-tab-memory" tabindex="0" :memory="event.anr.diagnostics?.memory ?? null" />
-      <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="anr-detail-panel-openFiles" role="tabpanel" aria-labelledby="anr-detail-tab-openFiles" tabindex="0" :open-files="event.anr.diagnostics?.openFiles ?? null" />
-      <DiagnosticProcess v-show="activeTab === 'process'" id="anr-detail-panel-process" role="tabpanel" aria-labelledby="anr-detail-tab-process" tabindex="0" :process="event.anr.diagnostics?.process ?? null" :device="event.anr.diagnostics?.device ?? null" />
-    </template>
+    <header class="page-header">
+      <div><h1>ANR 问题详情</h1><p v-if="event" class="subtitle">{{ event.group.summary }} · {{ event.group.fingerprintVersion }}</p></div>
+      <RouterLink class="button" :to="back">返回{{ fromIssues ? '问题列表' : '概述' }}</RouterLink>
+    </header>
+    <div class="anr-workspace" :class="{ collapsed }">
+      <div v-if="!authInvalidated" class="anr-rail">
+        <button class="button rail-toggle" aria-controls="anr-reports" :aria-expanded="!collapsed"
+          :aria-label="collapsed ? '展开上报记录' : '收起上报记录'" @click="collapsed = !collapsed">{{ collapsed ? '›' : '‹ 收起上报记录' }}</button>
+        <aside id="anr-reports" v-show="!collapsed" class="panel">
+          <StatusMessage v-if="stats.error" kind="error" :message="stats.error" @retry="loadStats" />
+          <p v-else-if="stats.loading" class="subtitle">统计加载中…</p>
+          <h2 v-else-if="stats.data">{{ stats.data.eventCount }} 次 · {{ stats.data.deviceCount }} 台设备</h2>
+          <StatusMessage v-if="reports.error" kind="error" :message="reports.error" @retry="loadReports" />
+          <p v-else-if="reports.loading" class="subtitle">正在读取上报…</p>
+          <p v-else-if="scope && !reports.items.length" class="notice">当前问题已无上报，请返回调整筛选。</p>
+          <div class="report-scroll">
+            <button v-for="row in reports.items" :key="row.eventId" class="report" :aria-pressed="row.eventId === eventId"
+              :aria-label="formatDateTime(row.occurredAt) + ' ' + row.eventId" @click="select(row.eventId)">
+              <strong>{{ formatDateTime(row.occurredAt) }}</strong>
+              <span>{{ anrSourceLabel(row.source) }}</span>
+              <span>{{ row.appVersion }} ({{ row.versionCode }}) · {{ row.buildId || '—' }}</span>
+              <span>{{ row.deviceModel }} · Android {{ row.osVersion }}</span>
+              <code :title="row.anonymousDeviceId">{{ row.anonymousDeviceId }}</code>
+            </button>
+            <StatusMessage v-if="reports.appendError" kind="error" :message="reports.appendError"
+              :action-label="reports.cursorInvalid ? '重新查询' : '重试'" @retry="reports.cursorInvalid ? loadReports() : reports.loadMore(readPage)" />
+            <button v-else-if="reports.nextCursor" class="button" :disabled="reports.loadingMore" @click="reports.loadMore(readPage)">加载更多</button>
+          </div>
+        </aside>
+      </div>
+      <div class="diagnosis">
+        <p v-if="notice" class="notice notice-warning">{{ notice }}</p>
+        <p v-if="event" class="subtitle">事件 ID <span class="fingerprint">{{ eventId }}</span>
+          <button class="identity-copy-button" type="button" @click="copyEventId">复制</button> {{ copyStatus }}</p>
+        <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
+        <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load" />
+        <StatusMessage v-else-if="loading" kind="loading" message="正在加载 ANR 详情…" />
+        <template v-else-if="event">
+          <section class="panel detail-card"><div class="panel-header"><div><h2>事件信息</h2><p>发生时间和身份来自原进程，诊断分区按实际采集状态展示。</p></div><span class="badge">{{ anrSourceLabel(event.anr.source) }}</span></div>
+            <dl class="meta-grid"><div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.metadata.occurredAt) }}</dd></div><div class="meta-item"><dt>应用版本 / 构建</dt><dd>{{ event.metadata.appVersion }} / {{ event.metadata.buildId }}</dd></div><div class="meta-item"><dt>设备 / 系统</dt><dd>{{ event.metadata.deviceModel }} / Android {{ event.metadata.osVersion }}</dd></div><div class="meta-item"><dt>前后台</dt><dd>{{ event.anr.foreground == null ? '未知' : event.anr.foreground ? '前台' : '后台' }}</dd></div><div class="meta-item"><dt>消息时间差</dt><dd>{{ event.anr.messageWhenMillis == null ? '—' : `${event.anr.messageWhenMillis} ms` }}</dd></div><div class="meta-item"><dt>队首消息</dt><dd>{{ event.anr.message ?? '—' }}</dd></div></dl>
+            <EventIdentityFields :app-id="appId" :occurred-at="event.metadata.occurredAt" :key="event.metadata.eventId" :anonymous-device-id="event.metadata.anonymousDeviceId" :session-id="event.metadata.sessionId" :process-id="event.metadata.processId" />
+          </section>
+          <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="anr-detail" />
+          <AnrStackPanel v-show="activeTab === 'main'" :key="`${event.metadata.eventId}-main`" id="anr-detail-panel-main" role="tabpanel" aria-labelledby="anr-detail-tab-main" tabindex="0" title="主线程 Java 栈" :event-id="event.metadata.eventId" :raw="event.anr.mainThreadStack" :truncated="event.anr.mainThreadStackTruncated" :view="event.mainThreadJava" />
+          <AnrDispatchTimelinePanel v-show="activeTab === 'dispatch'" :key="`${event.metadata.eventId}-dispatch`" id="anr-detail-panel-dispatch" role="tabpanel" aria-labelledby="anr-detail-tab-dispatch" tabindex="0" :active="activeTab === 'dispatch'" :timeline="event.anr.dispatchTimeline" :message="event.anr.message" :message-when-millis="event.anr.messageWhenMillis" />
+          <AnrStackPanel v-show="activeTab === 'trace'" :key="`${event.metadata.eventId}-trace`" id="anr-detail-panel-trace" role="tabpanel" aria-labelledby="anr-detail-tab-trace" tabindex="0" title="系统 trace（采集片段）" :event-id="event.metadata.eventId" :raw="event.anr.trace?.text" :truncated="event.anr.trace?.truncated" :part="event.anr.trace" :view="event.traceJava" trace />
+          <section v-show="activeTab === 'anrInfo'" id="anr-detail-panel-anrInfo" class="panel detail-card anr-info" role="tabpanel" aria-labelledby="anr-detail-tab-anrInfo" tabindex="0"><div class="panel-header"><div><h2>ANR_INFO</h2><p>系统进程错误状态提供的详细说明。<template v-if="event.anr.anrInfo?.capturedAt != null"> 采集于 {{ captureTime(event.anr.anrInfo.capturedAt) }}。</template></p></div><span class="badge">{{ partitionText(event.anr.anrInfo) }}</span></div><pre v-if="event.anr.anrInfo?.text" class="anr-pre">{{ event.anr.anrInfo.text }}</pre><p v-else class="subtitle">未取得可展示的系统说明。</p></section>
+          <DiagnosticLogcat v-show="activeTab === 'logcat'" id="anr-detail-panel-logcat" role="tabpanel" aria-labelledby="anr-detail-tab-logcat" tabindex="0" :logcat="event.anr.diagnostics?.logcat ?? null" />
+          <DiagnosticMemory v-show="activeTab === 'memory'" id="anr-detail-panel-memory" role="tabpanel" aria-labelledby="anr-detail-tab-memory" tabindex="0" :memory="event.anr.diagnostics?.memory ?? null" />
+          <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="anr-detail-panel-openFiles" role="tabpanel" aria-labelledby="anr-detail-tab-openFiles" tabindex="0" :open-files="event.anr.diagnostics?.openFiles ?? null" />
+          <DiagnosticProcess v-show="activeTab === 'process'" id="anr-detail-panel-process" role="tabpanel" aria-labelledby="anr-detail-tab-process" tabindex="0" :process="event.anr.diagnostics?.process ?? null" :device="event.anr.diagnostics?.device ?? null" />
+        </template>
+      </div>
+    </div>
   </AppLayout>
 </template>
 
 <style scoped>
+.page-header .subtitle { overflow-wrap: anywhere; }
+.anr-workspace { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: 18px; align-items: start; }
+.collapsed { grid-template-columns: 38px minmax(0, 1fr); }
+.anr-rail { position: sticky; top: 12px; min-width: 0; }
+.rail-toggle { width: 100%; margin-bottom: 8px; }
+#anr-reports { padding: 14px 10px; }
+#anr-reports h2 { font-size: 17px; margin: 2px 8px 12px; }
+.report-scroll { max-height: calc(100vh - 254px); overflow-y: auto; }
+.report { width: 100%; display: grid; gap: 4px; padding: 12px; text-align: left; cursor: pointer; font-size: 13px;
+  border: 0; border-top: 1px solid #edf0f5; background: white; color: #53667f; overflow-wrap: anywhere; }
+.report strong { font-size: 14px; color: #1e334e; }
+.report code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.report:hover { background: #f6f9fc; }
+.report[aria-pressed=true] { box-shadow: inset 3px 0 #0e62d0; background: #eaf3ff; color: #17549f; }
+.diagnosis { min-width: 0; overflow-wrap: anywhere; }
+.diagnosis > p { margin-bottom: 12px; }
+
 .anr-info { margin-top: 20px; }
 .anr-pre { max-height: 360px; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 "SFMono-Regular", Consolas, monospace; }
 </style>

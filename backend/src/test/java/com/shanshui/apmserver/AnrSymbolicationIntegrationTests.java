@@ -69,6 +69,14 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
     /** 用新实例验证后台重启恢复。 */ @Autowired private org.springframework.context.ApplicationContext context;
 
     /** 建立隔离数据库和现有领域必需迁移。 */
+    /** 隔离库中的实际派生列。 */
+    private static ClickHouseHttpClient client;
+
+    /** 仅读取测试事件的归组。 */
+    private String group(String id) {
+        return client.execute("SELECT fingerprint_version FROM apm.apm_anr_symbolication FINAL WHERE section='main' AND event_id='" + id + "'").trim();
+    }
+
     @DynamicPropertySource
     static void databases(DynamicPropertyRegistry registry) throws Exception {
         var properties = new ClickHouseProperties();
@@ -76,10 +84,10 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
         properties.setUsername("test");
         properties.setPassword("test-only");
         properties.setDatabase("default");
-        var client = new ClickHouseHttpClient(properties);
+        client = new ClickHouseHttpClient(properties);
         for (String name : List.of("008_background_crash_symbolication.sql", "010_crash_diagnostics.sql",
                 "011_native_crash_state.sql", "012_native_symbolication_state.sql", "013_anr_events.sql",
-                "014_anr_symbolication_state.sql")) {
+                "014_anr_symbolication_state.sql", "017_anr_groups.sql")) {
             String ddl;
             try (var stream = AnrSymbolicationIntegrationTests.class.getResourceAsStream("/db/clickhouse/" + name)) {
                 ddl = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
@@ -108,6 +116,8 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
         String specific = upload(session, "1", "specific-build", "Specific");
         ingest("specific", "1", "specific-build");
         ingest("fallback", "1", "other-build");
+        ingest("same-build", "1", "specific-build");
+        assertThat(client.execute("SELECT uniqExact(fingerprint) FROM apm.apm_anr_events FINAL WHERE event_id IN ('specific','fallback','same-build')").trim()).isEqualTo("2");
         mvc.perform(get(detailPath("specific")).session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.mainThreadJava.status").value("pending"));
         for (int i = 0; i < 6; i++) processor.runOnce();
@@ -135,6 +145,7 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
         assertThat(detail(session, "late").path("mainThreadJava").path("symbolFileId").asText()).isEqualTo(lateMapping);
         assertThat(detail(session, "late").path("mainThreadJava").path("text").asText()).contains("Late.run");
 
+        assertThat(group("late")).isEqualTo("anr-v1");
         // 同版本专用文件不可读时报告失败，不使用同版本默认 mapping。
         String brokenMapping = upload(session, "1", "broken-build", "Broken");
         String storageKey = jdbc.queryForObject("SELECT storage_key FROM app_symbol_file WHERE symbol_id=?", String.class,
@@ -158,7 +169,7 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
         // 模拟 ClickHouse 已写入但管理库尚未收到确认，重新创建的发布操作只重放首次字节。
         Instant at = Instant.now();
         UUID originalSource = UUID.fromString(lateMapping);
-        var first = new AnrJavaView("symbolicated", null, "first-result", originalSource, 1, "a".repeat(64), at, null);
+        var first = new AnrJavaView("symbolicated", null, "at demo.Inline.go(X:1)\nat demo.Entry.run(X:2)", originalSource, 1, "a".repeat(64), at, null);
         var publication = publications.register(appId(), "publication-recovery", at, "main", first).orElseThrow();
         states.write(appId(), "publication-recovery", at, "main", AnrSymbolicationPublications.FINAL_VERSION, first);
         var changed = new AnrJavaView("symbolicated", null, "changed-result", UUID.randomUUID(), 2, "b".repeat(64), at, null);
@@ -166,11 +177,22 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
                 .isEqualTo(publication.sha256());
         var restarted = context.getAutowireCapableBeanFactory().createBean(AnrSymbolicationProcessor.class);
         restarted.runOnce();
+        states.write(appId(), "publication-recovery", at, "main", 1, pending);
+        assertThat(group("publication-recovery")).isEqualTo("anr-v1");
+        // 无法消歧、部分还原或仅 trace 还原时不生成正式指纹。
+        for (String id : java.util.List.of("ambiguous", "partial", "only-trace")) {
+            // 固定不同来源的派生文本。
+            var view = new AnrJavaView(id.equals("partial") ? "partial" : "symbolicated", null,
+                    id.equals("ambiguous") ? "at demo.A.run(X:2)\n<OR> at demo.B.run(X:3)" : first.text(),
+                    originalSource, 1, "a".repeat(64), at, null);
+            states.write(appId(), id, at, id.equals("only-trace") ? "trace" : "main", AnrSymbolicationPublications.FINAL_VERSION, view);
+            assertThat(group(id)).isEmpty();
+        }
         assertThat(states.find(appId(), "publication-recovery", "main").orElseThrow()).isEqualTo(first);
         assertThat(jdbc.queryForObject("SELECT pending_payload IS NULL FROM anr_symbolication_publication WHERE app_id=? AND event_id=? AND section='main'",
                 Boolean.class, appId(), "publication-recovery")).isTrue();
         mvc.perform(get("/api/v1/apps/" + appId() + "/anrs/overview").session(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.eventCount").value(5));
+                .andExpect(jsonPath("$.eventCount").value(6));
     }
 
     /** 上传一份合成 mapping 并返回实际文件标识。 */

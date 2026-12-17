@@ -1,28 +1,37 @@
 package com.shanshui.apmserver;
 
 import com.shanshui.apmserver.anr.api.AnrPayload;
-import com.shanshui.apmserver.anr.internal.domain.AnrEvent;
-import com.shanshui.apmserver.anr.internal.persistence.ClickHouseAnrRepository;
 import com.shanshui.apmserver.anr.internal.application.AnrQueryService;
+import com.shanshui.apmserver.anr.internal.domain.AnrEvent;
+import com.shanshui.apmserver.anr.internal.persistence.AnrBackfill;
+import com.shanshui.apmserver.anr.internal.persistence.ClickHouseAnrRepository;
+import com.shanshui.apmserver.anr.internal.persistence.ClickHouseAnrSymbolicationStore;
+import com.shanshui.apmserver.anr.internal.persistence.InMemoryAnrRepository;
+import com.shanshui.apmserver.anr.internal.persistence.InMemoryAnrSymbolicationStore;
 import com.shanshui.apmserver.platform.api.ClickHouseHttpClient;
 import com.shanshui.apmserver.platform.api.ClickHouseProperties;
 import com.shanshui.apmserver.platform.api.EventStoreUnavailableException;
-import com.shanshui.apmserver.platform.api.QueryProperties;
 import com.shanshui.apmserver.platform.api.QueryBudget;
+import com.shanshui.apmserver.platform.api.QueryProperties;
 import com.shanshui.apmserver.platform.api.QueryValidationException;
+import com.shanshui.apmserver.platform.api.StorageProperties;
 import com.shanshui.apmserver.telemetry.api.EventMetadata;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,12 +65,58 @@ class AnrClickHouseIntegrationTests {
         try (var stream = getClass().getResourceAsStream("/db/clickhouse/014_anr_symbolication_state.sql")) {
             client.execute(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
         }
+        // 新库及重复升级均需幂等。
+        for (String name : List.of("014_anr_symbolication_state.sql", "017_anr_groups.sql", "017_anr_groups.sql")) {
+            try (var stream = getClass().getResourceAsStream("/db/clickhouse/" + name)) {
+                for (String sql : new String(stream.readAllBytes(), StandardCharsets.UTF_8).split(";")) {
+                    if (!sql.isBlank()) client.execute(sql);
+                }
+            }
+        }
         properties.setDatabase("apm");
         var repository = new ClickHouseAnrRepository(client, new ObjectMapper());
         UUID appId = UUID.randomUUID();
+        // 旧库同一分区两行，第二行模拟恢复写入后旧版新增的事件。
+        var old = event(appId, "legacy", "at app.Main.run(A:1)");
+        repository.append(old);
+        // 实际哈希分区。
+        int part = Integer.parseInt(client.execute("SELECT _partition_id FROM apm_anr_events LIMIT 1").trim());
+        client.execute("ALTER TABLE apm_anr_events UPDATE fingerprint='' WHERE event_id='legacy' SETTINGS mutations_sync=1");
+        for (String fault : List.of("missing", "mismatch")) {
+            // 注入暂存丢行与设备摘要错误。
+            var faulty = new ClickHouseHttpClient(properties) {
+                /** 截获暂存写入，保留原表不变。 */
+                @Override public String execute(String sql, String body) {
+                    if (sql.startsWith("INSERT INTO apm_anr_events_stage")) {
+                        if (fault.equals("missing")) return "";
+                        body = body.replace("\"device\"", "\"changed\"");
+                    }
+                    return super.execute(sql, body);
+                }
+            };
+            assertThatThrownBy(() -> new AnrBackfill(faulty).run(part, part))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(client.execute("SELECT countIf(fingerprint='') FROM apm_anr_events FINAL").trim()).isEqualTo("1");
+        }
+        // 从失败分区恢复，回退版本仍能读取原文，再次升级不覆盖新增事实。
+        var job = new AnrBackfill(client);
+        job.run(part, part);
+        assertThat(repository.find(appId, "legacy").orElseThrow().payload()).isEqualTo(old.payload());
+        assertThat(client.execute("SELECT fingerprint FROM apm_anr_events FINAL").trim()).isEqualTo(old.baseGroup().fingerprint());
+        // 同分区新身份。
+        String next = client.execute("SELECT toString(number) FROM numbers(10000) WHERE cityHash64(toUUID('" + appId
+                + "'),toString(number))%32=" + part + " LIMIT 1").trim();
+        repository.append(event(appId, next, "app.Main.run(X:5)"));
+        job.run(part, part);
+        assertThat(client.execute("SELECT count(),uniqExact(fingerprint),uniqExact(anonymous_device_id) FROM apm_anr_events FINAL").trim())
+                .isEqualTo("2\t1\t1");
+        repository.append(event(appId, "empty-a", null));
+        repository.append(event(appId, "empty-b", null));
+        repository.append(event(appId, "empty-a", "at demo.A.go(X:1)"));
+        assertThat(client.execute("SELECT uniqExact(fingerprint) FROM apm_anr_events FINAL WHERE fingerprint_version='anr-single-v1'").trim()).isEqualTo("2");
         var initial = eventWithTimeline(appId, "shared-id", "first", "first-handler");
         try (var executor = Executors.newFixedThreadPool(8)) {
-            var calls = java.util.stream.IntStream.range(0, 16)
+            var calls = IntStream.range(0, 16)
                     .mapToObj(index -> executor.submit(() -> repository.append(initial))).toList();
             int accepted = 0;
             int duplicate = 0;
@@ -123,18 +178,18 @@ class AnrClickHouseIntegrationTests {
 
         // 同时间事件和半开时间边界在数据库中完成筛选与分页。
         UUID queryApp = UUID.randomUUID();
-        Instant base = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).minusSeconds(10);
+        Instant base = Instant.now().truncatedTo(ChronoUnit.MILLIS).minusSeconds(10);
         repository.append(eventAt(queryApp, "a", base, "1", "message_timeout", "device-1"));
         repository.append(eventAt(queryApp, "b", base, "1", "message_timeout", "device-1"));
         repository.append(eventAt(queryApp, "c", base.plusMillis(1), "2", "process_error_state", "device-2"));
         repository.append(eventAt(queryApp, "outside", base.plusSeconds(1), "1", "message_timeout", "device-3"));
         repository.append(eventAt(queryApp, "historical", base.minusSeconds(5), "1", "message_timeout", "device-4"));
         // 人为构造跨数据 part 的后到重复，不能让时间筛选先于首次内容去重。
-        client.execute("INSERT INTO apm_anr_events SELECT app_id,event_id,event_time + INTERVAL 5 SECOND,received_time,"
+        client.execute("INSERT INTO apm_anr_events (app_id,event_id,event_time,received_time,first_seen_version,app_version,version_code,device_model,source,anonymous_device_id,metadata_json,payload_json) SELECT app_id,event_id,event_time + INTERVAL 5 SECOND,received_time,"
                 + "first_seen_version - 1,app_version,version_code,device_model,source,anonymous_device_id,metadata_json,payload_json "
                 + "FROM apm_anr_events FINAL WHERE app_id='" + queryApp + "' AND event_id='historical'");
         var query = new AnrQueryService(repository, new QueryProperties(), new ObjectMapper(),
-                new com.shanshui.apmserver.anr.internal.persistence.ClickHouseAnrSymbolicationStore(client, new ObjectMapper(), new QueryProperties()));
+                new ClickHouseAnrSymbolicationStore(client, new ObjectMapper(), new QueryProperties()));
         String from = base.toString();
         String to = base.plusSeconds(1).toString();
         var overview = query.overview(queryApp, from, to, null, null);
@@ -150,8 +205,48 @@ class AnrClickHouseIntegrationTests {
         assertThatThrownBy(() -> query.events(UUID.randomUUID(), from, to, "1", "message_timeout", 1, page.nextCursor(), null))
                 .isInstanceOf(QueryValidationException.class);
         assertThat(query.event(queryApp, "a").anr().mainThreadStack()).isEqualTo("stack-a");
+        comparePages(repository, query, base);
         assertThat(client.overview).doesNotContain("payload_json", "metadata_json");
         assertThat(client.list).doesNotContain("payload_json", "metadata_json");
+    }
+
+    /** 在真实库与内存之间逐页比较六种顺序、跨桶设备和空结果。 */
+    private void comparePages(ClickHouseAnrRepository repository, AnrQueryService query, Instant base) {
+        // 独立对照应用及内存仓库。
+        UUID app = UUID.randomUUID();
+        var memory = new InMemoryAnrRepository(
+                new StorageProperties(),
+                new InMemoryAnrSymbolicationStore());
+        for (int i = 0; i < 126; i++) {
+            // 独立栈和共享设备，每两个问题使用同一时间。
+            var row = eventAt(app, "item-" + i, base.minusSeconds(i / 2 * 120L), "1", "message_timeout", "d" + (i % 5));
+            repository.append(row);
+            memory.append(row);
+        }
+        // 左闭右开，排除 base 的两条。
+        var filter = query.filter(app, base.minusSeconds(8000).toString(), base.toString(), null, null,
+                null, null, null, null, null, null);
+        assertThat(repository.overview(filter).eventCount()).isEqualTo(124);
+        assertThat(repository.trend(filter)).containsExactlyInAnyOrderElementsOf(memory.trend(filter));
+        filter = query.filter(app, base.minusSeconds(300000).toString(), base.plusMillis(1).toString(), null, null,
+                null, null, null, null, null, null);
+        assertThat(query.trend(filter).granularity()).isEqualTo("day");
+        assertThat(repository.overview(filter).deviceCount()).isEqualTo(5);
+        for (String sort : List.of("eventCount", "affectedDeviceCount", "lastSeenAt")) {
+            for (boolean asc : new boolean[]{false, true}) {
+                for (int page = 1; page <= 8; page++) {
+                    // 最后一页 6 个，越界为空且仍有分母。
+                    var actual = repository.issues(filter, page, sort, asc);
+                    assertThat(actual).isEqualTo(memory.issues(filter, page, sort, asc));
+                    assertThat(actual.issues()).hasSize(page < 7 ? 20 : page == 7 ? 6 : 0);
+                }
+            }
+        }
+        // 空窗口。
+        var empty = query.filter(app, base.plusSeconds(1).toString(), base.plusSeconds(2).toString(),
+                null, null, null, null, null, null, null, null);
+        assertThat(query.trend(empty).points()).isEmpty();
+        assertThat(repository.issues(empty, 1, "eventCount", true).issueCount()).isZero();
     }
 
     /** 构造带执行中消息的事件，用于核对 JSON 往返和首次写入。 */
@@ -161,7 +256,7 @@ class AnrClickHouseIntegrationTests {
                 {"status":"ok","reasons":[],"truncated":false,"capturedAt":1234,"history":[],
                  "running":{"type":"running","startOffsetUs":-200000,"wallTimeUs":200000,"count":1}}
                 """);
-        ((tools.jackson.databind.node.ObjectNode) timeline.path("running")).put("handler", handler);
+        ((ObjectNode) timeline.path("running")).put("handler", handler);
         var payload = original.payload();
         return new AnrEvent(original.metadata(), new AnrPayload(payload.source(), payload.mainThreadStack(),
                 payload.mainThreadStackTruncated(), payload.message(), payload.messageWhenMillis(), payload.foreground(),

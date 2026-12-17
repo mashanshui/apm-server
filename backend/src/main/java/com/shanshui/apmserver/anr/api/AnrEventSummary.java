@@ -9,4 +9,8 @@ public record AnrEventSummary(
         /** 应用版本。 */ String appVersion,
         /** 版本编号。 */ Integer versionCode,
         /** 设备型号。 */ String deviceModel,
-        /** Matrix 判定来源。 */ String source) { }
+        /** Matrix 判定来源。 */ String source,
+        /** 构建。 */ String buildId,
+        /** 系统。 */ String osVersion,
+        /** 已脱敏设备标识。 */ String anonymousDeviceId,
+        /** 当前问题。 */ AnrGrouping group) { }

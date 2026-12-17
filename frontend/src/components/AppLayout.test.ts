@@ -180,6 +180,10 @@ describe('AppLayout', () => {
   })
 
   it.each([
+    ['anr-list', 'anr-navigation', '概述'],
+    ['anr-issues', 'anr-navigation', '问题列表'],
+    ['anr-issue-events', 'anr-navigation', '问题列表'],
+    ['anr-event-detail', 'anr-navigation', '问题列表'],
     ['crash-overview', 'crash-navigation', '概述'],
     ['crash-issues', 'crash-navigation', '问题列表'],
     ['crash-issue-events', 'crash-navigation', '问题列表'],
@@ -202,6 +206,35 @@ describe('AppLayout', () => {
     expect(wrapper.get(`[aria-controls="${groupId}"]`).attributes('aria-expanded')).toBe('true')
     expect(wrapper.get(`#${groupId}`).isVisible()).toBe(true)
     expect(wrapper.get(`#${groupId} .router-link-active`).text()).toBe(label)
+  })
+
+  /** 旧事件链接首次选中其他上报会切换路由名称，后续仅更新事件参数。 */
+  it('ANR 详情切换上报保持手动折叠，重新进入或切换应用时展开', async () => {
+    mockedAppApi.list.mockResolvedValue(appFixtures)
+    routeMock.name = 'anr-event-detail'
+    /** 复用同一应用侧栏模拟详情内的路由替换。 */
+    const wrapper = mount(AppLayout, { props: { appId: 'mobile-apm' } })
+    /** ANR 导航开关。 */
+    const toggle = wrapper.get('[aria-controls="anr-navigation"]')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    routeMock.name = 'anr-issue-events'
+    routeMock.query = { eventId: 'second' }
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#anr-navigation .router-link-active').text()).toBe('问题列表')
+    routeMock.query.eventId = 'third'
+    await flushPromises()
+    expect(wrapper.get('#anr-navigation').isVisible()).toBe(false)
+
+    routeMock.name = 'crash-overview'
+    await flushPromises()
+    routeMock.name = 'anr-issue-events'
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    await toggle.trigger('click')
+    await wrapper.setProps({ appId: 'other-apm' })
+    expect(toggle.attributes('aria-expanded')).toBe('true')
   })
 
   /** 报告详情根据来源分别高亮报告列表或泄漏问题。 */

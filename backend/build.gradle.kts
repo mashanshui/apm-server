@@ -85,3 +85,9 @@ tasks.withType<Test> {
         layout.buildDirectory.dir("junit-tmp").get().asFile.mkdirs()
     }
 }
+
+// 维护窗口内独立运行，不启动 Web 服务及后台任务。
+tasks.register<JavaExec>("backfillAnr") {
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.shanshui.apmserver.anr.internal.persistence.AnrBackfill")
+}

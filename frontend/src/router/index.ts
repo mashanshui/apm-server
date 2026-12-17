@@ -78,6 +78,18 @@ const router = createRouter({
       component: () => import('../views/AnrListView.vue'),
     },
     {
+      path: '/apps/:appId/anrs/issues',
+      name: 'anr-issues',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/AnrListView.vue'),
+    },
+    {
+      path: '/apps/:appId/anrs/issues/:fingerprint',
+      name: 'anr-issue-events',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/AnrEventDetailView.vue'),
+    },
+    {
       path: '/apps/:appId/anrs/events/:eventId',
       name: 'anr-event-detail',
       meta: { requiresAuth: true, appContext: true },

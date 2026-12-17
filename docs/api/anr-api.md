@@ -75,15 +75,23 @@ ANR 使用独立事件类型，不计入 Crash 事件。客户端可通过公共
 
 ## 查询
 
-以下接口均使用网页登录会话及应用查看权限：
+以下 GET 接口均需网页登录会话和应用查看权限，路径相对于 `/api/v1/apps/{appId}/anrs`。
 
-| 接口 | 用途 |
+| 路径 | 返回内容 |
 |---|---|
-| `GET /api/v1/apps/{appId}/anrs/overview` | 返回筛选窗口的 `eventCount` 和去重 `deviceCount` |
-| `GET /api/v1/apps/{appId}/anrs/events` | 返回摘要 `events` 和可为空的 `nextCursor` |
-| `GET /api/v1/apps/{appId}/anrs/events/{eventId}` | 返回脱敏原始 `metadata`、`anr` 及两份 Java 还原状态 |
+| `/overview` | `appId`、`from`、`to`、发生次数 `eventCount`、去重设备数 `deviceCount`、问题数 `issueCount` |
+| `/trend` | `granularity` 和 `points`，每点含 UTC 桶起点 `start`、`eventCount`、桶内去重的 `deviceCount` |
+| `/issues` | 全窗口的 `issueCount`、`eventCount`、`deviceCount` 和当前页 `issues` |
+| `/events` | `appId`、`from`、`to`、摘要 `events` 和可为空的 `nextCursor` |
+| `/events/{eventId}` | 当前 `group`、脱敏原始 `metadata`、`anr` 及两份 Java 还原状态 |
 
-概览和列表接受 `from`、`to`（ISO-8601 UTC 时间）、`appVersion` 和 `source`。时间左闭右开，默认以当前时间为结束、向前 24 小时，最长 30 天。列表额外接受 `limit`、`cursor` 和 `timeoutMs`；默认/最大页大小为 50/500，默认/最大超时为 2000/5000 毫秒，均受服务端配置约束。列表按发生时间、事件 ID 降序排列，游标绑定应用、时间窗口和筛选；改变条件后须从首页重新查询。列表摘要包含 `eventId`、`occurredAt`、`appVersion`、`versionCode`、`deviceModel` 和 `source`，不包含诊断正文。
+前四个接口共用毫秒精度的 ISO-8601 UTC 时间窗 `[from,to)`，默认最近 24 小时，最长 30 天。可精确筛选 `appVersion`、`osVersion`、`deviceModel`（各最多 128 字符）、`source`（同上报）及 `fingerprint`（64 位小写十六进制）。`timeoutMs` 默认 2000、最大 5000，以服务端配置为准。窗口不超过 48 小时按小时（`hour`），更长按日（`day`）。仅统计窗口内事件，有数据时补齐空桶，无数据时趋势为空、概述三项均为零。
+
+问题行、上报摘要和详情的 `group` 包含 `fingerprint`、`fingerprintVersion`、`status` 及最多 256 字符的 `summary`。同一应用内，原始关键帧仅在相同版本和构建下临时归组（`anr-tmp-v1/temporary`），可靠还原的主线程可跨版本归组（`anr-v1/formal`），无有效帧则按事件独立保留（`anr-single-v1/single`）。还原后归属可变，原事件链接仍有效。指纹由服务端计算，相似调用路径不能证明根因相同。
+
+问题页示例为 `GET /api/v1/apps/{appId}/anrs/issues?page=1&sortBy=eventCount&order=desc`。正整数 `page` 默认 1，每页 20 条。按 `lastSeenAt`（默认）、`eventCount` 或 `affectedDeviceCount` 全局排序，`order` 为 `asc` 或 `desc`（默认），并列按指纹升序。问题行含上述三个指标和 `group`，临时组另含 `appVersion`、`versionCode` 和 `buildId`。超末页保留总量。次数和设备占比分别用全窗口事件数、全窗口去重设备数作分母，跨问题设备可重复。
+
+仅上报页接受 `limit`（默认 50，最大 500，受配置约束）和 `cursor`。按发生时间、事件 ID 双降序，游标绑定应用、时间窗及全部筛选。摘要含 `eventId`、`occurredAt`、`appVersion`、`versionCode`、`buildId`、`deviceModel`、`osVersion`、脱敏的 `anonymousDeviceId`、`source` 和 `group`，不含诊断正文。未知、重复或混用分页参数返回 400（`INVALID_QUERY`），非法排序或非正页码为 `INVALID_SORT`，非法指纹为 `INVALID_FINGERPRINT`，旧游标或条件不匹配为 `INVALID_CURSOR`，须从首页重新查询。
 
 详情的 `metadata` 包含原事件时间、版本、构建和身份，其中匿名设备 ID 为服务端保存的哈希值。`anr` 返回脱敏后的原文与分区状态。`mainThreadJava` 和 `traceJava` 分别包含 `status`、可选 `reason`、`text`、`symbolFileId`、`symbolFileRevision`、`symbolFileSha256`、`processedAt` 和 `retryAt`；状态为 `pending`、`failed`、`partial`、`symbolicated` 或 `not_applicable`。缺少或等待 mapping 时仍可查询原文。trace 的还原只针对可识别 Java 帧，其余线程、锁和 Native 记录保留原文；实际来源按应用、版本和构建选择，详见[符号表 API](symbol-api.md)。详情响应禁止缓存。
 

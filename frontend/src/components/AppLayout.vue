@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseAnrFilters, anrFiltersToQuery } from '../utils/anrQuery'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../stores/apps'
@@ -27,6 +28,11 @@ const crashQuery = computed(() => props.crashFilters && filtersToQuery(props.cra
 /** 独立控制崩溃子菜单。 */
 const crashExpanded = ref(false)
 /** 详情页也保持 ANR 导航高亮。 */
+const anrExpanded = ref(false)
+/** 仅传递已提交的维度与时间，不带详情身份或分页。 */
+const anrQuery = computed(() => anrActive.value && route.query.from && route.query.to
+  ? anrFiltersToQuery(parseAnrFilters(route.query)) : undefined)
+/** 当前 ANR 页面。 */
 const anrActive = computed(() => String(route.name ?? '').startsWith('anr-'))
 /** 卡顿指标分析页面激活态。 */
 const jankMetricsActive = computed(() => route.name === 'jank-metrics')
@@ -60,17 +66,21 @@ const memoryExpanded = ref(false)
 
 /** 进入子页面或详情时展开所属分组，不干扰另一分组的手动状态。 */
 function expandActiveGroup() {
+  if (anrActive.value) anrExpanded.value = true
   if (crashActive.value) crashExpanded.value = true
   if (jankMetricsActive.value || jankIssuesActive.value) jankExpanded.value = true
   if (memoryMetricsActive.value || memoryLeaksActive.value || memoryReportsActive.value) memoryExpanded.value = true
 }
 
-watch([() => route.name, () => route.query.issueSignature, () => props.appId], expandActiveGroup, { immediate: true })
+/** 旧事件链接和问题详情共用导航位置，切换上报时保留手动折叠状态。 */
+const navigationRoute = computed(() => route.name === 'anr-event-detail' ? 'anr-issue-events' : route.name)
+
+watch([navigationRoute, () => route.query.issueSignature, () => props.appId], expandActiveGroup, { immediate: true })
 
 /** 切换分析分组的展开状态，保留当前页面及查询上下文。 */
-function toggleAnalysisGroup(group: 'crash' | 'jank' | 'memory') {
+function toggleAnalysisGroup(group: 'anr' | 'crash' | 'jank' | 'memory') {
   /** 当前操作的分组状态。 */
-  const expanded = { crash: crashExpanded, jank: jankExpanded, memory: memoryExpanded }[group]
+  const expanded = { anr: anrExpanded, crash: crashExpanded, jank: jankExpanded, memory: memoryExpanded }[group]
   expanded.value = !expanded.value
   console.debug('[AppLayout] 分析导航分组切换', { group, expanded: expanded.value })
 }
@@ -176,19 +186,26 @@ async function logout() {
             <RouterLink class="nav-link" :class="{ 'router-link-active': crashActive && route.name !== 'crash-overview' }"
               :to="{ name: 'crash-issues', params: { appId: props.appId }, query: crashQuery }">问题列表</RouterLink>
           </div>
-          <RouterLink
-            class="nav-link"
-            :class="{ 'router-link-active': anrActive }"
-            :to="{ name: 'anr-list', params: { appId: props.appId } }"
-          >
+          <button type="button" class="nav-link nav-group-toggle" :class="{ 'nav-group-active': anrActive }"
+            :aria-expanded="anrExpanded" aria-controls="anr-navigation" @click="toggleAnalysisGroup('anr')">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
+                <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
               </svg>
             </span>
             <span>ANR</span>
-          </RouterLink>
+            <span class="nav-group-chevron" :class="{ 'is-expanded': anrExpanded }" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </span>
+          </button>
+          <div id="anr-navigation" v-show="anrExpanded" class="nav-submenu">
+            <RouterLink class="nav-link" :class="{ 'router-link-active': route.name === 'anr-list' }"
+              :to="{ name: 'anr-list', params: { appId: props.appId }, query: anrQuery }">概述</RouterLink>
+            <RouterLink class="nav-link" :class="{ 'router-link-active': anrActive && route.name !== 'anr-list' }"
+              :to="{ name: 'anr-issues', params: { appId: props.appId }, query: anrQuery }">问题列表</RouterLink>
+          </div>
           <button
             type="button"
             class="nav-link nav-group-toggle"

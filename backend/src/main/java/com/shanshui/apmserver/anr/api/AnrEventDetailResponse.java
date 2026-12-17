@@ -7,4 +7,4 @@ public record AnrEventDetailResponse(
         /** 原事件元数据。 */ EventMetadata metadata,
         /** 不可变的 ANR 现场。 */ AnrPayload anr,
         /** 主线程 Java 还原状态。 */ AnrJavaView mainThreadJava,
-        /** 系统 trace 中 Java 帧的还原状态。 */ AnrJavaView traceJava) { }
+        /** 系统 trace 中 Java 帧的还原状态。 */ AnrJavaView traceJava, /** 当前问题。 */ AnrGrouping group) { }

@@ -13,6 +13,7 @@ export function parseAnrFilters(query: LocationQuery, now = Date.now()): AnrFilt
   return {
     from: parseTime(value('from'), now - 24 * 60 * 60 * 1000),
     to: parseTime(value('to'), now),
+    osVersion: value('osVersion').trim(), deviceModel: value('deviceModel').trim(),
     appVersion: value('appVersion').trim(),
     source: source === 'message_timeout' || source === 'process_error_state' ? source : '',
   }
@@ -21,6 +22,8 @@ export function parseAnrFilters(query: LocationQuery, now = Date.now()): AnrFilt
 /** 仅输出服务端支持且非空的筛选。 */
 export function anrFiltersToQuery(filters: AnrFilters): LocationQueryRaw {
   return { from: filters.from, to: filters.to, ...(filters.appVersion ? { appVersion: filters.appVersion } : {}),
+    ...(filters.osVersion ? { osVersion: filters.osVersion } : {}),
+    ...(filters.deviceModel ? { deviceModel: filters.deviceModel } : {}),
     ...(filters.source ? { source: filters.source } : {}) }
 }
 
@@ -29,4 +32,15 @@ export function anrSourceLabel(source: string | null | undefined): string {
   if (source === 'message_timeout') return '主线程消息超时'
   if (source === 'process_error_state') return '系统进程错误状态'
   return '未知来源'
+}
+
+/** 只恢复合法页码和排序字段。 */
+export function anrPage(query: LocationQuery): import('../types/anr').AnrPage {
+  /** 页码必须在后端正整数范围。 */
+  const page = Number(query.page)
+  return {
+    page: Number.isInteger(page) && page > 0 && page <= 2147483647 ? page : 1,
+    sortBy: query.sortBy === 'eventCount' || query.sortBy === 'affectedDeviceCount' ? query.sortBy : 'lastSeenAt',
+    order: query.order === 'asc' ? 'asc' : 'desc',
+  }
 }

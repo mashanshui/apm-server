@@ -2,6 +2,9 @@ import type { CrashDiagnostics } from './crashDiagnostics'
 
 /** 当前筛选绑定的查询条件。 */
 export interface AnrFilters {
+  /** Android 版本。 */ osVersion?: string
+  /** 设备型号。 */ deviceModel?: string
+  /** 仅详情查询使用。 */ fingerprint?: string
   /** 包含的起始时间。 */ from: string
   /** 不包含的结束时间。 */ to: string
   /** 可选应用版本。 */ appVersion: string
@@ -10,6 +13,7 @@ export interface AnrFilters {
 
 /** 当前筛选范围内的事件和去重设备数量。 */
 export interface AnrOverview {
+  /** 当前问题数。 */ issueCount: number
   /** 应用 ID。 */ appId: string
   /** 包含的起始时间。 */ from: string
   /** 不包含的结束时间。 */ to: string
@@ -19,6 +23,10 @@ export interface AnrOverview {
 
 /** 列表中的有限事件摘要。 */
 export interface AnrEventSummary {
+  /** 当前归组。 */ group: AnrGroup
+  /** 系统。 */ osVersion: string
+  /** 构建。 */ buildId: string
+  /** 已脱敏标识。 */ anonymousDeviceId: string
   /** 原事件 ID。 */ eventId: string
   /** 原发生时间。 */ occurredAt: string
   /** 应用版本。 */ appVersion: string
@@ -81,6 +89,7 @@ export interface AnrJavaView {
 
 /** 单个 ANR 的原始身份和现场。 */
 export interface AnrEventDetail {
+  /** 当前归组。 */ group: AnrGroup
   /** 原事件元数据。 */ metadata: {
     eventId: string; occurredAt: string; receivedAt: string; packageName: string; appVersion: string
     versionCode: number | null; buildId: string; osVersion: string; deviceModel: string
@@ -95,4 +104,27 @@ export interface AnrEventDetail {
   }
   /** 主线程 Java 还原状态。 */ mainThreadJava: AnrJavaView
   /** trace 中 Java 帧还原状态。 */ traceJava: AnrJavaView
+}
+
+/** 脱敏归组。 */
+export interface AnrGroup {
+  /** 问题键。 */ fingerprint: string
+  /** 规则版本。 */ fingerprintVersion: string
+  /** 归组状态。 */ status: 'temporary' | 'formal' | 'single'
+  /** 首帧或固定提示。 */ summary: string
+}
+/** 允许全局排序的列。 */
+export type AnrSort = 'eventCount' | 'affectedDeviceCount' | 'lastSeenAt'
+/** 已提交分页。 */
+export interface AnrPage { page: number; sortBy: AnrSort; order: 'asc' | 'desc' }
+/** 同一窗口的问题和分母。 */
+export interface AnrIssues extends Pick<AnrOverview, 'issueCount' | 'deviceCount' | 'eventCount'> {
+  /** 当前页。 */
+  issues: Array<{ group: AnrGroup; lastSeenAt: string; eventCount: number; affectedDeviceCount: number
+    appVersion?: string; versionCode?: number; buildId?: string }>
+}
+/** UTC 时间桶。 */
+export interface AnrTrend {
+  /** 粒度。 */ granularity: 'hour' | 'day'
+  /** 时间序列。 */ points: Array<{ start: string; eventCount: number; deviceCount: number }>
 }

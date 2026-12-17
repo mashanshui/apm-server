@@ -1,6 +1,7 @@
 package com.shanshui.apmserver.anr.internal.persistence;
 
 import com.shanshui.apmserver.anr.api.AnrJavaView;
+import com.shanshui.apmserver.anr.internal.domain.AnrGroup;
 import com.shanshui.apmserver.anr.internal.port.AnrSymbolicationStore;
 import com.shanshui.apmserver.platform.api.ClickHouseHttpClient;
 import com.shanshui.apmserver.platform.api.EventStoreUnavailableException;
@@ -15,6 +16,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.UUID;
@@ -66,9 +68,12 @@ public class ClickHouseAnrSymbolicationStore implements AnrSymbolicationStore {
             row.put("event_time", TIME.format(occurredAt));
             row.put("state_version", version);
             row.put("view_json", mapper.writeValueAsString(view));
+            // 正式归组随同一固定版本发布，重放不依赖当前 mapping。
+            AnrGroup.restored(appId, section, view)
+                    .ifPresent(group -> group.project(row));
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest((appId + ":" + eventId + ":" + section + ":" + version).getBytes(StandardCharsets.UTF_8));
-            String token = java.util.HexFormat.of().formatHex(hash);
+            String token = HexFormat.of().formatHex(hash);
             client.execute("INSERT INTO apm_anr_symbolication SETTINGS insert_deduplication_token='" + token
                     + "' FORMAT JSONEachRow", mapper.writeValueAsString(row));
         } catch (EventStoreUnavailableException failure) {

@@ -299,6 +299,32 @@ class AnrIngestionApiTests extends AppIngestApiTestSupport {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.events[0].eventId").value("a"));
         mvc.perform(get(base + "/events").session(session).param("appVersion", "2").param("cursor", cursor))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CURSOR"));
+        // 默认窗口、全维筛选、重复参数与非法组合。
+        mvc.perform(get(base + "/overview").session(session).param("osVersion", "35").param("deviceModel", "synthetic"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.issueCount").value(2));
+        for (String suffix : List.of("issues?page=0", "issues?page=2147483648", "issues?sortBy=source",
+                "issues?order=up", "issues?page=1&page=2", "issues?page=1&cursor=x", "events?page=1",
+                "events?cursor=bad", "overview?fingerprint=no", "trend?from=2020-01-01T00:00:00Z")) {
+            mvc.perform(get(base + "/" + suffix).session(session)).andExpect(status().isBadRequest());
+        }
+        // 指纹切换后不可复用其他范围游标。
+        String fp = mapper.readTree(result.getResponse().getContentAsByteArray()).path("events").get(0)
+                .path("group").path("fingerprint").asText();
+        mvc.perform(get(base + "/events").session(session).param("appVersion", "1").param("fingerprint", fp).param("cursor", cursor))
+                .andExpect(status().isBadRequest());
+        var grouped = mvc.perform(get(base + "/events").session(session).param("fingerprint", fp).param("limit", "1"))
+                .andExpect(status().isOk()).andReturn();
+        // 同一毫秒继续取下一条。
+        String next = mapper.readTree(grouped.getResponse().getContentAsByteArray()).path("nextCursor").asText();
+        mvc.perform(get(base + "/events").session(session).param("fingerprint", fp).param("cursor", next))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.events[0].eventId").value("a"));
+        mvc.perform(get(base + "/events/a").session(session)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.group.fingerprint").value(fp));
+        for (String endpoint : List.of("issues", "overview", "events", "trend")) {
+            mvc.perform(get("/api/v1/apps/" + java.util.UUID.randomUUID() + "/anrs/" + endpoint).session(session))
+                    .andExpect(status().isNotFound());
+        }
         mvc.perform(get(base + "/events/a").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.metadata.processId").value("11111111-1111-4111-8111-111111111111"))
                 .andExpect(jsonPath("$.anr.trace.text").value("trace-a"));
