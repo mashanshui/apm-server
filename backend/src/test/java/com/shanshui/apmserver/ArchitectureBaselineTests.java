@@ -23,7 +23,7 @@ class ArchitectureBaselineTests {
 
     private static final String ROOT = "com.shanshui.apmserver.";
     private static final Set<String> MODULES = Set.of(
-            "bootstrap", "identity", "telemetry", "ingest", "crash", "jank", "memory", "anr", "symbol", "platform", "agentquery", "agent", "sdkconfig", "useranalysis");
+            "bootstrap", "identity", "telemetry", "ingest", "crash", "jank", "memory", "anr", "symbol", "platform", "agentquery", "agent", "sdkconfig", "useranalysis", "health");
     /** 新增 agent 与 sdkconfig 域后超过 Map.of 的十项上限，使用等价的条目构造。 */
     private static final Map<String, Set<String>> ALLOWED_DEPENDENCIES = Map.ofEntries(
             Map.entry("bootstrap", Set.of("identity", "telemetry", "ingest", "crash", "jank", "memory", "symbol", "platform")),
@@ -38,6 +38,7 @@ class ArchitectureBaselineTests {
             Map.entry("agentquery", Set.of("identity", "crash", "jank", "memory", "platform")),
             Map.entry("agent", Set.of("identity", "crash", "symbol", "telemetry", "platform")),
             Map.entry("useranalysis", Set.of("identity", "platform")),
+            Map.entry("health", Set.of("identity", "platform")),
             Map.entry("sdkconfig", Set.of("identity", "platform")),
             Map.entry("platform", Set.of()));
 

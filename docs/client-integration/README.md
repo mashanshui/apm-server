@@ -6,6 +6,12 @@
 
 ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-collection.md) 操作。以下初始化和 App Key 步骤适用于上报能力。
 
+## 前台活跃与监控覆盖
+
+先部署支持 [v2 观测](../api/health-overview-api.md) 的接收端及 018 表。使用含此能力的聚合 SDK，在获得授权后于 Application.onCreate 调用 `PerformanceSdk.initialize(application, appKey, PerformanceConfig(healthEnabled = true))`，保留宿主已有服务地址和监控配置。该本地开关默认关闭，独立于 Crash。延迟初始化只能观察后续可见回调。
+
+后台初始化只记启动，首次可见再记活跃。检查总览时先核对版本和上海日期，再看监控是否实际生效。关闭实例会保留待发文件，撤回授权时调用实例的 `revokeHealth()`，并在后续初始化保持关闭。只关闭开关不能代替撤权清理。重试规则见 [Android 队列](../../android/docs/knowledge-base/08-网络通信与持久化队列.md)。
+
 ## 使用现有 SDK
 
 1. 在网页创建应用，填写实际 Android application ID，由应用 `OWNER`/`ADMIN` 在设置页取得 App Key。
@@ -46,7 +52,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 
 ## 批量响应与队列确认
 
-本节适用于 Crash、启动、场景 FPS、前台挂起、内存峰值和 ANR 的 `POST /ingest/v1/batches`。JSON 使用 v2 信封；Android SDK 自建网络会话的所有 JSON 批次统一使用 gzip，包括小批次和压缩后变大的批次，不设阈值、不回退普通 JSON。宿主完整提供的外部 OkHttp/Retrofit 会话由宿主管理传输策略。原始事件仍以 JSON 持久化并按未压缩大小分批，压缩仅发生于后台发送前；准备失败保留原事件，继续原有重试。服务端仍接受普通 JSON，精确编码与资源限制见[公共批次传输契约](../api/crash-api.md#内容编码与大小限制)。ZIP 和 multipart 使用各自的确认规则。
+本节适用于前台观测、Crash、启动、场景 FPS、前台挂起、内存峰值和 ANR 的 `POST /ingest/v1/batches`。JSON 使用 v2 信封；Android SDK 自建网络会话的所有 JSON 批次统一使用 gzip，包括小批次和压缩后变大的批次，不设阈值、不回退普通 JSON。宿主完整提供的外部 OkHttp/Retrofit 会话由宿主管理传输策略。原始事件仍以 JSON 持久化并按未压缩大小分批，压缩仅发生于后台发送前；准备失败保留原事件，继续原有重试。服务端仍接受普通 JSON，精确编码与资源限制见[公共批次传输契约](../api/crash-api.md#内容编码与大小限制)。ZIP 和 multipart 使用各自的确认规则。
 
 前台挂起汇总是服务端支持的批次类型，当前 Android SDK 没有对应采集上传实现；该类型的 gzip 以合成协议验证，不代表已增加客户端采集能力。
 

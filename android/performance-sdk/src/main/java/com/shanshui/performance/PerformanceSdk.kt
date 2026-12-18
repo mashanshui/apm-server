@@ -234,6 +234,15 @@ class PerformanceSdk private constructor(
     /** 已生效的组合配置。 */
     private val config: PerformanceConfig,
 ) : Closeable {
+    /** 独立于故障采集的主进程观测。 */
+    private var health: HealthReporter? = null
+
+    /** 撤回当前授权并异步清除持久化观测。 */
+    fun revokeHealth() {
+        health?.stop(true)
+        health = null
+    }
+
     /** 防止重复关闭。 */
     private val closed = AtomicBoolean(false)
 
@@ -295,6 +304,7 @@ class PerformanceSdk private constructor(
     /** 异步刷新所有已启动功能的上传队列。 */
     fun flushAsync() {
         if (closed.get()) return
+        health?.flush()
         crashComponent.value?.flushAsync()
         anrComponent.value?.flushAsync()
         jankComponent.value?.flushAsync()
@@ -304,6 +314,7 @@ class PerformanceSdk private constructor(
     /** 关闭全部组件和共享传输会话；重复调用安全。 */
     override fun close() {
         if (closed.compareAndSet(false, true)) {
+            health?.stop(false)
             PerformanceRuntimeRegistry.close()
             instance.compareAndSet(this, null)
         }
@@ -365,6 +376,8 @@ class PerformanceSdk private constructor(
                         "PerformanceSdk is already initialized with a different appKey or config",
                     )
                 }
+                // 主进程 SDK 初始化起点。
+                val initializedAt = System.currentTimeMillis()
                 val session = try {
                     dependencies.createSession(config.service.toNetworkConfig(normalizedAppKey))
                 } catch (throwable: Throwable) {
@@ -483,6 +496,16 @@ class PerformanceSdk private constructor(
                     appKeyFingerprint = fingerprint(normalizedAppKey),
                     config = config,
                 )
+                // 主进程身份由 core 判定，子进程或无法识别时两个 ID 不相等。
+                if (eventContext.runtimeIdentity.run { observesMain(config.healthEnabled, sessionId, processId) }) {
+                    sdk.health = runCatching {
+                        HealthReporter(application, eventContext, session,
+                            healthStates(mergedConfig, effectiveConfig, crash.value?.jvmInstalled == true,
+                                crash.value?.nativeInstalled == true, sdk.anrInitResult.status == AnrInitStatus.READY),
+                            fingerprint(session.config.baseUrl + "|" + normalizedAppKey)
+                        ).also { it.start(initializedAt) }
+                    }.onFailure { Log.w("Health", "健康观测初始化失败") }.getOrNull()
+                }
                 instance.set(sdk)
                 return sdk
             }

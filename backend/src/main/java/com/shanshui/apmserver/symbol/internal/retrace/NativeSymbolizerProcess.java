@@ -72,7 +72,8 @@ public class NativeSymbolizerProcess {
             /** 统一的超量标志，任一输出触限立即终止进程。 */
             var overflow = new AtomicBoolean();
             var running = process;
-            try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            // 三个阻塞管道独立调度，避免读流占满虚拟线程载体后标准输入无法送达。
+            try (var workers = Executors.newFixedThreadPool(3)) {
                 try {
                     var stdout = CompletableFuture.supplyAsync(() -> readBounded(running.getInputStream(), STDOUT_LIMIT, true, overflow, running), workers);
                     var stderr = CompletableFuture.supplyAsync(() -> readBounded(running.getErrorStream(), STDERR_LIMIT, false, overflow, running), workers);

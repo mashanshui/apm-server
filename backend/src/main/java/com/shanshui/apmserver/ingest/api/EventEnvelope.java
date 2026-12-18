@@ -36,7 +36,28 @@ public record EventEnvelope(
         FrameSceneSummaryPayload frameSceneSummary,
         ForegroundSuspensionSummaryPayload foregroundSuspensionSummary,
         MemoryPeakSummaryPayload memoryPeakSummary,
-        AnrPayload anr) {
+        AnrPayload anr,
+        /** 主进程观测载荷。 */
+        Health health) {
+
+    /** 采集时冻结的模块状态。 */
+    public record Health(String kind, String jvm, @com.fasterxml.jackson.annotation.JsonProperty("native") String nativeState, String anr) {}
+    /** 保留已有批次调用方的完整构造方式。 */
+    public EventEnvelope(Integer schemaVersion, String eventId, String eventType, Long occurredAt,
+                         String sessionId, String processId, String anonymousDeviceId, String packageName,
+                         String appVersion, Integer versionCode, String buildId, String environment, String channel,
+                         String osVersion, String deviceModel, String networkType, Map<String, Object> measurements,
+                         Map<String, Object> attributes, CrashPayload crash, JankPayload jank,
+                         FrameSceneSummaryPayload frameSceneSummary,
+                         ForegroundSuspensionSummaryPayload foregroundSuspensionSummary,
+                         MemoryPeakSummaryPayload memoryPeakSummary, AnrPayload anr) {
+        this(schemaVersion, eventId, eventType, occurredAt, sessionId, processId, anonymousDeviceId,
+                packageName, appVersion, versionCode, buildId, environment, channel, osVersion, deviceModel,
+                networkType, measurements, attributes, crash, jank, frameSceneSummary,
+                foregroundSuspensionSummary, memoryPeakSummary, anr, null);
+    }
+
+
 
     /** 保留已有批次调用方的完整构造方式。 */
     public EventEnvelope(Integer schemaVersion, String eventId, String eventType, Long occurredAt,

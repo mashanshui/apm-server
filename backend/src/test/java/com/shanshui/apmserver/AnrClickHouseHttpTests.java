@@ -61,7 +61,7 @@ class AnrClickHouseHttpTests extends AppIngestApiTestSupport {
         var client = new ClickHouseHttpClient(properties);
         for (String name : List.of("008_background_crash_symbolication.sql", "010_crash_diagnostics.sql",
                 "011_native_crash_state.sql", "012_native_symbolication_state.sql", "013_anr_events.sql",
-                "014_anr_symbolication_state.sql", "017_anr_groups.sql")) {
+                "014_anr_symbolication_state.sql", "017_anr_groups.sql","018_health_observations.sql")) {
             executeMigration(client, name);
         }
         executeMigration(client, "006_memory_leak_reports.sql");
@@ -205,5 +205,42 @@ class AnrClickHouseHttpTests extends AppIngestApiTestSupport {
                 .file(new MockMultipartFile("metadata", "metadata.json", "application/json", metadata.getBytes(StandardCharsets.UTF_8)))
                 .file(new MockMultipartFile("report", "report.json", "application/json", report.getBytes(StandardCharsets.UTF_8)))
                 .header("X-App-Key", appKey())).andExpect(status().isOk()).andExpect(jsonPath("$.status").value(expected));
+    }
+
+    /** 两类主进程观测混合一个非法载荷，复核授权、重复及有效分母。 */
+    @Test
+    void healthBatchPreservesValidSiblings() throws Exception {
+        resetAppCredential("com.example.health");
+        // 固定在昨天中午。
+        long day = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1)
+                .atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
+        // 独立生成请求事件，重放时保持原始字节。
+        String event = """
+                {"schemaVersion":2,"eventId":"%s","eventType":"health_observation","occurredAt":%d,
+                "sessionId":"11111111-1111-4111-8111-111111111111","processId":"11111111-1111-4111-8111-111111111111",
+                "anonymousDeviceId":"22222222-2222-4222-8222-222222222222","packageName":"com.example.health",
+                "appVersion":"1","versionCode":1,"buildId":"build","environment":"test","channel":"test",
+                "osVersion":"35","deviceModel":"phone","health":{"kind":"%s","jvm":"enabled","native":"failed","anr":"enabled"}}
+                """;
+        // 第三项应逐条拒绝。
+        String body = "{\"requestId\":\"h\",\"events\":[" + String.join(",",List.of("start","foreground","bad").stream()
+                .map(kind -> event.formatted(java.util.UUID.randomUUID(),day+43200000,kind)).toList())+"]}";
+        for (String field : List.of("accepted","duplicate")) {
+            mvc.perform(post("/ingest/v1/batches").header("X-App-Key",appKey()).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$."+field).value(2)).andExpect(jsonPath("$.rejected").value(1));
+        }
+        // 只有当前应用成员可访问。
+        String url = "/api/v1/apps/"+appId()+"/health-overview?from="+day+"&to="+(day+86400000);
+        mvc.perform(get(url).header("X-App-Key",appKey())).andExpect(status().isUnauthorized());
+        // 登录应用所有者。
+        var session = (MockHttpSession) mvc.perform(post("/api/v1/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"test@example.com\",\"password\":\"Test-password-123!\"}")).andReturn().getRequest().getSession(false);
+        mvc.perform(get(url).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.metrics.crash.deviceRate.status").value("denominator_insufficient"))
+                .andExpect(jsonPath("$.summary.metrics.jvm.deviceRate.value").value(0.0))
+                .andExpect(jsonPath("$.summary.starts").value(1)).andExpect(jsonPath("$.summary.activeDevices").value(1));
+        mvc.perform(get(url+"&appVersion=other").session(session)).andExpect(jsonPath("$.summary.starts").value(0));
+        members.deleteAll();
+        mvc.perform(get(url).session(session)).andExpect(status().isNotFound());
     }
 }

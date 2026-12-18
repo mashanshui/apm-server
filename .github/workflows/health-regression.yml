@@ -1,0 +1,25 @@
+name: 应用总览跨端回归
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    # 受控、隔离执行器预装 Java 21、Android SDK、Docker、Node 和本地 Maven 制品。
+    runs-on: [self-hosted, apm-ci]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 运行跨端回归
+        run: bash scripts/test-health.sh
+      - name: 保存脱敏回归报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-regression
+          path: backend/build/health-reports/
+          retention-days: 7

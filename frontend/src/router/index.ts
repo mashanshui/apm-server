@@ -24,6 +24,12 @@ const router = createRouter({
       component: () => import('../views/AppCreateView.vue'),
     },
     {
+      path: '/apps/:appId/overview',
+      name: 'health-overview',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/HealthOverviewView.vue'),
+    },
+    {
       path: '/apps/:appId/user-analysis',
       name: 'user-analysis',
       meta: { requiresAuth: true, appContext: true },

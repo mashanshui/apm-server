@@ -63,6 +63,11 @@ class CrashHandle internal constructor(
     /** 实际 Crash reporter。 */
     private val reporter: CrashReporter,
 ) : Closeable {
+    /** JVM 实际安装结果。 */
+    val jvmInstalled get() = reporter.jvmInstalled
+    /** Native 实际安装结果。 */
+    val nativeInstalled get() = reporter.nativeInstalled
+
     /** 返回当前待上传事件数量。 */
     fun pendingEventCount(): Int = reporter.pendingEventCount()
 

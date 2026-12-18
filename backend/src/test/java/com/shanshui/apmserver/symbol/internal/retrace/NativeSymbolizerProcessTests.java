@@ -24,7 +24,7 @@ class NativeSymbolizerProcessTests {
         var runner = new NativeSymbolizerProcess();
         var echo = script("exec cat");
         var ok = runner.run(echo, root, List.of(), "0x123\n".getBytes(StandardCharsets.UTF_8), Duration.ofSeconds(2));
-        assertTrue(ok.successful());
+        assertTrue(ok.successful(), ok.reason());
         assertEquals("0x123\n", new String(ok.output(), StandardCharsets.UTF_8));
         assertEquals("native_tool_unavailable", runner.run(root.resolve("missing"), root, List.of(), new byte[0], Duration.ofSeconds(1)).reason());
         var failed = runner.run(script("echo secret >&2; exit 7"), root, List.of(), new byte[0], Duration.ofSeconds(2));

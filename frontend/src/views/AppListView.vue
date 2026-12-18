@@ -49,10 +49,12 @@ function roleLabel(role: App['role']) {
   return { OWNER: 'Owner', ADMIN: 'Admin', DEVELOPER: 'Developer', VIEWER: 'Viewer' }[role]
 }
 
-/** 进入指定应用的 Crash 概览工作区。 */
+/** 进入应用总览，发布回退时可切回原 Crash 工作区。 */
 function openApp(appId: string) {
   console.debug('[AppListView] 进入应用分析工作区', { appId })
-  void router.push({ name: 'crash-overview', params: { appId } })
+  // 回退仅改变默认入口，保留已有专项深链。
+  const name = import.meta.env.VITE_HEALTH_HOME === 'false' ? 'crash-overview' : 'health-overview'
+  void router.push({ name, params: { appId } })
 }
 </script>
 

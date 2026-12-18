@@ -240,7 +240,7 @@ class MemoryMetricsTests {
         var jankRepository = new InMemoryJankEventRepository(storage);
         var jankProcessor = new JankMetricEventProcessor(new JankMetricEventValidator(properties, new ObjectMapper()),
                 new JankSanitizer(properties), new JankWriteCoordinator(jankRepository));
-        var memoryProcessor = new MemoryEventProcessor(new MemoryEventValidator(properties, new ObjectMapper()),
+        var memoryProcessor = new MemoryEventProcessor(new MemoryEventValidator(properties, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC)),
                 new MemorySanitizer(properties), new MemoryWriteCoordinator(memoryRepository));
         var metrics = new MicrometerTelemetryMetrics(new SimpleMeterRegistry());
         return new BatchIngestionService(crashProcessor, jankProcessor, memoryProcessor, metrics, metrics, metrics);

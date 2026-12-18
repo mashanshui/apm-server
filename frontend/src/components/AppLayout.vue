@@ -103,6 +103,8 @@ function switchApp(event: Event) {
   /** 最终路由跳转目标。 */
   const target = anrActive.value
     ? { name: 'anr-list', params: { appId: nextAppId } }
+    : route.name === 'health-overview'
+    ? { name: 'health-overview', params: { appId: nextAppId } }
     : route.name === 'user-analysis'
     ? { name: 'user-analysis', params: { appId: nextAppId } }
     : route.name === 'app-sdk-config'
@@ -166,6 +168,13 @@ async function logout() {
 
         <template v-if="props.appId">
           <p class="nav-group-label nav-group-spaced">应用分析</p>
+          <RouterLink class="nav-link" :to="{ name: 'health-overview', params: { appId: props.appId } }">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z"/>
+              </svg>
+            </span>应用总览
+          </RouterLink>
           <button type="button" class="nav-link nav-group-toggle" :class="{ 'nav-group-active': crashActive }"
             :aria-expanded="crashExpanded" aria-controls="crash-navigation" @click="toggleAnalysisGroup('crash')">
             <span class="nav-icon" aria-hidden="true">

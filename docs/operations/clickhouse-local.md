@@ -42,7 +42,7 @@ docker run -d `
 
 ## 空库初始化与已有数据边界
 
-当前源码需要完整的 `001～017` 结构，不能只执行 Crash 的 `001`。仅对确认无业务数据的新库，按以下顺序执行：
+当前源码需要完整的 `001～018` 结构，不能只执行 Crash 的 `001`。仅对确认无业务数据的新库，按以下顺序执行：
 
 ```powershell
 # 严格按版本排序；004 会校验十张受影响业务表为空并删除重建对象。
@@ -63,7 +63,8 @@ $schemaFiles = @(
   "014_anr_symbolication_state.sql",
   "015_user_analysis.sql",
   "016_unify_report_device_digest.sql",
-  "017_anr_groups.sql"
+  "017_anr_groups.sql",
+  "018_health_observations.sql"
 )
 
 # 任一步失败立即停止，不继续执行后续迁移。
@@ -85,6 +86,8 @@ docker exec apm-clickhouse clickhouse-client `
 ```
 
 **已有数据卷**先备份，核对现有结构和已执行版本，按[后端迁移说明](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#clickhouse-增量升级)处理缺失版本。禁止重跑全套初始化。004 会检查并重建受影响的表，不得靠清空表绕过检查。
+
+**应用总览** 已完成 017 的库备份后单独执行 018，核对 apm_health_observation 的分区、排序键与 30 天 TTL，再启动后端。旧启动数据无需补算。
 
 **存量 ANR** 在执行 017 前先备份并停写，按[归组升级](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#anr-问题归组升级)补算和复核，不能仅添加列就恢复服务。
 

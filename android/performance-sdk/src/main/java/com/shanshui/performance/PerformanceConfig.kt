@@ -125,4 +125,6 @@ data class PerformanceConfig(
     val memory: MemoryConfig = MemoryConfig(),
     /** Activity 泄漏配置。 */
     val memoryLeak: MemoryLeakConfig = MemoryLeakConfig(),
+    /** 取得授权后独立采集主进程健康观测。 */
+    val healthEnabled: Boolean = false,
 )

@@ -54,6 +54,11 @@ internal class CrashReporter private constructor(
     /** 此 reporter 安装成功的 Native 所有权。 */
     private var nativeHandle: NativeCaptureHandle? = null
 
+    /** 当前 JVM 处理器是否已安装。 */
+    val jvmInstalled get() = Thread.getDefaultUncaughtExceptionHandler() === uncaughtExceptionHandler
+    /** Native 安装成功才保留句柄。 */
+    val nativeInstalled get() = nativeHandle != null
+
     /** 只在发生异常的线程取得系统 TID，不能用 Java 线程 ID 代替。 */
     private val uncaughtExceptionHandler = CrashExceptionHandler(
         capture = ::captureAndFlush,

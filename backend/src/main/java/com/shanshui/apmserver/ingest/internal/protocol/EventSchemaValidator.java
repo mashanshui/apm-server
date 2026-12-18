@@ -22,7 +22,7 @@ public class EventSchemaValidator {
             "schemaVersion", "eventId", "eventType", "occurredAt", "sessionId", "processId", "anonymousDeviceId",
             "packageName", "appVersion", "versionCode", "buildId", "environment", "channel", "osVersion",
             "deviceModel", "networkType", "measurements", "attributes", "crash", "jank",
-            "frameSceneSummary", "foregroundSuspensionSummary", "memoryPeakSummary", "anr");
+            "frameSceneSummary", "foregroundSuspensionSummary", "memoryPeakSummary", "anr", "health");
     /** ANR 核心信息及其独立诊断分区。 */
     private static final Set<String> ANR_FIELDS = Set.of("source", "mainThreadStack", "mainThreadStackTruncated",
             "message", "messageWhenMillis", "foreground", "cgroup", "anrInfo", "trace", "diagnostics", "dispatchTimeline");
@@ -108,6 +108,12 @@ public class EventSchemaValidator {
         validateSuspension(event.get("foregroundSuspensionSummary"));
         validateMemory(event.get("memoryPeakSummary"));
         validateAnr(event.get("anr"));
+        // 只开放固定状态字段，避免透传任意扩展。
+        JsonNode health = event.get("health");
+        if (health != null && !health.isNull()) {
+            requireObject(health, "health");
+            rejectUnknown(health, Set.of("kind", "jvm", "native", "anr"), "health");
+        }
     }
 
     /** 检查 ANR 字段的 JSON 类型和白名单，具体语义按事件处理。 */

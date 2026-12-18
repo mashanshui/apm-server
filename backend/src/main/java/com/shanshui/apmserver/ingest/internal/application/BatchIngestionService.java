@@ -38,6 +38,9 @@ public class BatchIngestionService implements EventIngestionService {
 
     /** 接收失败只记录安全类别和数量。 */
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BatchIngestionService.class);
+    /** Spring 接收入口使用独立观测存储。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private HealthObservationStore observations;
     private final CrashEventProcessing crashProcessor;
     private final JankMetricEventProcessing jankMetricProcessor;
     private final MemoryEventProcessing memoryProcessor;
@@ -192,6 +195,9 @@ public class BatchIngestionService implements EventIngestionService {
 
     /** 按事件类型分派，互斥载荷错误只拒绝对应事件。 */
     private SignalIngestResult processEvent(java.util.UUID appId, EventEnvelope event, Instant receivedAt) {
+        if (event != null && (event.health() != null || "health_observation".equals(event.eventType()))) {
+            return observations.append(appId, event, receivedAt);
+        }
         // ANR 载荷与其他事件载荷互斥，不能静默丢弃。
         if (event != null && event.anr() != null && !"anr".equals(event.eventType())) {
             throw new EventValidationException(List.of(new ValidationIssue("INVALID_ANR_PAYLOAD", "ANR 载荷必须匹配事件类型")));

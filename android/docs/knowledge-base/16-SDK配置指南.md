@@ -104,6 +104,8 @@ val performance = PerformanceSdk.initialize(
 
 ## 3. 默认配置
 
+聚合入口的 `healthEnabled` 默认为 false，仅宿主可开启，不受远程开关直接控制。[前台观测接入](../../../docs/client-integration/README.md#前台活跃与监控覆盖)说明授权与撤权。
+
 ### 3.1 `ServiceConfig`
 
 | 字段 | 默认值 | 说明 |

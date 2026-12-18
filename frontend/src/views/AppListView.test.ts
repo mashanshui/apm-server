@@ -53,6 +53,13 @@ describe('AppListView', () => {
     expect(wrapper.get('.app-name-button strong').text()).toBe('移动 APM')
     expect(wrapper.get('.app-id').text()).toBe('com.example.mobile')
     await wrapper.get('.app-name-button').trigger('click')
-    expect(routerMock.push).toHaveBeenCalledWith({ name: 'crash-overview', params: { appId: 'mobile-apm' } })
+    expect(routerMock.push).toHaveBeenCalledWith({ name: 'health-overview', params: { appId: 'mobile-apm' } })
+    vi.stubEnv('VITE_HEALTH_HOME', 'false')
+    try {
+      await wrapper.get('.app-name-button').trigger('click')
+      expect(routerMock.push).toHaveBeenLastCalledWith({ name: 'crash-overview', params: { appId: 'mobile-apm' } })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
