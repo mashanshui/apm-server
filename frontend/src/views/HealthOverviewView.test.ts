@@ -73,8 +73,15 @@ it('版本筛选保留加号并传入专项链接',async()=>{
   const page = render()
   await flushPromises()
   expect(vi.mocked(requestJson).mock.calls[0][0]).toContain('appVersion=1.2%2Bbeta')
+  // 修改输入但不提交时，入口仍应与总览结果一致。
+  await page.get('[aria-label="应用版本"]').setValue('未提交')
+  await page.get('[aria-label="开始日期"]').setValue('2000-01-01')
   // 各专项接收已提交的版本，ANR 自行决定粒度。
-  const targets = page.findAllComponents(RouterLinkStub).map(link => link.props('to'))
+  const links = page.findAllComponents(RouterLinkStub).map(link => link.props('to'))
+  expect(links).toContainEqual(expect.objectContaining({name:'versions',query:expect.objectContaining({target:'1.2+beta'})}))
+  expect(links[0]).not.toMatchObject({query:{start:'2000-01-01'}})
+  // 四个原专项链接仍独立检查。
+  const targets = links.filter(link=>typeof link==='string' || !('name' in link) || link.name!=='versions')
   expect(targets).toHaveLength(4)
   for (const target of targets) expect(target).toMatchObject({query:{appVersion:'1.2+beta'}})
   expect(targets).toContainEqual(expect.objectContaining({name:'anr-list',query:expect.not.objectContaining({interval:expect.anything()})}))

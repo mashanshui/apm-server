@@ -336,10 +336,13 @@ public class ApiExceptionHandler {
         return response(HttpStatus.UNAUTHORIZED, ApiErrorResponse.of("AUTH_REQUIRED", ex.getMessage(), false, null));
     }
 
+    /** 版本分析超限或历史暂不可用时允许用户独立重试。 */
     @ExceptionHandler(QueryValidationException.class)
     public ResponseEntity<ApiErrorResponse> queryValidation(QueryValidationException ex) {
+        // 仅对版本分析的临时失败开放重试，保留其他查询的契约。
+        boolean retryable = ex.getStatus() == 503 && "VERSION_COMPARISON_UNAVAILABLE".equals(ex.getCode());
         return response(ResponseEntity.status(ex.getStatus())
-                .body(ApiErrorResponse.of(ex.getCode(), ex.getMessage(), false, null)));
+                .body(ApiErrorResponse.of(ex.getCode(), ex.getMessage(), retryable, null)));
     }
 
     @ExceptionHandler(MemoryLeakReportValidationException.class)

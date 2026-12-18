@@ -1,4 +1,6 @@
 <script setup lang="ts">
+/** 可独立关闭版本分析入口。 */
+const versionsEnabled = import.meta.env.VITE_VERSION_ANALYSIS !== 'false'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -114,6 +116,16 @@ async function load() {
     if (!task.signal.aborted) { error.value = errorMessage(cause); console.warn('[总览] 请求失败') }
   }
 }
+/** 对比入口沿用已提交筛选，避免把尚未查询的输入当作总览结果。 */
+const versionQuery = computed(() => {
+  /** 只继承已校验的上海日期。 */
+  const first = String(route.query.start || date(Date.now()-6*day))
+  /** 完整日期的右端按页面约定包含当日。 */
+  const last = String(route.query.end || date(Date.now()))
+  /** 错误或过期的日期交给版本页使用默认范围。 */
+  const valid = validDay(first) && validDay(last) && first<=last && first>=date(Date.now()-29*day) && last<=date(Date.now())
+  return {start:valid ? first : undefined,end:valid ? last : undefined,target:route.query.appVersion || undefined}
+})
 /** 下钻使用已查询窗口。 */
 const drill = computed(() => result.value ? {from:new Date(result.value.from).toISOString(),to:new Date(result.value.to).toISOString(),
   appVersion:route.query.appVersion || undefined} : {})
@@ -123,7 +135,9 @@ onBeforeUnmount(() => current?.abort())
 
 <template>
   <AppLayout :app-id="appId">
-    <header class="page-header"><div><h1>应用总览</h1><p class="subtitle">北京时间 · 安装设备去重 · 当日数据仍在更新</p></div></header>
+    <header class="page-header"><div><h1>应用总览</h1><p class="subtitle">北京时间 · 安装设备去重 · 当日数据仍在更新</p></div>
+      <RouterLink v-if="versionsEnabled" class="button" :to="{name:'versions',params:{appId},query:versionQuery}">版本对比</RouterLink>
+    </header>
     <form class="panel controls" @submit.prevent="apply()">
       <button v-for="n in [1,7,30]" :key="n" type="button" class="button" @click="apply(n)">{{ n === 1 ? '今天' : '近 '+n+' 天' }}</button>
       <input v-model="start" type="date" aria-label="开始日期" :min="date(Date.now()-29*day)" :max="date(Date.now())" required />

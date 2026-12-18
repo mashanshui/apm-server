@@ -14,11 +14,11 @@ import java.util.*;
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="apm.storage.mode",havingValue="clickhouse")
 public record HealthOverview(AppAccessControl access, ClickHouseHttpClient client, ObjectMapper mapper) {
     /** 与 Android 日切一致。 */
-    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     /** 覆盖表顺序。 */
-    private static final List<String> MODULES = List.of("crash","jvm","native","anr");
+    static final List<String> MODULES = List.of("crash","jvm","native","anr");
     /** 单次趋势与汇总共享预算。 */
-    private static final QueryBudget LIMIT = new QueryBudget(8000,10000000,2147483648L,536870912,1048576);
+    static final QueryBudget LIMIT = new QueryBudget(8000,10000000,2147483648L,536870912,1048576);
     /** 仅记录统计耗时和结果。 */
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HealthOverview.class);
 
@@ -37,15 +37,9 @@ public record HealthOverview(AppAccessControl access, ClickHouseHttpClient clien
             from = Long.parseLong(params.get("from"));
             to = Long.parseLong(params.get("to"));
         } catch (NumberFormatException e) { throw invalid(); }
-        // 今天本地零点。
-        var today = now.atZone(ZONE).toLocalDate().atStartOfDay(ZONE);
-        // 起始日期。
-        var first = Instant.ofEpochMilli(from).atZone(ZONE);
-        // 精确版本过滤。
-        String version = params.get("appVersion");
-        if (!Set.of("from","to","appVersion").containsAll(params.keySet()) || from>=to || to>now.toEpochMilli()
-                || first.isBefore(today.minusDays(29)) || !first.toLocalTime().equals(LocalTime.MIDNIGHT)
-                || to<today.toInstant().toEpochMilli() && !Instant.ofEpochMilli(to).atZone(ZONE).toLocalTime().equals(LocalTime.MIDNIGHT)
+        // 指定名称必须完整匹配。
+        String version=params.get("appVersion");
+        if (!Set.of("from","to","appVersion").containsAll(params.keySet()) || !valid(from,to,now)
                 || version!=null && (version.isBlank() || version.length()>256)) throw invalid();
         // 同一次查询的结果按桶索引，0 表示整段。
         Map<Long,JsonNode> rows = new HashMap<>();
@@ -65,6 +59,14 @@ public record HealthOverview(AppAccessControl access, ClickHouseHttpClient clien
                 "summary",bucket(rows.get(0L),from,to),"days",days);
     }
 
+    /** 两个页面共用上海自然日边界。 */
+    static boolean valid(long from,long to,Instant now) {
+        // 仅今天允许未完结。
+        long today=now.atZone(ZONE).toLocalDate().atStartOfDay(ZONE).toInstant().toEpochMilli();
+        return from>=today-29*86400000L && from<to && to<=now.toEpochMilli()
+                && (today-from)%86400000L==0 && (to>=today || (today-to)%86400000L==0);
+    }
+
     /** 统一参数错误。 */
     private static QueryValidationException invalid() {
         return new QueryValidationException("INVALID_HEALTH_RANGE","请检查日期范围和版本",400);
@@ -79,7 +81,7 @@ public record HealthOverview(AppAccessControl access, ClickHouseHttpClient clien
     }
 
     /** 组装计数与独立比例。 */
-    private Map<String,Object> bucket(JsonNode row,long from,long to) {
+    Map<String,Object> bucket(JsonNode row,long from,long to) {
         // 无记录日使用空节点。
         var r = row==null?mapper.createObjectNode():row;
         // 各指标分子分母分别计算。
@@ -102,12 +104,24 @@ public record HealthOverview(AppAccessControl access, ClickHouseHttpClient clien
 
     /** 各源先裁剪列和时间；窗口将同日主进程首次观测投影到异常行。 */
     public static String sql(UUID app,long from,long to,String version) {
-        // 版本通过十六进制字面量传递。
-        String timeScope = "app_id='"+app+"' AND event_time>=fromUnixTimestamp64Milli("+from+
+        return aggregate(app,from,to,version==null?"":" AND app_version="+literal(version),false,false);
+    }
+
+    /** 避免字符串转义与注入。 */
+    static String literal(String value) {
+        return "unhex('"+HexFormat.of().formatHex(value.getBytes(java.nio.charset.StandardCharsets.UTF_8))+"')";
+    }
+
+    /** 限定应用和事件时间。 */
+    static String scope(UUID app,long from,long to) {
+        return "app_id='"+app+"' AND event_time>=fromUnixTimestamp64Milli("+from+
                 ") AND event_time<fromUnixTimestamp64Milli("+to+")";
-        // 版本只在事实表过滤。
-        String scope = timeScope+
-                (version==null?"":" AND app_version=unhex('"+HexFormat.of().formatHex(version.getBytes(java.nio.charset.StandardCharsets.UTF_8))+"')");
+    }
+
+    /** 按需保留版本维度，列表只输出整段。 */
+    static String aggregate(UUID app,long from,long to,String filter,boolean versions,boolean list) {
+        // 状态仅按时间和应用过滤。
+        String timeScope=scope(app,from,to), scope=timeScope+filter;
         // 相同身份按日关联，子进程不会误命中。
         String columns = "unhex(anonymous_device_id) AS dev,build_id,app_version,version_code,event_time,";
         // 设备摘要为统一的十六进制 SHA-256，转回字节无损节省窗口内存。
@@ -136,12 +150,19 @@ public record HealthOverview(AppAccessControl access, ClickHouseHttpClient clien
             for (String s : List.of("enabled","disabled","sampled_out","failed"))
                 counts.append(",uniqExactIf(dev,kind='foreground' AND "+m+"_foreground='"+s+"') AS "+m+"_"+s);
         }
-        return "SELECT if(grouping(dayKey)=1,0,dayKey) AS bucket,uniqExactIf(dev,kind='foreground') AS active,"+
+        // 按名称合并时，构建信息只作辅助展示。
+        String dimensions=versions?"app_version AS appVersion,count() AS records,uniqExact(version_code) AS versionCodeCount,min(version_code) AS minCode,max(version_code) AS maxCode,uniqExact(build_id) AS buildCount,uniqExactIf(dayKey,kind='foreground') AS observedDays,":"";
+        // 总览与双版都保留独立整段。
+        String groups=list?"app_version":versions?"GROUPING SETS ((app_version,dayKey),(app_version))":"GROUPING SETS ((dayKey),())";
+        return "SELECT "+dimensions+(list?"0":"if(grouping(dayKey)=1,0,dayKey)")+" AS bucket,uniqExactIf(dev,kind='foreground') AS active,"+
                 "uniqExactIf(dev,kind='start') AS started,countIf(rn=1 AND st>0) AS starts"+counts+
                 " FROM (SELECT *,toInt64(toUnixTimestamp(toStartOfDay(event_time,'Asia/Shanghai')))*1000 AS dayKey,"+
 
                 "row_number() OVER w AS rn,minIf(event_time,kind='start') OVER w AS st,minIf(event_time,kind='foreground') OVER w AS fg"+windows+
-                " FROM ("+sources+") WINDOW w AS (PARTITION BY dayKey,dev,identitySession,build_id,app_version,version_code)) GROUP BY GROUPING SETS ((dayKey),()) HAVING count()>0"+
-                " SETTINGS max_threads=1,max_block_size=4096,max_bytes_before_external_sort=33554432,max_bytes_before_external_group_by=67108864 FORMAT JSONEachRow";
+                " FROM ("+sources+") WINDOW w AS (PARTITION BY dayKey,dev,identitySession,build_id,app_version,version_code)) GROUP BY "+groups+" HAVING count()>0"+(versions?"":SETTINGS);
     }
+
+    /** 控制排序及聚合内存。 */
+    static final String SETTINGS=
+                " SETTINGS max_threads=1,max_block_size=4096,max_bytes_before_external_sort=33554432,max_bytes_before_external_group_by=67108864 FORMAT JSONEachRow";
 }

@@ -30,6 +30,14 @@ const router = createRouter({
       component: () => import('../views/HealthOverviewView.vue'),
     },
     {
+      path: '/apps/:appId/versions',
+      name: 'versions',
+      meta: { requiresAuth: true, appContext: true },
+      beforeEnter: to => import.meta.env.VITE_VERSION_ANALYSIS === 'false'
+        ? { name: 'health-overview', params: { appId: to.params.appId } } : true,
+      component: () => import('../views/VersionAnalysisView.vue'),
+    },
+    {
       path: '/apps/:appId/user-analysis',
       name: 'user-analysis',
       meta: { requiresAuth: true, appContext: true },

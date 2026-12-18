@@ -1,4 +1,6 @@
 <script setup lang="ts">
+/** 可独立关闭版本分析入口。 */
+const versionsEnabled = import.meta.env.VITE_VERSION_ANALYSIS !== 'false'
 import { parseAnrFilters, anrFiltersToQuery } from '../utils/anrQuery'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -103,6 +105,8 @@ function switchApp(event: Event) {
   /** 最终路由跳转目标。 */
   const target = anrActive.value
     ? { name: 'anr-list', params: { appId: nextAppId } }
+    : route.name === 'versions'
+    ? { name: 'versions', params: { appId: nextAppId } }
     : route.name === 'health-overview'
     ? { name: 'health-overview', params: { appId: nextAppId } }
     : route.name === 'user-analysis'
@@ -174,6 +178,9 @@ async function logout() {
                 <path d="M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z"/>
               </svg>
             </span>应用总览
+          </RouterLink>
+          <RouterLink v-if="versionsEnabled" class="nav-link" :to="{ name: 'versions', params: { appId: props.appId } }">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4v16h18M7 16V9m5 7V4m5 12v-5"/></svg></span>版本分析
           </RouterLink>
           <button type="button" class="nav-link nav-group-toggle" :class="{ 'nav-group-active': crashActive }"
             :aria-expanded="crashExpanded" aria-controls="crash-navigation" @click="toggleAnalysisGroup('crash')">
