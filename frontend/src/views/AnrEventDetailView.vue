@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, reactive, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { anrApi } from '../api/anrApi'
@@ -252,8 +253,7 @@ onBeforeUnmount(() => {
     </header>
     <div class="anr-workspace" :class="{ collapsed }">
       <div v-if="!authInvalidated" class="anr-rail">
-        <button class="button rail-toggle" aria-controls="anr-reports" :aria-expanded="!collapsed"
-          :aria-label="collapsed ? '展开上报记录' : '收起上报记录'" @click="collapsed = !collapsed">{{ collapsed ? '›' : '‹ 收起上报记录' }}</button>
+        <ReportListToggle class="rail-toggle" controls="anr-reports" :expanded="!collapsed" @toggle="collapsed = !collapsed" />
         <aside id="anr-reports" v-show="!collapsed" class="panel">
           <StatusMessage v-if="stats.error" kind="error" :message="stats.error" @retry="loadStats" />
           <p v-else-if="stats.loading" class="subtitle">统计加载中…</p>
@@ -305,13 +305,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .page-header .subtitle { overflow-wrap: anywhere; }
-.anr-workspace { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: 18px; align-items: start; }
-.collapsed { grid-template-columns: 38px minmax(0, 1fr); }
-.anr-rail { position: sticky; top: 12px; min-width: 0; }
-.rail-toggle { width: 100%; margin-bottom: 8px; }
-#anr-reports { padding: 14px 10px; }
+.anr-workspace { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: 22px; align-items: start; }
+.collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+.anr-rail { position: sticky; top: 12px; min-width: 0; height: max(360px, calc(100dvh - 180px)); }
+.anr-rail .rail-toggle { left: 100%; }
+#anr-reports { height: 100%; display: flex; flex-direction: column; padding: 14px 10px; }
 #anr-reports h2 { font-size: 17px; margin: 2px 8px 12px; }
-.report-scroll { max-height: calc(100vh - 254px); overflow-y: auto; }
+.report-scroll { min-height: 0; overflow-y: auto; }
 .report { width: 100%; display: grid; gap: 4px; padding: 12px; text-align: left; cursor: pointer; font-size: 13px;
   border: 0; border-top: 1px solid #edf0f5; background: white; color: #53667f; overflow-wrap: anywhere; }
 .report strong { font-size: 14px; color: #1e334e; }

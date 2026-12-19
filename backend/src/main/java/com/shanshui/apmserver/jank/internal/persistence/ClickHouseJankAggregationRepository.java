@@ -47,12 +47,26 @@ public class ClickHouseJankAggregationRepository implements JankAggregationRepos
     }
     /** Issue 的完整统计已经在数据库完成，Java 只映射 limit+1 行。 */
     @Override public List<JankIssueSummary> issues(JankQueryFilter filter, JankCursor.State cursor) {
-        return rows(ClickHouseJankQuerySql.issues(filter,cursor),filter).stream().map(row ->
-                new JankIssueSummary(text(row,"fingerprint"),row.path("representative").get(0).asText(),
+        return rows(ClickHouseJankQuerySql.issues(filter,cursor),filter).stream().map(this::issue).toList();
+    }
+
+    /** 单条 SQL 共用全部预算，排除超末页的总数行。 */
+    @Override public JankPage.Result page(JankQueryFilter filter, JankPage page) {
+        // 最多二十行标量。
+        var data = rows(ClickHouseJankQuerySql.page(filter, page), filter);
+        // 无记录时总量为零。
+        long count = data.isEmpty() ? 0 : data.getFirst().path("issue_count").asLong();
+        return new JankPage.Result(count <= page.offset() ? List.of() : data.stream().map(this::issue).toList(), count);
+    }
+
+    /** 两种分页共用代表元组。 */
+    private JankIssueSummary issue(JsonNode row) {
+        return new JankIssueSummary(text(row,"fingerprint"),row.path("representative").get(0).asText(),
                         row.path("representative").get(1).asText(),row.path("representative").get(2).asText(),
+                        row.path("representative").get(3).asText().isEmpty() ? null : row.path("representative").get(3).asText(),
+                        row.path("representative").get(4).asText(),
                         row.path("event_count").asLong(),row.path("sessions").asLong(),row.path("devices").asLong(),
-                        instant(row,"first_ms"),instant(row,"last_ms"),percentiles(row,"exact"),percentiles(row,"estimated")))
-                .toList();
+                        instant(row,"first_ms"),instant(row,"last_ms"),percentiles(row,"exact"),percentiles(row,"estimated"));
     }
     /** 摘要从标量列恢复，缺失字段不强制转换为零。 */
     @Override public List<JankEventSummary> events(JankQueryFilter filter, JankCursor.State cursor) {
@@ -67,7 +81,7 @@ public class ClickHouseJankAggregationRepository implements JankAggregationRepos
     }
     /** 完整载荷仅单事件详情读取。 */
     @Override public Optional<JankEvent> findByEventId(java.util.UUID appId,String eventId) {
-        return eventRepository.findByEventId(appId,eventId).filter(JankEvent.class::isInstance).map(JankEvent.class::cast);
+        return eventRepository.findByEventId(appId,eventId,properties).filter(JankEvent.class::isInstance).map(JankEvent.class::cast);
     }
     /** 公开响应沿用原数据源标记。 */
     @Override public String dataSource() { return "clickhouse"; }
@@ -81,7 +95,7 @@ public class ClickHouseJankAggregationRepository implements JankAggregationRepos
     /** 空聚合保留 null 分位数与 no_data。 */
     private JankStats stats(JsonNode row) {
         return new JankStats(row.path("event_count").asLong(),row.path("sessions").asLong(),row.path("devices").asLong(),
-                row.path("groupable").asLong(),percentiles(row,"exact"),row.path("event_count").asLong()==0?"no_data":"ok");
+                row.path("groupable").asLong(),row.path("issue_count").asLong(),percentiles(row,"exact"),row.path("event_count").asLong()==0?"no_data":"ok");
     }
     /** 精确分位数已由数据库按秩计算。 */
     private JankDurationPercentiles percentiles(JsonNode row,String prefix) {

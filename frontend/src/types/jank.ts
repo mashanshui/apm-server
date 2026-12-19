@@ -17,6 +17,8 @@ export interface JankDurationPercentiles {
 }
 
 export interface JankStats {
+  /** 卡顿诊断与分页扩展。 */
+  issueCount?: number
   jankEvents: number
   affectedSessions: number
   affectedDevices: number
@@ -50,6 +52,9 @@ export interface JankTrendResponse {
 }
 
 export interface JankIssueSummary {
+  /** 卡顿诊断与分页扩展。 */
+  summary?: string | null
+  summarySource?: string
   fingerprint: string
   fingerprintVersion: string
   scene: string
@@ -64,6 +69,10 @@ export interface JankIssueSummary {
 }
 
 export interface JankIssueResponse {
+  /** 卡顿诊断与分页扩展。 */
+  page?: number
+  pageSize?: number
+  issueCount?: number
   appId: string
   from: string
   to: string
@@ -142,6 +151,9 @@ export interface JankSampleSlice {
 }
 
 export interface JankCallTreeNode {
+  /** 卡顿诊断与分页扩展。 */
+  applicationFrame?: boolean | null
+  stackIds?: string[]
   className: string
   methodName: string
   estimatedDurationNs: number
@@ -166,6 +178,8 @@ export interface JankAnalysis {
 }
 
 export interface JankEventDetailResponse {
+  /** 卡顿诊断与分页扩展。 */
+  criticalPath?: string[]
   appId: string
   eventId: string
   packageName: string
@@ -287,6 +301,10 @@ export interface MetricTrendResponse {
 }
 
 export interface JankQueryFilters {
+  /** 卡顿诊断与分页扩展。 */
+  page?: number
+  sortBy?: string
+  order?: string
   from?: string
   to?: string
   appVersion?: string

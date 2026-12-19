@@ -17,6 +17,13 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+
+import com.shanshui.apmserver.ingest.api.EventBatchRequest;
+import com.shanshui.apmserver.jank.internal.application.JankAnalysisService;
+import com.shanshui.apmserver.jank.internal.application.JankFingerprintService;
+import com.shanshui.apmserver.jank.internal.domain.JankStoredSignal;
+import com.shanshui.apmserver.telemetry.api.AppendResult;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,6 +31,84 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JankIngestionTests {
+
+    /** 以固定集锁定旧版散列、重复写入、跨事件归组和等权路径的字典序。 */
+    @Test
+    void preservesFixedDatasetFingerprintAndTieBreak() throws Exception {
+        // 固定应用参与指纹计算。
+        var appId = TestAppIds.id("demo-app");
+        // 原始批次包含重复上传的第一条事件。
+        EventBatchRequest batch;
+        // 从共享测试资源读取，避免手写副本偏离固定集。
+        try (var input = getClass().getResourceAsStream("/fixtures/jank-dataset.json")) {
+            batch = CrashTestSupport.objectMapper().readValue(input, EventBatchRequest.class);
+        }
+        // 保留重复记录交给仓储处理。
+        var signals = batch.events().stream().filter(event -> "jank".equals(event.eventType()))
+                .<JankStoredSignal>map(event -> JankTestSupport.storedEvent(appId, event)).toList();
+        // 同一批次重放不得新增逻辑事件。
+        var repository = new InMemoryJankEventRepository(CrashTestSupport.storageProperties());
+        assertEquals(new AppendResult(3, 1), repository.append(appId, signals));
+        assertEquals(new AppendResult(0, 4), repository.append(appId, signals));
+        // 按发生时间读取去重结果。
+        var events = repository.findJankEvents(appId);
+        // 固化原始 jank-v1 的散列值，避免测试用被测算法生成期望值。
+        String expected = "ea37eeff5e2975dbb92b73575c570ea1e59d143b651da4b0c990fe448fb7d945";
+        assertTrue(events.stream().allMatch(event -> "jank-v1".equals(event.fingerprintVersion())));
+        assertEquals(expected, events.getFirst().fingerprint());
+        assertEquals(expected, events.get(1).fingerprint());
+        assertEquals(2, events.stream().map(JankStoredSignal::crashFingerprint).distinct().count());
+
+        // 让字典序较大的路径先出现，两个路径各覆盖一个采样间隔。
+        var original = events.getFirst().payload();
+        // 与固定集首条事件保持相同场景及业务栈。
+        var tied = new JankPayload(original.scene(), original.algorithmVersion(), 200_000_000L,
+                original.thresholdNs(), 100_000_000L,
+                List.of(new JankSample(0L, "z"), new JankSample(100_000_000L, "s1")),
+                Map.of("z", List.of(new StackFrame("z.Task", "run", null, null, true)),
+                        "s1", original.stackDictionary().get("s1")), 2, 2, 0);
+        // 验证并列时仍由原始路径胜出。
+        var analysis = new JankAnalysisService(CrashTestSupport.ingestProperties()).analyze(tied);
+        assertEquals(List.of(100_000_000L, 100_000_000L),
+                analysis.sampleSlices().stream().map(slice -> slice.durationNs()).toList());
+        assertEquals(expected, new JankFingerprintService().fingerprint(appId,
+                events.getFirst().packageName(), tied, analysis));
+    }
+
+    /** 摘要只取胜出路径中的合法方法，截断不影响完整散列。 */
+    @Test
+    void limitsSummaryWithoutChangingGroup() {
+        // 构造不同长度的相同前缀。
+        String prefix = "run".repeat(100);
+        assertEquals(256, identity(prefix, true).summary().length());
+        assertFalse(identity(prefix, true).fingerprint().equals(identity(prefix + "x", true).fingerprint()));
+        assertEquals("application", identity("submit", true).summarySource());
+        assertEquals("demo.task#submit", identity("submit", true).summary());
+        assertEquals("other", identity("submit", false).summarySource());
+        // 动态业务方法不可展示，回退到同栈系统方法。
+        var fallback = identity("trace 0xdeadbeef", true);
+        assertEquals("other", fallback.summarySource());
+        assertEquals("android.os.looper#loop", fallback.summary());
+        assertEquals(List.of(fallback.summary()), fallback.criticalPath());
+        assertEquals(identity("trace 0x123abc", true).fingerprint(), fallback.fingerprint());
+        assertFalse(identity("submit", true).fingerprint().equals(fallback.fingerprint()));
+        assertEquals("missing", identity(null, false).summarySource());
+    }
+
+    /** 构造单片证据，系统帧在业务方法之前。 */
+    private JankFingerprintService.Identity identity(String method, boolean application) {
+        // 空方法表示没有采样。
+        List<StackFrame> frames = method == null ? List.of() : List.of(
+                new StackFrame("android.os.Looper", "loop", null, null, false),
+                new StackFrame("Demo.Task", method, null, null, application));
+        // 固定时间与场景。
+        var payload = new JankPayload("checkout", "jank-artifact-v2", 100_000_000L, 100_000_000L,
+                100_000_000L, method == null ? List.of() : List.of(new JankSample(0L, "s")),
+                Map.of("s", frames), 1, method == null ? 0 : 1, method == null ? 1 : 0);
+        // 使用真实分析逻辑生成时间片。
+        var analysis = new JankAnalysisService(CrashTestSupport.ingestProperties()).analyze(payload);
+        return new JankFingerprintService().identify(TestAppIds.id("demo-app"), "demo", payload, analysis);
+    }
 
     /** Jank 指标入库时保留与 mapping 注册表精确匹配的 buildId。 */
     @Test

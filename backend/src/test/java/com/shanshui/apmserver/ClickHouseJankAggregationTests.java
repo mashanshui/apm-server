@@ -38,6 +38,14 @@ class ClickHouseJankAggregationTests {
         client.execute(table);
         client.execute("ALTER TABLE apm_jank_event ADD COLUMN process_id String DEFAULT ''");
         insert(client, 120);
+        // 先写旧行，再重复迁移，验证默认值及同时间按 ID 选择整条代表。
+        String migration = Files.readString(Path.of("src/main/resources/db/clickhouse/019_jank_summary.sql"))
+                .replace("apm.apm_jank_event", "apm_jank_event");
+        client.execute(migration);
+        client.execute(migration);
+        assertEquals("120", client.execute("SELECT count() FROM apm_jank_event WHERE summary='' AND summary_source='missing'").trim());
+        client.execute("ALTER TABLE apm_jank_event UPDATE summary='demo#run',summary_source='application' "
+                + "WHERE event_id='event-000000' SETTINGS mutations_sync=1");
         ObjectMapper mapper = new ObjectMapper();
         QueryProperties properties = CrashTestSupport.queryProperties();
         JankQueryService query = service(client, properties, mapper);
@@ -50,6 +58,8 @@ class ClickHouseJankAggregationTests {
             assertEquals(118.0, query.overview(APP, FROM, TO, command).stats().exactMessageDuration().p99Ms());
             assertEquals(120, query.trend(APP, FROM, TO, "hour", command).points().getFirst().stats().jankEvents());
             var first = query.issues(APP, FROM, TO, command);
+            assertEquals("demo#run", first.issues().getFirst().summary());
+            assertEquals("application", first.issues().getFirst().summarySource());
             assertEquals(61, first.issues().getFirst().eventCount());
             assertEquals(30.0, first.issues().getFirst().exactMessageDuration().p50Ms());
             assertEquals(30.0, first.issues().getFirst().estimatedStackDuration().p50Ms());
@@ -77,9 +87,15 @@ class ClickHouseJankAggregationTests {
         String evidence = client.execute("SELECT max(result_rows) AS rows, countIf(position(query,'jank_payload_json')>0 OR position(query,'jank_analysis_json')>0) AS payloads FROM system.query_log WHERE type='QueryFinish' AND position(query,'FROM apm_jank_event FINAL')>0 AND position(query,'system.query_log')=0 FORMAT JSONEachRow");
         assertEquals(0, mapper.readTree(evidence).path("payloads").asInt());
         assertTrue(mapper.readTree(evidence).path("rows").asInt() <= 51);
+        // 检查实际读取列。
+        String explain = client.execute("EXPLAIN actions=1 " + ClickHouseJankQuerySql.page(
+                query.filter(APP,FROM,TO,JankQueryCommand.empty()),new JankPage(1,"eventCount",false)).replace(" FORMAT JSONEachRow",""));
+        assertFalse(explain.contains("jank_payload_json") || explain.contains("jank_analysis_json"));
         QueryProperties tiny = CrashTestSupport.queryProperties(); tiny.setMaxRowsToRead(1);
         JankQueryService rowLimited = service(client,tiny,mapper);
         assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(QueryValidationException.class, () -> rowLimited.overview(APP,FROM,TO,JankQueryCommand.empty())).getCode());
+        assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(QueryValidationException.class, () -> rowLimited.page(
+                APP,FROM,TO,new QueryParams(),new JankPage(Integer.MAX_VALUE,"eventCount",false))).getCode());
         tiny = CrashTestSupport.queryProperties(); tiny.setMaxMemoryUsage(1);
         JankQueryService memoryLimited = service(client,tiny,mapper);
         assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(QueryValidationException.class, () -> memoryLimited.issues(APP,FROM,TO,JankQueryCommand.empty())).getCode());
@@ -89,6 +105,26 @@ class ClickHouseJankAggregationTests {
                 ClickHouseJankQuerySql.overview(query.filter(APP,FROM,TO,JankQueryCommand.empty())),
                 new QueryBudget(2000,5000000,1,268435456,8388608))).getCode());
         assertEquals(0.0,query.events(APP,"fp-0",FROM,TO,JankQueryCommand.empty().withLimit(1)).events().getFirst().exactMessageDurationMs());
+        // 41 个问题，前三页不重不漏，第四页与最大页均返回总数。
+        client.execute("TRUNCATE TABLE apm_jank_event");
+        insert(client, 101);
+        assertEquals(41, query.overview(APP, FROM, TO, JankQueryCommand.empty()).stats().issueCount());
+        for (String sort : List.of("eventCount","lastSeenAt","affectedDeviceCount","p90DurationMs")) {
+            for (boolean asc : List.of(true,false)) {
+                // 同值使用稳定指纹次序。
+                var seen = new LinkedHashSet<String>();
+                for (int n : List.of(1,2,3,4,Integer.MAX_VALUE)) {
+                    // 原始窗口内的全局页。
+                    var result = query.page(APP, FROM, TO, new QueryParams(), new JankPage(n,sort,asc));
+                    assertEquals(41L, result.issueCount());
+                    assertEquals(n < 3 ? 20 : n == 3 ? 1 : 0, result.issues().size());
+                    result.issues().forEach(row -> assertTrue(seen.add(row.fingerprint())));
+                }
+                assertEquals(41, seen.size());
+                if (sort.equals("lastSeenAt")) assertEquals(seen.stream().sorted().toList(), List.copyOf(seen));
+                if (sort.equals("p90DurationMs")) assertEquals(asc ? "fp-0" : "fp-40", seen.getFirst());
+            }
+        }
         // 同一实例扩展到十万事件；保存精确执行计划和 query_log，供知识库引用。
         client.execute("TRUNCATE TABLE apm_jank_event"); insert(client,100000);
         String plan = client.execute("EXPLAIN indexes=1 " + ClickHouseJankQuerySql.issues(query.filter(APP,FROM,TO,JankQueryCommand.empty().withLimit(1)),null).replace(" FORMAT JSONEachRow", ""));

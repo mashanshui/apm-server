@@ -28,7 +28,8 @@ final class JankTestSupport {
         JankAnalysis analysis = new JankAnalysisService(properties).analyze(payload);
         JankFingerprintService fingerprints = new JankFingerprintService();
         String packageName = sanitizer.sanitizeIdentifier(source.packageName(), 255);
-        String fingerprint = fingerprints.fingerprint(appId, packageName, payload, analysis);
+        // 一次计算指纹和摘要。
+        var identity = fingerprints.identify(appId, packageName, payload, analysis);
         EventMetadata metadata = new EventMetadata(appId, packageName,
                 sanitizer.sanitizeIdentifier(source.eventId(), 128), "jank",
                 Instant.ofEpochMilli(source.occurredAt()), Instant.now(), source.schemaVersion(),
@@ -38,7 +39,7 @@ final class JankTestSupport {
                 sanitizer.sanitizeIdentifier(source.channel(), 128), sanitizer.sanitizeIdentifier(source.osVersion(), 64),
                 sanitizer.sanitizeText(source.deviceModel(), 256), sanitizer.sanitizeIdentifier(source.networkType(), 32),
                 source.measurements(), source.attributes());
-        return new JankEvent(metadata, fingerprint, fingerprints.version(), "raw_only", payload, analysis);
+        return new JankEvent(metadata, identity.fingerprint(), fingerprints.version(), "raw_only", payload, analysis, identity.summary(), identity.summarySource());
     }
 
     static void appendFixture(UUID appId, InMemoryJankEventRepository repository, EventBatchRequest batch) {

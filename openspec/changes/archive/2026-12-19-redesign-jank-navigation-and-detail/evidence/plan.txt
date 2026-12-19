@@ -1,0 +1,282 @@
+j019-100000-1- Output: fingerprint, count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), toUnixTimestamp64Milli(min(event_time)), toUnixTimestamp64Milli(max(event_time)), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.99)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.99)))] / 1000000.), count() OVER (), row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+
+Sorting (Sorting for ORDER BY)
+│  Sort description: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) ASC
+└──Filter ((WHERE + (Change column names to column identifiers + (Project names + Projection))))
+   │  Filter column: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) > 10000 AND row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) <= 10020 OR row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) = 1 AND count() OVER () <= 10000
+   └──Window (Window step for window \'\')
+      │  Window: ()
+      │  Functions: count() OVER ()
+      └──Window (Window step for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+         │  Window: (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         │  Functions: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         └──Sorting (Sorting for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+            │  Sort description: if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC
+            └──Aggregating
+               │  Keys: fingerprint
+               │  Aggregates: count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), min(event_time), max(event_time), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), groupArray(message_duration_ns), groupArray(estimated_duration_ns)
+               │  Skip merging: 0
+               └──Filter ((WHERE + Change column names to column identifiers))
+                  │  Filter column: app_id = \'00000000-0000-4000-8000-000000000001\' AND event_time >= \'2026-12-18 08:22:04.000000000\' AND event_time < \'2026-12-19 08:22:04.000000000\' AND notEmpty(fingerprint)
+                  └──ReadFromMergeTree (jankperf.apm_jank_event)
+                        Read type: Default
+                        FINAL: 1
+                        Parts: 1 | Granules: 13
+                        Output: fingerprint, session_id, anonymous_device_id, event_time, fingerprint_version, scene, algorithm_version, summary, summary_source, event_id, message_duration_ns, estimated_duration_ns, app_id
+                        Indexes:
+                          Min-Max
+                            Keys:
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), (event_time in [\'1797582124\', +Inf)))
+                            Parts: 1/1
+                            Granules: 13/13
+                          Partition
+                            Keys:
+                              toYYYYMM(event_time)
+                            Condition: and((toYYYYMM(event_time) in (-Inf, 202612]), (toYYYYMM(event_time) in [202612, +Inf)))
+                            Parts: 1/1
+                            Granules: 13/13
+                          PrimaryKey
+                            Keys:
+                              app_id
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), and((event_time in [\'1797582124\', +Inf)), (app_id in [\'00000000-0000-4000-8000-000000000001\', \'00000000-0000-4000-8000-000000000001\'])))
+                            Parts: 1/1
+                            Granules: 13/13
+                            Search Algorithm: binary search
+                          Ranges: 1
+j019-100000-7- Output: fingerprint, count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), toUnixTimestamp64Milli(min(event_time)), toUnixTimestamp64Milli(max(event_time)), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.99)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.99)))] / 1000000.), count() OVER (), row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+
+Sorting (Sorting for ORDER BY)
+│  Sort description: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) ASC
+└──Filter ((WHERE + (Change column names to column identifiers + (Project names + Projection))))
+   │  Filter column: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) > 10000 AND row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) <= 10020 OR row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) = 1 AND count() OVER () <= 10000
+   └──Window (Window step for window \'\')
+      │  Window: ()
+      │  Functions: count() OVER ()
+      └──Window (Window step for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+         │  Window: (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         │  Functions: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         └──Sorting (Sorting for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+            │  Sort description: if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC
+            └──Aggregating
+               │  Keys: fingerprint
+               │  Aggregates: count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), min(event_time), max(event_time), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), groupArray(message_duration_ns), groupArray(estimated_duration_ns)
+               │  Skip merging: 0
+               └──Filter ((WHERE + Change column names to column identifiers))
+                  │  Filter column: app_id = \'00000000-0000-4000-8000-000000000001\' AND event_time >= \'2026-12-12 08:22:04.000000000\' AND event_time < \'2026-12-19 08:22:04.000000000\' AND notEmpty(fingerprint)
+                  └──ReadFromMergeTree (jankperf.apm_jank_event)
+                        Read type: Default
+                        FINAL: 1
+                        Parts: 1 | Granules: 13
+                        Output: fingerprint, session_id, anonymous_device_id, event_time, fingerprint_version, scene, algorithm_version, summary, summary_source, event_id, message_duration_ns, estimated_duration_ns, app_id
+                        Indexes:
+                          Min-Max
+                            Keys:
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), (event_time in [\'1797063724\', +Inf)))
+                            Parts: 1/1
+                            Granules: 13/13
+                          Partition
+                            Keys:
+                              toYYYYMM(event_time)
+                            Condition: and((toYYYYMM(event_time) in (-Inf, 202612]), (toYYYYMM(event_time) in [202612, +Inf)))
+                            Parts: 1/1
+                            Granules: 13/13
+                          PrimaryKey
+                            Keys:
+                              app_id
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), and((event_time in [\'1797063724\', +Inf)), (app_id in [\'00000000-0000-4000-8000-000000000001\', \'00000000-0000-4000-8000-000000000001\'])))
+                            Parts: 1/1
+                            Granules: 13/13
+                            Search Algorithm: binary search
+                          Ranges: 1
+j019-100000-30- Output: fingerprint, count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), toUnixTimestamp64Milli(min(event_time)), toUnixTimestamp64Milli(max(event_time)), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.99)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.99)))] / 1000000.), count() OVER (), row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+
+Sorting (Sorting for ORDER BY)
+│  Sort description: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) ASC
+└──Filter ((WHERE + (Change column names to column identifiers + (Project names + Projection))))
+   │  Filter column: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) > 10000 AND row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) <= 10020 OR row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) = 1 AND count() OVER () <= 10000
+   └──Window (Window step for window \'\')
+      │  Window: ()
+      │  Functions: count() OVER ()
+      └──Window (Window step for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+         │  Window: (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         │  Functions: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         └──Sorting (Sorting for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+            │  Sort description: if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC
+            └──Aggregating
+               │  Keys: fingerprint
+               │  Aggregates: count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), min(event_time), max(event_time), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), groupArray(message_duration_ns), groupArray(estimated_duration_ns)
+               │  Skip merging: 0
+               └──Filter ((WHERE + Change column names to column identifiers))
+                  │  Filter column: app_id = \'00000000-0000-4000-8000-000000000001\' AND event_time >= \'2026-11-19 08:22:04.000000000\' AND event_time < \'2026-12-19 08:22:04.000000000\' AND notEmpty(fingerprint)
+                  └──ReadFromMergeTree (jankperf.apm_jank_event)
+                        Read type: Default
+                        FINAL: 1
+                        Parts: 2 | Granules: 13
+                        Output: fingerprint, session_id, anonymous_device_id, event_time, fingerprint_version, scene, algorithm_version, summary, summary_source, event_id, message_duration_ns, estimated_duration_ns, app_id
+                        Indexes:
+                          Min-Max
+                            Keys:
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), (event_time in [\'1795076524\', +Inf)))
+                            Parts: 2/2
+                            Granules: 13/13
+                          Partition
+                            Keys:
+                              toYYYYMM(event_time)
+                            Condition: and((toYYYYMM(event_time) in (-Inf, 202612]), (toYYYYMM(event_time) in [202611, +Inf)))
+                            Parts: 2/2
+                            Granules: 13/13
+                          PrimaryKey
+                            Keys:
+                              app_id
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), and((event_time in [\'1795076524\', +Inf)), (app_id in [\'00000000-0000-4000-8000-000000000001\', \'00000000-0000-4000-8000-000000000001\'])))
+                            Parts: 2/2
+                            Granules: 13/13
+                            Search Algorithm: binary search
+                          Ranges: 2
+j019-1000000-1- Output: fingerprint, count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), toUnixTimestamp64Milli(min(event_time)), toUnixTimestamp64Milli(max(event_time)), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.99)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.99)))] / 1000000.), count() OVER (), row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+
+Sorting (Sorting for ORDER BY)
+│  Sort description: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) ASC
+└──Filter ((WHERE + (Change column names to column identifiers + (Project names + Projection))))
+   │  Filter column: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) > 10000 AND row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) <= 10020 OR row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) = 1 AND count() OVER () <= 10000
+   └──Window (Window step for window \'\')
+      │  Window: ()
+      │  Functions: count() OVER ()
+      └──Window (Window step for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+         │  Window: (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         │  Functions: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         └──Sorting (Sorting for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+            │  Sort description: if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC
+            └──Aggregating
+               │  Keys: fingerprint
+               │  Aggregates: count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), min(event_time), max(event_time), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), groupArray(message_duration_ns), groupArray(estimated_duration_ns)
+               │  Skip merging: 0
+               └──Filter ((WHERE + Change column names to column identifiers))
+                  │  Filter column: app_id = \'00000000-0000-4000-8000-000000000001\' AND event_time >= \'2026-12-18 08:22:04.000000000\' AND event_time < \'2026-12-19 08:22:04.000000000\' AND notEmpty(fingerprint)
+                  └──ReadFromMergeTree (jankperf.apm_jank_event)
+                        Read type: Default
+                        FINAL: 1
+                        Parts: 1 | Granules: 123
+                        Output: fingerprint, session_id, anonymous_device_id, event_time, fingerprint_version, scene, algorithm_version, summary, summary_source, event_id, message_duration_ns, estimated_duration_ns, app_id
+                        Indexes:
+                          Min-Max
+                            Keys:
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), (event_time in [\'1797582124\', +Inf)))
+                            Parts: 1/1
+                            Granules: 123/123
+                          Partition
+                            Keys:
+                              toYYYYMM(event_time)
+                            Condition: and((toYYYYMM(event_time) in (-Inf, 202612]), (toYYYYMM(event_time) in [202612, +Inf)))
+                            Parts: 1/1
+                            Granules: 123/123
+                          PrimaryKey
+                            Keys:
+                              app_id
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), and((event_time in [\'1797582124\', +Inf)), (app_id in [\'00000000-0000-4000-8000-000000000001\', \'00000000-0000-4000-8000-000000000001\'])))
+                            Parts: 1/1
+                            Granules: 123/123
+                            Search Algorithm: binary search
+                          Ranges: 1
+j019-1000000-7- Output: fingerprint, count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), toUnixTimestamp64Milli(min(event_time)), toUnixTimestamp64Milli(max(event_time)), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.99)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.99)))] / 1000000.), count() OVER (), row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+
+Sorting (Sorting for ORDER BY)
+│  Sort description: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) ASC
+└──Filter ((WHERE + (Change column names to column identifiers + (Project names + Projection))))
+   │  Filter column: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) > 10000 AND row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) <= 10020 OR row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) = 1 AND count() OVER () <= 10000
+   └──Window (Window step for window \'\')
+      │  Window: ()
+      │  Functions: count() OVER ()
+      └──Window (Window step for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+         │  Window: (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         │  Functions: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         └──Sorting (Sorting for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+            │  Sort description: if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC
+            └──Aggregating
+               │  Keys: fingerprint
+               │  Aggregates: count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), min(event_time), max(event_time), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), groupArray(message_duration_ns), groupArray(estimated_duration_ns)
+               │  Skip merging: 0
+               └──Filter ((WHERE + Change column names to column identifiers))
+                  │  Filter column: app_id = \'00000000-0000-4000-8000-000000000001\' AND event_time >= \'2026-12-12 08:22:04.000000000\' AND event_time < \'2026-12-19 08:22:04.000000000\' AND notEmpty(fingerprint)
+                  └──ReadFromMergeTree (jankperf.apm_jank_event)
+                        Read type: Default
+                        FINAL: 1
+                        Parts: 1 | Granules: 123
+                        Output: fingerprint, session_id, anonymous_device_id, event_time, fingerprint_version, scene, algorithm_version, summary, summary_source, event_id, message_duration_ns, estimated_duration_ns, app_id
+                        Indexes:
+                          Min-Max
+                            Keys:
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), (event_time in [\'1797063724\', +Inf)))
+                            Parts: 1/1
+                            Granules: 123/123
+                          Partition
+                            Keys:
+                              toYYYYMM(event_time)
+                            Condition: and((toYYYYMM(event_time) in (-Inf, 202612]), (toYYYYMM(event_time) in [202612, +Inf)))
+                            Parts: 1/1
+                            Granules: 123/123
+                          PrimaryKey
+                            Keys:
+                              app_id
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), and((event_time in [\'1797063724\', +Inf)), (app_id in [\'00000000-0000-4000-8000-000000000001\', \'00000000-0000-4000-8000-000000000001\'])))
+                            Parts: 1/1
+                            Granules: 123/123
+                            Search Algorithm: binary search
+                          Ranges: 1
+j019-1000000-30- Output: fingerprint, count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), toUnixTimestamp64Milli(min(event_time)), toUnixTimestamp64Milli(max(event_time)), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.99)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.5)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.9)))] / 1000000.), if(empty(arraySort(groupArray(estimated_duration_ns))), NULL, arraySort(groupArray(estimated_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(estimated_duration_ns))) * 0.99)))] / 1000000.), count() OVER (), row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+
+Sorting (Sorting for ORDER BY)
+│  Sort description: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) ASC
+└──Filter ((WHERE + (Change column names to column identifiers + (Project names + Projection))))
+   │  Filter column: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) > 10000 AND row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) <= 10020 OR row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC) = 1 AND count() OVER () <= 10000
+   └──Window (Window step for window \'\')
+      │  Window: ()
+      │  Functions: count() OVER ()
+      └──Window (Window step for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+         │  Window: (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         │  Functions: row_number() OVER (ORDER BY if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC)
+         └──Sorting (Sorting for window \'ORDER BY exact90 DESC NULLS LAST, fingerprint ASC\')
+            │  Sort description: if(empty(arraySort(groupArray(message_duration_ns))), NULL, arraySort(groupArray(message_duration_ns))[greatest(1, toUInt64(ceil(length(arraySort(groupArray(message_duration_ns))) * 0.9)))] / 1000000.) DESC, fingerprint ASC
+            └──Aggregating
+               │  Keys: fingerprint
+               │  Aggregates: count(), uniqExactIf(session_id, notEmpty(session_id)), uniqExactIf(anonymous_device_id, notEmpty(anonymous_device_id)), min(event_time), max(event_time), argMin(tuple(fingerprint_version, scene, algorithm_version, summary, summary_source), tuple(event_time, event_id)), groupArray(message_duration_ns), groupArray(estimated_duration_ns)
+               │  Skip merging: 0
+               └──Filter ((WHERE + Change column names to column identifiers))
+                  │  Filter column: app_id = \'00000000-0000-4000-8000-000000000001\' AND event_time >= \'2026-11-19 08:22:04.000000000\' AND event_time < \'2026-12-19 08:22:04.000000000\' AND notEmpty(fingerprint)
+                  └──ReadFromMergeTree (jankperf.apm_jank_event)
+                        Read type: Default
+                        FINAL: 1
+                        Parts: 2 | Granules: 123
+                        Output: fingerprint, session_id, anonymous_device_id, event_time, fingerprint_version, scene, algorithm_version, summary, summary_source, event_id, message_duration_ns, estimated_duration_ns, app_id
+                        Indexes:
+                          Min-Max
+                            Keys:
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), (event_time in [\'1795076524\', +Inf)))
+                            Parts: 2/2
+                            Granules: 123/123
+                          Partition
+                            Keys:
+                              toYYYYMM(event_time)
+                            Condition: and((toYYYYMM(event_time) in (-Inf, 202612]), (toYYYYMM(event_time) in [202611, +Inf)))
+                            Parts: 2/2
+                            Granules: 123/123
+                          PrimaryKey
+                            Keys:
+                              app_id
+                              event_time
+                            Condition: and((event_time in (-Inf, \'1797668524\')), and((event_time in [\'1795076524\', +Inf)), (app_id in [\'00000000-0000-4000-8000-000000000001\', \'00000000-0000-4000-8000-000000000001\'])))
+                            Parts: 2/2
+                            Granules: 123/123
+                            Search Algorithm: binary search
+                          Ranges: 2

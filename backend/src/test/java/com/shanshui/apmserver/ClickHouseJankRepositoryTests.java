@@ -67,6 +67,8 @@ class ClickHouseJankRepositoryTests {
             assertTrue(factInsert.contains("\"process_id\":\"" + CrashTestSupport.PROCESS_ID + "\""));
             assertTrue(factInsert.contains("\"parsed_sample_count\":1"));
             assertTrue(factInsert.contains("\"missing_sample_count\":0"));
+            assertTrue(factInsert.contains("\"summary_source\""));
+            assertTrue(factInsert.contains("\"summary\""));
             assertFalse(factInsert.contains("attempted_sample_count"));
         } finally {
             server.stop(0);

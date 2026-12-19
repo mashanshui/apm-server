@@ -10,6 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JankQuerySqlTests {
 
+    /** 单次标量窗口查询覆盖深页，不依赖详情正文。 */
+    @Test void pageUsesOneBoundedScan() {
+        // 全范围筛选。
+        var filter = new JankQueryFilter(TestAppIds.id("app-a"), Instant.EPOCH, Instant.EPOCH.plusSeconds(1),
+                null,null,null,null,null,null,null,null,20,null,1500);
+        // 最大合法页。
+        String sql = ClickHouseJankQuerySql.page(filter, new com.shanshui.apmserver.jank.api.JankPage(Integer.MAX_VALUE,"p90DurationMs",false));
+        assertTrue(sql.contains("exact90 DESC NULLS LAST,fingerprint ASC"));
+        assertTrue(sql.contains("42949672920") && !sql.contains("_json") && !sql.contains(" OFFSET "));
+        assertTrue(sql.contains("count() OVER ()") && sql.contains("GROUP BY fingerprint"));
+    }
+
     @Test
     void everyEventQueryHasAppTimeLimitAndTimeoutBoundaries() {
         String sql = ClickHouseJankQuerySql.selectEvents(new JankQueryFilter(

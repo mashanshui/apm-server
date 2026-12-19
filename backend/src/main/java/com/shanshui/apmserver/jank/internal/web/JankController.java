@@ -10,6 +10,8 @@ import com.shanshui.apmserver.jank.api.JankTrendResponse;
 import com.shanshui.apmserver.jank.api.JankQueries;
 import com.shanshui.apmserver.identity.api.AppAccessControl;
 import org.springframework.security.core.Authentication;
+import org.springframework.validation.BindException;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,13 +52,20 @@ public class JankController {
         return queryService.trend(appId, from, to, interval, params);
     }
 
+    /** 保留原始参数的重复信息。 */
     @GetMapping("/issues")
     public JankIssueResponse issues(@PathVariable java.util.UUID appId,
                                     @RequestParam(required = false) String from,
                                     @RequestParam(required = false) String to,
                                     @ModelAttribute QueryParams params,
-                                    Authentication authentication) {
+                                    BindingResult binding,
+                                    @RequestParam org.springframework.util.MultiValueMap<String,String> raw,
+                                    Authentication authentication) throws BindException {
         authorizationService.requireView(appId, authentication);
+        // 先按原始参数判定分页冲突，其余绑定错误保持通用响应。
+        var page = com.shanshui.apmserver.jank.api.JankPage.parse(raw);
+        if (binding.hasErrors()) throw new BindException(binding);
+        if (page != null) return queryService.page(appId, from, to, params, page);
         return queryService.issues(appId, from, to, params);
     }
 

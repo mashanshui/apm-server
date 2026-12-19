@@ -104,6 +104,32 @@ class JankApiIntegrationTests extends AppIngestApiTestSupport {
                 .andExpect(jsonPath("$.processId").value("11111111-1111-4111-8111-111111111111"));
     }
 
+    /** 网页页码严格校验，保留游标入口。 */
+    @Test void validatesIssuePage() throws Exception {
+        // 登录后使用受保护入口。
+        var session = loginAndCreateDemoApp();
+        // 真实应用路径。
+        String url = "/api/v1/apps/" + appId() + "/janks/issues";
+        // 单独使用游标模式时仍然返回通用类型错误。
+        mockMvc.perform(MockMvcRequestBuilders.get(url).param("limit", "abc").session(session))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        for (String invalid : java.util.List.of("page=0","page=01","page=2147483648","page=-1","page=1&limit=1","page=1&limit=abc","page=1&limit=2147483648",
+                "page=1&cursor=x","page=1&page=2","sortBy=eventCount","order=asc","page=1&order=x",
+                "page=1&sortBy=x","page=1&order=asc&order=desc","page=1&sortBy=eventCount&sortBy=eventCount")) {
+            mockMvc.perform(MockMvcRequestBuilders.get(url + "?" + invalid).session(session))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ISSUE_PAGE"));
+        }
+        for (String sort : java.util.List.of("eventCount","lastSeenAt","affectedDeviceCount","p90DurationMs")) {
+            for (String order : java.util.List.of("asc","desc")) {
+                mockMvc.perform(MockMvcRequestBuilders.get(url).param("page","1").param("sortBy",sort)
+                        .param("order",order).session(session)).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.pageSize").value(20)).andExpect(jsonPath("$.issueCount").value(0));
+            }
+        }
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + java.util.UUID.randomUUID()
+                + "/janks/issues?page=1").session(session)).andExpect(status().isNotFound());
+    }
+
     @Test
     void nonMemberCannotUseJankQueryAndHeadersDoNotOverrideSession() throws Exception {
         MockHttpSession session = loginAndCreateDemoApp();

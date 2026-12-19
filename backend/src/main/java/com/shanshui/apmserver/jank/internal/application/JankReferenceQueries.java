@@ -31,6 +31,8 @@ public final class JankReferenceQueries {
         List<Long> exact = new ArrayList<>();
         // 可归入稳定 Issue 的事件数。
         long groupable = 0L;
+        // 与可归组事件数分开统计。
+        Set<String> issues = new HashSet<>();
         for (JankEvent event : events) {
             if (event.sessionId() != null && !event.sessionId().isEmpty()) {
                 sessions.add(event.sessionId());
@@ -43,9 +45,10 @@ public final class JankReferenceQueries {
             }
             if (event.crashFingerprint() != null && !event.crashFingerprint().isBlank()) {
                 groupable++;
+                issues.add(event.fingerprint());
             }
         }
-        return new JankStats(events.size(), sessions.size(), devices.size(), groupable,
+        return new JankStats(events.size(), sessions.size(), devices.size(), groupable, issues.size(),
                 percentiles(exact), events.isEmpty() ? "no_data" : "ok");
     }
 
@@ -79,7 +82,7 @@ public final class JankReferenceQueries {
             }
         }
         return new JankIssueSummary(fingerprint, first.fingerprintVersion(), first.jank().scene(),
-                first.jank().algorithmVersion(), events.size(), sessions.size(), devices.size(), first.occurredAt(),
+                first.jank().algorithmVersion(), first.summary(), first.summarySource(), events.size(), sessions.size(), devices.size(), first.occurredAt(),
                 last.occurredAt(), percentiles(exact), percentiles(estimated));
     }
 

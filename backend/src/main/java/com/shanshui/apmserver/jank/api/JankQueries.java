@@ -7,6 +7,8 @@ import java.util.UUID;
 public interface JankQueries {
     JankOverviewResponse overview(UUID appId, String from, String to, QueryParams params);
     JankTrendResponse trend(UUID appId, String from, String to, String interval, QueryParams params);
+    /** 网页全局排序分页。 */
+    JankIssueResponse page(UUID appId, String from, String to, QueryParams params, JankPage page);
     JankIssueResponse issues(UUID appId, String from, String to, QueryParams params);
     JankEventListResponse events(UUID appId, String fingerprint, String from, String to, QueryParams params);
     JankEventDetailResponse event(UUID appId, String eventId);

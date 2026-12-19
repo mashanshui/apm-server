@@ -114,6 +114,6 @@ AppUpdateRequest 使用 name?: string、description?: string | null，appApi.upd
 
 ## 卡顿游标与预算错误
 
-createJankCursorQuery 原样保存不透明游标，以及首次响应 from/to 的完整小数秒；两个 Jank composable 续页沿用响应时间窗。应用/筛选切换从第一页清空状态，取消信号和请求代次隔离旧响应。INVALID_CURSOR 使旧游标失效并暴露显式恢复；重新查询替换列表，不自动追加第一页。超时/资源错误由 jankApi 提示缩小范围，其他成功区域保留。时间窗与游标只存在内存，不新增凭据持久化。
+createJankCursorQuery 原样保存不透明游标，以及首次响应 from/to 的完整小数秒；仅同组上报续页沿用响应时间窗，网页问题列表使用页码和全局排序。应用/筛选切换从第一页清空状态，取消信号和请求代次隔离旧响应。INVALID_CURSOR 使旧游标失效并暴露显式恢复；重新查询替换列表，不自动追加第一页。超时/资源错误由 jankApi 提示缩小范围，其他成功区域保留。已提交窗口、页码和排序写入 URL，游标仅保留在内存，不新增凭据持久化。
 
 Crash API 解析验证三态/归组、单份 stack 及成功实际来源；Issue temporary 必须带 buildId，事件摘要和详情的 buildId 保持非空；mapping 上传的默认范围不改变事件查询契约。前端不转换旧详情；分析列表和 Run 校验仅接受证据 3/报告 4，不渲染旧报告。符号表进度仅存在页面内存，以请求代次、symbolId 和 AbortController 隔离旧应用/文件响应；五分钟截止计入请求耗时，超时取消在途请求并保留最后结果供手动刷新。同时只跟踪一个有版本文件，mapping 显示 JVM 计数，SO 显示同版本 Native 状态更新及失败单元次数，旧无版本登记不轮询。类型切换清空文件、模块目标和全部冲突快照，SO API 不发送应用 buildId，完整确认包含预期不存在项，状态更新次数不作为完成事件数。

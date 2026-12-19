@@ -70,18 +70,39 @@ public final class ClickHouseJankQuerySql {
 
     /** Issue 聚合后才应用排序游标和页大小。 */
     public static String issues(JankQueryFilter filter, com.shanshui.apmserver.jank.internal.application.JankCursor.State cursor) {
-        // 代表字段来自同一最早事件；groupArray 受数据库内存预算约束。
-        String aggregate = "SELECT fingerprint, count() AS event_count, uniqExactIf(session_id,session_id!='') AS sessions, "
-                + "uniqExactIf(anonymous_device_id,anonymous_device_id!='') AS devices, "
-                + "toUnixTimestamp64Milli(min(event_time)) AS first_ms, toUnixTimestamp64Milli(max(event_time)) AS last_ms, "
-                + "argMin(tuple(fingerprint_version,scene,algorithm_version),tuple(event_time,event_id)) AS representative, "
-                + percentiles("message_duration_ns","exact") + ", " + percentiles("estimated_duration_ns","estimated")
-                + " FROM " + fact(filter) + " AND fingerprint!='' GROUP BY fingerprint";
+        // 延续原三键游标次序。
         String after = cursor == null ? "" : " WHERE event_count < " + cursor.count()
                 + " OR (event_count = " + cursor.count() + " AND (last_ms < " + cursor.time().toEpochMilli()
                 + " OR (last_ms = " + cursor.time().toEpochMilli() + " AND fingerprint > '" + escape(cursor.id()) + "')))";
-        return "SELECT * FROM (" + aggregate + ")" + after
+        return "SELECT * FROM (" + aggregate(filter) + ")" + after
                 + " ORDER BY event_count DESC,last_ms DESC,fingerprint ASC LIMIT " + (filter.limit()+1) + " FORMAT JSONEachRow";
+    }
+
+    /** 同一次查询以窗口行号定位页，超末页仅带回一行总数，无额外扫描或巨大 OFFSET。 */
+    public static String page(JankQueryFilter filter, com.shanshui.apmserver.jank.api.JankPage page) {
+        // 固定表达式避免将用户文本拼入 SQL。
+        String column = switch (page.sortBy()) {
+            case "eventCount" -> "event_count";
+            case "affectedDeviceCount" -> "devices";
+            case "p90DurationMs" -> "exact90";
+            default -> "last_ms";
+        };
+        // 单窗口排序，空耗时始终在末尾。
+        String order = column + (page.ascending() ? " ASC" : " DESC") + " NULLS LAST,fingerprint ASC";
+        return "SELECT * FROM (SELECT *,count() OVER () AS issue_count,row_number() OVER (ORDER BY " + order
+                + ") AS rn FROM (" + aggregate(filter) + ")) WHERE (rn>" + page.offset() + " AND rn<="
+                + (page.offset() + 20) + ") OR (rn=1 AND issue_count<=" + page.offset() + ") ORDER BY rn FORMAT JSONEachRow";
+    }
+
+    /** 页码与游标共用全窗口聚合。 */
+    private static String aggregate(JankQueryFilter filter) {
+        // 代表字段来自同一最早事件；groupArray 受数据库内存预算约束。
+        return "SELECT fingerprint, count() AS event_count, uniqExactIf(session_id,session_id!='') AS sessions, "
+                + "uniqExactIf(anonymous_device_id,anonymous_device_id!='') AS devices, "
+                + "toUnixTimestamp64Milli(min(event_time)) AS first_ms, toUnixTimestamp64Milli(max(event_time)) AS last_ms, "
+                + "argMin(tuple(fingerprint_version,scene,algorithm_version,summary,summary_source),tuple(event_time,event_id)) AS representative, "
+                + percentiles("message_duration_ns","exact") + ", " + percentiles("estimated_duration_ns","estimated")
+                + " FROM " + fact(filter) + " AND fingerprint!='' GROUP BY fingerprint";
     }
 
     /** 事件页仅投影公开摘要标量，不加载 JSON 采样证据。 */
@@ -99,7 +120,7 @@ public final class ClickHouseJankQuerySql {
     private static String statsProjection() {
         return "count() AS event_count,uniqExactIf(session_id,session_id!='') AS sessions,"
                 + "uniqExactIf(anonymous_device_id,anonymous_device_id!='') AS devices,"
-                + "countIf(fingerprint!='') AS groupable," + percentiles("message_duration_ns","exact");
+                + "countIf(fingerprint!='') AS groupable,uniqExactIf(fingerprint,fingerprint!='') AS issue_count," + percentiles("message_duration_ns","exact");
     }
 
     /** 采用 ceil(N*p) 升序秩，零值合法，空集合显式 null。 */

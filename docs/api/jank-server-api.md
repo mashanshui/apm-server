@@ -6,7 +6,7 @@
 
 ## 当前实现范围
 
-- `POST /ingest/v1/stack-artifacts:parse` 接收 v3 `.rheajank.zip` 卡顿个例，服务端完成解析、脱敏、`jank-artifact-v2` 指纹、幂等存储和 ClickHouse 事实/详情写入。
+- `POST /ingest/v1/stack-artifacts:parse` 接收 v3 `.rheajank.zip` 卡顿个例，服务端完成解析、脱敏、`jank-artifact-v2` 证据计算、`jank-v1` 指纹生成、幂等存储和 ClickHouse 事实/详情写入。
 - `POST /ingest/v1/batches` 继续接受 `frame_scene_summary` 和 `foreground_suspension_summary`；`eventType=jank` 返回事件级永久错误 `JANK_ARTIFACT_REQUIRED`。
 - `/api/v1/apps/{appId}/janks/*` 已提供总览、趋势、Issue 排行、Issue 事件列表和事件详情。
 - `/api/v1/apps/{appId}/jank-metrics/*` 已提供 FPS、设备日挂起率、统一时间桶趋势和白名单多维聚合查询；ClickHouse 路径在数据库侧完成 `FINAL` 去重和设备日二阶段聚合，内存路径用于本地闭环和固定数据集。
@@ -43,7 +43,7 @@ X-App-Key: <从应用设置页获取的应用级 Key>
 
 网页查询使用登录 Session 和应用成员关系授权，不接受客户端应用请求头作为授权事实。默认查询最近 24 小时，最大 31 天；`limit` 默认 50、最大 500；`timeoutMs` 默认 2000、最大 5000。筛选支持 `from`、`to`、`appVersion`、`channel`、`environment`、`osVersion`、`deviceModel`、`scene`、`algorithmVersion`、`fingerprint`、`limit`、`cursor` 和 `timeoutMs`。
 
-2026-10-04 已修复此前先取 limit 再统计的完整性缺口：ClickHouse 在 `FINAL` 逻辑事实中完成全范围总览、趋势及 Issue 聚合，只有最终 Issue/事件摘要页使用 limit+1；摘要不读取采样 JSON，详情独立读取。分位数为升序第 `max(1,ceil(N*p))` 个有效值；合法零值参与，无样本返回 null。Issue 按事件数降序、最近时间降序、指纹升序；事件按发生时间降序、事件 ID 升序。
+2026-10-04 已修复此前先取 limit 再统计的完整性缺口：ClickHouse 在 `FINAL` 逻辑事实中完成全范围总览、趋势及 Issue 聚合，仅游标模式的最终 Issue/事件摘要页使用 limit+1；摘要不读取采样 JSON，详情独立读取。分位数为升序第 `max(1,ceil(N*p))` 个有效值；合法零值参与，无样本返回 null。游标模式下 Issue 按事件数降序、最近时间降序、指纹升序；事件按发生时间降序、事件 ID 升序。
 
 `nextCursor` 为版本化不透明字符串，绑定应用、入口、首次绝对时间窗和全部有效筛选及排序位置；客户端原样传递，省略续页时间时服务端恢复首次时间窗。更换筛选、应用或指纹以及旧格式/损坏/跨列表游标返回 `400 INVALID_CURSOR`，必须显式从第一页重新查询；总览/趋势不得携带 cursor。静态数据可完整遍历，游标不承诺迟到数据或新增数据的快照。
 
@@ -57,6 +57,16 @@ GET /api/v1/apps/{appId}/janks/issues/{fingerprint}/events
 GET /api/v1/apps/{appId}/janks/events/{eventId}
 ```
 
+### 网页问题分页与摘要
+
+`GET /api/v1/apps/{appId}/janks/issues?page=1&sortBy=eventCount&order=desc` 取高频前 20 个问题。页码模式仅适用于网页问题接口。未指定页码或排序时，原网页和只读 Agent 调用沿用游标规则，同组事件也继续使用游标。
+
+- `page` 为 1～2147483647 的十进制整数，不允许前导零。禁止混用 `limit`、`cursor`，禁止重复分页或排序参数。未传页码时不能指定排序。非法组合、页码、排序列或方向返回 `400 INVALID_ISSUE_PAGE`。
+- `sortBy` 可选 `lastSeenAt`（默认）、`eventCount`、`affectedDeviceCount`、`p90DurationMs`，`order` 支持 asc 和 desc（默认）。按完整窗口聚合后全局排序，同值按指纹升序，缺失耗时始终排末。耗时排序取未舍入的精确消息 P90。
+- 响应包含 `page`、`pageSize`（固定 20）、`issueCount` 和 `issues`。超末页保留总数且列表为空，仍有问题时状态为 ok。总览的 `stats.issueCount` 统计非空指纹去重数，`groupableEvents` 统计可归组事件数。
+- 问题行的场景、算法、指纹版本和摘要来自按发生时间、事件 ID 升序的第一条事件。`summary` 最多 256 字符，优先可展示的业务方法，其次为其他方法。`summarySource` 分别为 application 或 other，缺失时摘要为 null、来源为 missing。
+- 单事件的 `criticalPath` 为可展示的关键方法序列。调用树节点的 `applicationFrame` 为包名前缀推断，缺失或冲突按未知处理。`stackIds` 对应可定位的字典栈，可关联同一事件内多个已覆盖时间片。
+
 总览响应示例：
 
 ```json
@@ -69,6 +79,7 @@ GET /api/v1/apps/{appId}/janks/events/{eventId}
     "affectedSessions": 3,
     "affectedDevices": 2,
     "groupableEvents": 3,
+    "issueCount": 2,
     "exactMessageDuration": {"p50Ms": 500.0, "p90Ms": 700.0, "p99Ms": 700.0},
     "status": "ok"
   },
@@ -196,7 +207,7 @@ FPS 响应按算法版本隔离，分位数按 FPS 从高到低计算，保证 `
 
 浅色 PC 控制台已提供卡顿指标分析、问题列表、Issue 事件列表和单事件详情。浏览器只通过应用路径、同源 Session Cookie 和统一 401 处理访问上述 API，不发送 Android 上报使用的 `X-App-Key`，也不使用应用请求头声明权限。
 
-- 问题列表并行消费总览、趋势和 Issue 接口；三个区域独立处理加载、无数据、失败和重试。
+- 概述并行消费总览、趋势和高频问题接口，问题列表独立请求当前页；三个区域独立处理加载、无数据、失败和重试。
 - Issue 事件使用服务端游标追加并按 `eventId` 去重；追加失败不清除已加载结果。
 - 事件详情将消息总耗时标记为精确证据，将时间片、调用树和火焰图标记为采样估算；未覆盖空洞不分配给方法，未归属估算时长不命名为 CPU 自耗时。
 - 指标页按算法版本展示区间汇总和趋势。FPS 使用帧/秒并按从高到低解释分位数；挂起率使用秒/小时前台时长，固定为 UTC `day`，有效记录表示有效设备日。

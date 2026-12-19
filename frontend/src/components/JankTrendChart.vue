@@ -5,8 +5,8 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { JankTrendPoint } from '../types/jank'
-import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
-import { formatDate } from '../utils/format'
+import { buildAxisTooltip, buildCategoryXAxis, buildValueYAxis } from '../utils/chartTheme'
+import { formatDateTime } from '../utils/format'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -17,73 +17,88 @@ const element = ref<HTMLDivElement | null>(null)
 /** 当前图表实例。 */
 let chart: echarts.ECharts | null = null
 
-/** 渲染卡顿事件与受影响设备双折线趋势。 */
+/** 当前指标。 */
+const mode = ref('次数')
+/** 下钻时间桶。 */
+const emit = defineEmits<{ drill: [point: JankTrendPoint] }>()
+/** 切换趋势保留缺失值。 */
 function render(): void {
   if (!chart) return
   /** 格式化后的时间桶标签。 */
-  const labels = props.points.map((point) => formatDate(point.bucketStart))
+  const labels = props.points.map((point) => formatDateTime(point.bucketStart))
   /** 卡顿事件序列。 */
   const events = props.points.map((point) => point.stats.jankEvents)
   /** 受影响设备序列。 */
   const devices = props.points.map((point) => point.stats.affectedDevices)
-  chart.setOption({
-    animationDuration: 340,
-    grid: { top: 42, right: 24, bottom: 34, left: 48 },
-    legend: {
-      top: 4,
-      right: 16,
-      itemWidth: 12,
-      itemHeight: 8,
-      textStyle: { color: '#475569', fontSize: 11.5 },
+  chart.setOption(
+    {
+      animationDuration: 340,
+      grid: { top: 42, right: 24, bottom: 34, left: 48 },
+      legend: {
+        top: 4,
+        right: 16,
+        itemWidth: 12,
+        itemHeight: 8,
+        textStyle: { color: '#475569', fontSize: 11.5 },
+      },
+      tooltip: buildAxisTooltip(),
+      xAxis: buildCategoryXAxis(labels),
+      yAxis: buildValueYAxis({ minInterval: 1 }),
+      series:
+        mode.value === '耗时'
+          ? (['p50Ms', 'p90Ms', 'p99Ms'] as const).map((key) => ({
+              type: 'line',
+              name: key.slice(0, 3).toUpperCase() + ' (ms)',
+              data: props.points.map((p) => p.stats.exactMessageDuration[key]),
+            }))
+          : [
+              {
+                type: 'line',
+                name: mode.value,
+                data: mode.value === '次数' ? events : devices,
+                areaStyle: { opacity: 0.08 },
+              },
+            ],
     },
-    tooltip: buildAxisTooltip(),
-    xAxis: buildCategoryXAxis(labels),
-    yAxis: buildValueYAxis({ minInterval: 1 }),
-    series: [
-      {
-        name: '卡顿事件',
-        type: 'line',
-        smooth: 0.25,
-        symbol: 'circle',
-        symbolSize: 6,
-        showSymbol: events.length <= 24,
-        data: events,
-        lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
-        itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 2 },
-        areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.13)', 'rgba(14, 98, 208, 0.01)') },
-      },
-      {
-        name: '受影响设备',
-        type: 'line',
-        smooth: 0.25,
-        symbol: 'circle',
-        symbolSize: 5,
-        showSymbol: devices.length <= 24,
-        data: devices,
-        lineStyle: { color: CHART_COLORS.secondary, width: 2 },
-        itemStyle: { color: CHART_COLORS.secondary, borderColor: '#ffffff', borderWidth: 1.5 },
-      },
-    ],
-  }, true)
+    true,
+  )
   console.debug('[JankTrendChart] 卡顿趋势图已渲染', { points: labels.length, interval: props.interval })
 }
 
 /** 视口变化时同步调整图表尺寸。 */
-function resize(): void { chart?.resize() }
+function resize(): void {
+  chart?.resize()
+}
 
 onMounted(async () => {
   await nextTick()
   if (element.value) {
     chart = echarts.init(element.value)
+    chart.on('click', (event) => {
+      if (props.points[event.dataIndex]) emit('drill', props.points[event.dataIndex])
+    })
     render()
     window.addEventListener('resize', resize)
   }
 })
-watch(() => [props.points, props.interval], render, { deep: true })
-onBeforeUnmount(() => { window.removeEventListener('resize', resize); chart?.dispose(); chart = null })
+watch(() => [props.points, props.interval, mode.value], render, { deep: true })
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', resize)
+  chart?.dispose()
+  chart = null
+})
 </script>
 
 <template>
+  <button
+    v-for="m in ['次数', '影响设备', '耗时']"
+    :key="m"
+    class="button"
+    :class="{ 'button-primary': mode === m }"
+    @click="mode = m"
+  >
+    {{ m }}
+  </button>
   <div class="chart-wrap">
     <div ref="element" class="chart" role="img" aria-label="卡顿事件与受影响设备趋势图" />
   </div>

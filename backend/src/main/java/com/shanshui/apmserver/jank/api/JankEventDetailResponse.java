@@ -24,5 +24,7 @@ public record JankEventDetailResponse(
         String fingerprint,
         String fingerprintVersion,
         JankPayload jank,
-        JankAnalysis analysis) {
+        JankAnalysis analysis,
+        /** 归组关键路径。 */
+        java.util.List<String> criticalPath) {
 }

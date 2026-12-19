@@ -1,5 +1,5 @@
 import type { LocationQuery, RouteLocationRaw } from 'vue-router'
-import { jankFiltersToQuery, jankMetricFiltersToQuery, parseJankFilters, parseJankMetricFilters } from './jankQuery'
+
 import { memoryMetricFiltersToQuery, parseMemoryMetricFilters } from './memoryQuery'
 import { memoryLeakFiltersToQuery, parseMemoryLeakFilters } from './memoryLeakQuery'
 
@@ -10,13 +10,14 @@ export function jankAppSwitchTarget(
   query: LocationQuery,
 ): RouteLocationRaw | null {
   const name = String(routeName ?? '')
-  if (name === 'jank-metrics') {
+  if (['jank-fps', 'jank-suspension', 'jank-overview'].includes(name))
+    return { name, params: { appId }, query: {} }
+  if (name === 'jank-metrics')
     return {
-      name: 'jank-metrics',
+      name: query.metric === 'suspension_rate' ? 'jank-suspension' : 'jank-fps',
       params: { appId },
-      query: jankMetricFiltersToQuery(parseJankMetricFilters(query)),
+      query: {},
     }
-  }
   if (name === 'memory-metrics') {
     return {
       name: 'memory-metrics',
@@ -48,7 +49,7 @@ export function jankAppSwitchTarget(
     return {
       name: 'jank-issues',
       params: { appId },
-      query: jankFiltersToQuery({ ...parseJankFilters(query), fingerprint: '' }),
+      query: {},
     }
   }
   return null

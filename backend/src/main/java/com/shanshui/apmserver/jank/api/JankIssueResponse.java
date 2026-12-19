@@ -10,5 +10,8 @@ public record JankIssueResponse(
         List<JankIssueSummary> issues,
         String nextCursor,
         String status,
-        String dataSource) {
+        String dataSource,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Integer page,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Integer pageSize,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Long issueCount) {
 }

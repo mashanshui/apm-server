@@ -38,7 +38,7 @@ const commonQueryKeys = [
   'timeoutMs',
 ] as const
 
-const issueQueryKeys = [...commonQueryKeys, 'fingerprint', 'cursor'] as const
+const issueQueryKeys = [...commonQueryKeys, 'fingerprint', 'cursor', 'page', 'sortBy', 'order'] as const
 
 function appendQueryValues<T extends object>(
   params: URLSearchParams,

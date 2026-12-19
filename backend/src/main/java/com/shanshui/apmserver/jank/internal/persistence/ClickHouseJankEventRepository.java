@@ -10,6 +10,8 @@ import com.shanshui.apmserver.jank.internal.domain.JankEvent;
 import com.shanshui.apmserver.jank.internal.domain.JankStoredSignal;
 import com.shanshui.apmserver.jank.internal.port.JankEventRepository;
 import com.shanshui.apmserver.platform.api.ClickHouseHttpClient;
+import com.shanshui.apmserver.platform.api.QueryBudget;
+import com.shanshui.apmserver.platform.api.QueryProperties;
 import com.shanshui.apmserver.platform.api.EventStoreUnavailableException;
 import com.shanshui.apmserver.telemetry.api.AppendResult;
 import com.shanshui.apmserver.jank.api.JankMetrics;
@@ -74,12 +76,21 @@ public class ClickHouseJankEventRepository implements JankEventRepository {
 
     @Override
     public Optional<JankStoredSignal> findByEventId(UUID appId, String eventId) {
+        return findByEventId(appId, eventId, new QueryProperties());
+    }
+
+    /** 按单条证据查询，限制扫描、执行和响应大小。 */
+    Optional<JankStoredSignal> findByEventId(UUID appId, String eventId, QueryProperties limits) {
+        // 沿用当前服务的查询预算。
+        var budget = new QueryBudget(limits.getDefaultTimeoutMs(), limits.getMaxRowsToRead(),
+                limits.getMaxBytesToRead(), limits.getMaxMemoryUsage(), limits.getMaxResponseBytes());
+        // 仅详情读取正文。
         String sql = "SELECT app_id, package_name, event_id, event_time, received_time, schema_version, session_id, process_id, "
                 + "anonymous_device_id, app_version, version_code, build_id, channel, environment, os_version, "
                 + "device_model, network_type, fingerprint, fingerprint_version, jank_payload_json, jank_analysis_json "
                 + "FROM apm_jank_event FINAL WHERE app_id = '" + escape(appId.toString()) + "' AND event_id = '"
                 + escape(eventId) + "' LIMIT 1 FORMAT JSONEachRow";
-        return parseJankRows(client.execute(sql)).stream().map(JankStoredSignal.class::cast).findFirst();
+        return parseJankRows(client.executeQuery(sql, budget)).stream().map(JankStoredSignal.class::cast).findFirst();
     }
 
     private void insertDedicated(List<JankStoredSignal> events) {
@@ -179,6 +190,8 @@ public class ClickHouseJankEventRepository implements JankEventRepository {
             row.put("expected_sample_count", analysis.expectedSampleCount()); row.put("parsed_sample_count", analysis.parsedSampleCount());
             row.put("missing_sample_count", analysis.missingSampleCount()); row.put("fingerprint", valueOrEmpty(event.fingerprint()));
             row.put("fingerprint_version", valueOrEmpty(event.fingerprintVersion()));
+            row.put("summary", valueOrEmpty(event.summary()));
+            row.put("summary_source", event.summarySource());
             row.put("jank_payload_json", write(payload)); row.put("jank_analysis_json", write(analysis));
             body.append(write(row)).append('\n');
         }

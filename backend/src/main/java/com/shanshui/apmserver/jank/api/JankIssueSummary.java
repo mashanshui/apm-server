@@ -7,6 +7,10 @@ public record JankIssueSummary(
         String fingerprintVersion,
         String scene,
         String algorithmVersion,
+        /** 最早代表事件的方法及其来源。 */
+        String summary,
+        /** application 表示按包名前缀推断。 */
+        String summarySource,
         long eventCount,
         long affectedSessionCount,
         long affectedDeviceCount,

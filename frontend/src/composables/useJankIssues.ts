@@ -1,83 +1,50 @@
 import { computed, type Ref } from 'vue'
 import { jankApi } from '../api/jankApi'
-import type {
-  JankFilterForm,
-  JankIssueResponse,
-  JankIssueSummary,
-  JankOverviewResponse,
-  JankTrendResponse,
-} from '../types/jank'
-import { toJankApiFilters } from '../utils/jankQuery'
-import { createJankCursorQuery, createJankQueryRegion } from './useJankQuery'
+import type { JankFilterForm, JankIssueResponse, JankOverviewResponse, JankTrendResponse } from '../types/jank'
+import { issueOrder, toJankApiFilters } from '../utils/jankQuery'
+import { createJankQueryRegion } from './useJankQuery'
 
-export function useJankIssues(appId: Ref<string>, filters: Ref<JankFilterForm>) {
+/** 三个区域独立取消、重试和清空。 */
+export function useJankIssues(
+  app: Ref<string>,
+  filters: Ref<JankFilterForm>,
+  order: Ref<ReturnType<typeof issueOrder>>,
+  summary: Ref<boolean>,
+) {
+  /** 概述。 */
   const overview = createJankQueryRegion<JankOverviewResponse>()
+  /** 趋势。 */
   const trend = createJankQueryRegion<JankTrendResponse>()
-  const issues = createJankCursorQuery<JankIssueSummary>((issue) => issue.fingerprint)
-
-  function querySnapshot() {
-    return {
-      appId: appId.value,
-      filters: { ...filters.value },
-    }
+  /** 当前页。 */
+  const page = createJankQueryRegion<JankIssueResponse>()
+  /** 共享筛选条件。 */
+  const params = computed(() => ({ ...toJankApiFilters(filters.value), limit: undefined }))
+  /** 独立刷新概述。 */
+  function loadOverview() {
+    if (!overview.loading.value) return overview.run((signal) => jankApi.overview(app.value, params.value, signal))
   }
-
-  async function loadOverview(): Promise<void> {
-    const snapshot = querySnapshot()
-    await overview.run((signal) => jankApi.overview(
-      snapshot.appId,
-      toJankApiFilters(snapshot.filters),
-      signal,
-    ))
+  /** 独立刷新趋势。 */
+  function loadTrend() {
+    if (!trend.loading.value)
+      return trend.run((signal) => jankApi.trend(app.value, params.value, filters.value.interval, signal))
   }
-
-  async function loadTrend(): Promise<void> {
-    const snapshot = querySnapshot()
-    await trend.run((signal) => jankApi.trend(
-      snapshot.appId,
-      toJankApiFilters(snapshot.filters),
-      snapshot.filters.interval,
-      signal,
-    ))
+  /** 页码请求不传游标或 limit。 */
+  function loadIssues() {
+    if (!page.loading.value)
+      return page.run((signal) => jankApi.issues(app.value, { ...params.value, ...order.value }, signal))
   }
-
-  async function loadIssues(): Promise<void> {
-    const snapshot = querySnapshot()
-    await issues.load(async (_cursor, signal) => {
-      const response: JankIssueResponse = await jankApi.issues(
-        snapshot.appId,
-        toJankApiFilters(snapshot.filters),
-        signal,
-      )
-      return { items: response.issues, nextCursor: response.nextCursor, from: response.from, to: response.to }
-    })
-  }
-
-  async function load(): Promise<void> {
+  /** 清除上一应用和上一筛选的内容。 */
+  function cancel() {
     overview.reset()
     trend.reset()
-    issues.reset()
-    await Promise.all([loadOverview(), loadTrend(), loadIssues()])
+    page.reset()
   }
-
-  async function loadMoreIssues(): Promise<void> {
-    const snapshot = querySnapshot()
-    await issues.loadMore(async (cursor, signal) => {
-      const response = await jankApi.issues(
-        snapshot.appId,
-        toJankApiFilters({ ...snapshot.filters, ...issues.range.value }, cursor),
-        signal,
-      )
-      return { items: response.issues, nextCursor: response.nextCursor, from: response.from, to: response.to }
-    })
+  /** 概述并发请求，列表只加载一页。 */
+  function load() {
+    cancel()
+    console.debug('[卡顿] 加载问题页', order.value.page)
+    return Promise.all(summary.value ? [loadOverview(), loadTrend(), loadIssues()] : [loadIssues()])
   }
-
-  function cancel(): void {
-    overview.cancel()
-    trend.cancel()
-    issues.cancel()
-  }
-
   return {
     overview: overview.data,
     overviewLoading: overview.loading,
@@ -85,19 +52,15 @@ export function useJankIssues(appId: Ref<string>, filters: Ref<JankFilterForm>) 
     trend: trend.data,
     trendLoading: trend.loading,
     trendError: trend.error,
-    issues: issues.items,
-    nextCursor: issues.nextCursor,
-    issuesLoading: issues.loading,
-    issuesLoadingMore: issues.loadingMore,
-    issuesError: issues.error,
-    issueAppendError: issues.appendError,
-    issueCursorInvalid: issues.cursorInvalid,
-    loading: computed(() => overview.loading.value || trend.loading.value || issues.loading.value),
+    issues: computed(() => page.data.value?.issues ?? []),
+    count: computed(() => page.data.value?.issueCount ?? 0),
+    issuesLoading: page.loading,
+    issuesError: page.error,
+    loading: page.loading,
     load,
     loadOverview,
     loadTrend,
     loadIssues,
-    loadMoreIssues,
     cancel,
   }
 }

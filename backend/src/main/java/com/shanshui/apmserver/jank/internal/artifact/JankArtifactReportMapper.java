@@ -164,7 +164,8 @@ public class JankArtifactReportMapper {
         validateDetailSize(payload, analysis);
 
         String sanitizedAppId = sanitizer.sanitizeIdentifier(packageName, 255);
-        String fingerprint = fingerprintService.fingerprint(appId, sanitizedAppId, payload, analysis);
+        // 一次计算指纹和摘要。
+        var group = fingerprintService.identify(appId, sanitizedAppId, payload, analysis);
         long versionCode = requireLong(manifest, "versionCode");
         if (versionCode < 0 || versionCode > Integer.MAX_VALUE) {
             throw invalid("INVALID_JANK_MANIFEST", "versionCode 超出服务端支持范围");
@@ -180,8 +181,8 @@ public class JankArtifactReportMapper {
                     sanitizer.sanitizeText(requireText(manifest, "channel"), 128),
                     sanitizer.sanitizeText(requireText(manifest, "osVersion"), 64),
                     sanitizer.sanitizeText(requireText(manifest, "deviceModel"), 256), null, Map.of(), Map.of());
-            return new JankEvent(metadata, fingerprint, fingerprintService.version(),
-                    mappingApplied ? "symbolicated" : "raw_only", payload, analysis);
+            return new JankEvent(metadata, group.fingerprint(), fingerprintService.version(),
+                    mappingApplied ? "symbolicated" : "raw_only", payload, analysis, group.summary(), group.summarySource());
         } catch (RuntimeException ex) {
             if (ex instanceof InvalidStackArtifactException invalidStackArtifactException) {
                 throw invalidStackArtifactException;

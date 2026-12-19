@@ -82,13 +82,7 @@ public class InMemoryJankAggregationRepository implements JankAggregationReposit
     /** 聚合先于游标过滤与 limit+1，完整分母不受页大小影响。 */
     @Override
     public List<JankIssueSummary> issues(JankQueryFilter filter, JankCursor.State cursor) {
-        // 每个指纹对应其全部事件。
-        Map<String, List<JankEvent>> groups = new TreeMap<>();
-        for (JankEvent event : find(filter)) {
-            if (event.crashFingerprint() != null && !event.crashFingerprint().isBlank())
-                groups.computeIfAbsent(event.crashFingerprint(), ignored -> new ArrayList<>()).add(event);
-        }
-        return groups.entrySet().stream().map(entry -> JankReferenceQueries.issueSummary(entry.getKey(), entry.getValue()))
+        return grouped(filter).stream()
                 .filter(value -> cursor == null || value.eventCount() < cursor.count()
                         || value.eventCount() == cursor.count() && (value.lastSeenAt().isBefore(cursor.time())
                         || value.lastSeenAt().equals(cursor.time()) && value.fingerprint().compareTo(cursor.id()) > 0))
@@ -96,6 +90,35 @@ public class InMemoryJankAggregationRepository implements JankAggregationReposit
                         .thenComparing(JankIssueSummary::lastSeenAt, Comparator.reverseOrder())
                         .thenComparing(JankIssueSummary::fingerprint))
                 .limit((long) filter.limit() + 1).toList();
+    }
+
+    /** 参考实现先全量聚合，再按同一白名单排序。 */
+    @Override public JankPage.Result page(JankQueryFilter filter, JankPage page) {
+        // 空耗时两个方向均置后。
+        Comparator<Double> duration = page.ascending() ? Comparator.naturalOrder() : Comparator.reverseOrder();
+        // 其他维度不为空。
+        Comparator<JankIssueSummary> order = switch (page.sortBy()) {
+            case "eventCount" -> Comparator.comparingLong(JankIssueSummary::eventCount);
+            case "affectedDeviceCount" -> Comparator.comparingLong(JankIssueSummary::affectedDeviceCount);
+            case "p90DurationMs" -> Comparator.comparing(row -> row.exactMessageDuration().p90Ms(), Comparator.nullsLast(duration));
+            default -> Comparator.comparing(JankIssueSummary::lastSeenAt);
+        };
+        if (!page.ascending() && !page.sortBy().equals("p90DurationMs")) order = order.reversed();
+        // 所有排序同值按指纹升序。
+        var all = grouped(filter);
+        return new JankPage.Result(all.stream().sorted(order.thenComparing(JankIssueSummary::fingerprint))
+                .skip(page.offset()).limit(JankPage.SIZE).toList(), all.size());
+    }
+
+    /** 按非空指纹建立完整分组。 */
+    private List<JankIssueSummary> grouped(JankQueryFilter filter) {
+        // 每个指纹对应其全部事件。
+        Map<String, List<JankEvent>> groups = new TreeMap<>();
+        for (JankEvent event : find(filter)) {
+            if (event.crashFingerprint() != null && !event.crashFingerprint().isBlank())
+                groups.computeIfAbsent(event.crashFingerprint(), ignored -> new ArrayList<>()).add(event);
+        }
+        return groups.entrySet().stream().map(entry -> JankReferenceQueries.issueSummary(entry.getKey(), entry.getValue())).toList();
     }
 
     /** 按完整时间/ID 元组续页，摘要保留缺失估算。 */

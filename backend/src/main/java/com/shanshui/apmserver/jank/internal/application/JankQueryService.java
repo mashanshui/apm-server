@@ -9,6 +9,7 @@ import com.shanshui.apmserver.jank.api.JankEventDetailResponse;
 import com.shanshui.apmserver.jank.api.JankEventListResponse;
 import com.shanshui.apmserver.jank.api.JankEventSummary;
 import com.shanshui.apmserver.jank.api.JankIssueResponse;
+import com.shanshui.apmserver.jank.api.JankPage;
 import com.shanshui.apmserver.jank.api.JankIssueSummary;
 import com.shanshui.apmserver.jank.api.JankOverviewResponse;
 import com.shanshui.apmserver.jank.internal.domain.JankQueryFilter;
@@ -28,6 +29,8 @@ import java.util.List;
 @Service
 public class JankQueryService implements JankQueries {
 
+    /** 记录查询结果规模，不记录筛选、身份或采样正文。 */
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(JankQueryService.class);
     private final JankAggregationRepository repository;
     private final QueryProperties properties;
 
@@ -84,6 +87,24 @@ public class JankQueryService implements JankQueries {
                 points, points.isEmpty() ? "no_data" : "ok", repository.dataSource());
     }
 
+    /** 网页页码结果与游标共享筛选和授权范围。 */
+    @Override
+    public JankIssueResponse page(java.util.UUID appId, String from, String to, QueryParams params, JankPage page) {
+        // 筛选使用同一绝对窗口。
+        var scope = filter(appId, from, to, command(params).withLimit(JankPage.SIZE));
+        // 超末页仍返回真实总数。
+        JankPage.Result result;
+        try {
+            result = repository.page(scope, page);
+            LOG.info("卡顿问题页完成 页码={} 返回={} 总数={}", page.page(), result.issues().size(), result.count());
+        } catch (RuntimeException error) {
+            LOG.warn("卡顿问题页失败 页码={} 类型={}", page.page(), error.getClass().getSimpleName());
+            throw error;
+        }
+        return new JankIssueResponse(appId, scope.from(), scope.to(), result.issues(), null,
+                result.count() == 0 ? "no_data" : "ok", repository.dataSource(), page.page(), JankPage.SIZE, result.count());
+    }
+
     public JankIssueResponse issues(java.util.UUID appId, String from, String to, JankQueryCommand params) {
         JankQueryFilter filter = filter(appId, from, to, params, JankCursor.Kind.ISSUES);
         // 仓储只返回最终有序的 limit+1 聚合行。
@@ -93,7 +114,7 @@ public class JankQueryService implements JankQueries {
         List<JankIssueSummary> page = rows.subList(0, Math.min(rows.size(), filter.limit()));
         String nextCursor = more ? JankCursor.issue(filter, page.getLast()) : null;
         return new JankIssueResponse(appId, filter.from(), filter.to(), page, nextCursor,
-                page.isEmpty() ? "no_data" : "ok", repository.dataSource());
+                page.isEmpty() ? "no_data" : "ok", repository.dataSource(), null, null, null);
     }
 
     public JankEventListResponse events(java.util.UUID appId, String fingerprint,
@@ -119,7 +140,8 @@ public class JankQueryService implements JankQueries {
                 event.receivedAt(), event.sessionId(), event.processId(), event.anonymousDeviceId(), event.appVersion(), event.versionCode(),
                 event.buildId(), event.channel(), event.environment(), event.osVersion(), event.deviceModel(),
                 event.networkType(), event.jank().scene(), event.jank().algorithmVersion(), event.crashFingerprint(),
-                event.fingerprintVersion(), event.jank(), event.jankAnalysis());
+                event.fingerprintVersion(), event.jank(), JankEvidence.enrich(event.jankAnalysis()),
+                new JankFingerprintService().identify(appId, event.packageName(), event.payload(), event.analysis()).criticalPath());
     }
 
     public JankQueryFilter filter(java.util.UUID appId, String fromText, String toText, JankQueryCommand params) {

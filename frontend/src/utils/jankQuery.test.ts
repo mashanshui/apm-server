@@ -92,3 +92,23 @@ describe('卡顿 URL 查询状态', () => {
     expect(toJankMetricApiFilters(filters)).not.toHaveProperty('scene')
   })
 })
+
+import { bucketWindow, issueOrder } from './jankQuery'
+
+it('概述使用次数降序和绝对窗口交集，列表默认最近发生', () => {
+  // 跨时区桶边界。
+  const form = parseJankFilters({from:'2026-01-01T00:30:00Z',to:'2026-01-02T00:00:00Z',scene:'home'})
+  expect(bucketWindow(form,'2026-01-01T00:00:00Z','2026-01-01T01:00:00Z')).toMatchObject({
+    from:'2026-01-01T00:30:00.000Z',to:'2026-01-01T01:00:00.000Z',scene:'home'})
+  expect(issueOrder({page:'3',order:'asc'},true)).toEqual({page:1,sortBy:'eventCount',order:'desc'})
+  expect(issueOrder({})).toEqual({page:1,sortBy:'lastSeenAt',order:'desc'})
+})
+
+import {metricIssueQuery} from './jankQuery'
+it('按兼容维度下钻，排除算法与挂起率场景',()=>{
+  // FPS 场景覆盖，保留平台条件。
+  const form=parseJankMetricFilters({algorithmVersion:'v1',scene:'before',channel:'demo'})
+  expect(metricIssueQuery(form,'after')).toEqual({from:form.from,to:form.to,scene:'after',channel:'demo'})
+  expect(metricIssueQuery({...form,metric:'suspension_rate',dimension:'deviceModel'},'Pixel')).toEqual({
+    from:form.from,to:form.to,channel:'demo',deviceModel:'Pixel'})
+})

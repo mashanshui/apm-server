@@ -113,6 +113,22 @@ const router = createRouter({
       path: '/apps/:appId/jank-metrics',
       name: 'jank-metrics',
       meta: { requiresAuth: true, appContext: true },
+      redirect: to => ({ name: to.query.metric === 'suspension_rate' ? 'jank-suspension' : 'jank-fps',
+        params: to.params, query: to.query }),
+    },
+    {
+      path: '/apps/:appId/janks/overview', name: 'jank-overview',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/JankIssuesView.vue'),
+    },
+    {
+      path: '/apps/:appId/jank-metrics/fps', name: 'jank-fps',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/JankMetricsView.vue'),
+    },
+    {
+      path: '/apps/:appId/jank-metrics/suspension-rate', name: 'jank-suspension',
+      meta: { requiresAuth: true, appContext: true },
       component: () => import('../views/JankMetricsView.vue'),
     },
     {
@@ -155,7 +171,7 @@ const router = createRouter({
       path: '/apps/:appId/janks/issues/:fingerprint',
       name: 'jank-issue-events',
       meta: { requiresAuth: true, appContext: true },
-      component: () => import('../views/JankIssueEventsView.vue'),
+      component: () => import('../views/JankEventDetailView.vue'),
     },
     {
       path: '/apps/:appId/janks/events/:eventId',

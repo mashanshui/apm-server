@@ -33,7 +33,7 @@ interface Bucket {
   }>
 }
 /** 专项路由。 */
-const links = { 'crash-overview':'崩溃', 'anr-list':'ANR', 'jank-metrics':'卡顿', 'memory-metrics':'内存' }
+const links = { 'crash-overview':'崩溃', 'anr-list':'ANR', 'jank-overview':'卡顿', 'memory-metrics':'内存' }
 /** 页面路由。 */
 const route = useRoute()
 /** 跳转入口。 */

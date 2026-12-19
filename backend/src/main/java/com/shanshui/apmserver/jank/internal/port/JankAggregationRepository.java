@@ -15,6 +15,8 @@ public interface JankAggregationRepository {
     JankStats overview(JankQueryFilter filter);
     /** 完整范围非空 UTC 趋势桶。 */
     List<JankTrendPoint> trend(JankQueryFilter filter, String interval);
+    /** 网页全局排序及精确总数。 */
+    JankPage.Result page(JankQueryFilter filter, JankPage page);
     /** 聚合后按游标分页，最多 limit+1 个问题。 */
     List<JankIssueSummary> issues(JankQueryFilter filter, JankCursor.State cursor);
     /** 标量事件摘要页，不读取完整载荷。 */

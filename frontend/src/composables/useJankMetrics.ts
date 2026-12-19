@@ -51,10 +51,16 @@ export function useJankMetrics(appId: Ref<string>, filters: Ref<JankMetricFilter
     ))
   }
 
-  async function load(): Promise<void> {
+  /** 清空旧应用的三个区域并使在途请求失效。 */
+  function reset(): void {
     summary.reset()
     trend.reset()
     dimensions.reset()
+  }
+
+  /** 加载当前已提交的窗口。 */
+  async function load(): Promise<void> {
+    reset()
     await Promise.all([loadSummary(), loadTrend(), loadDimensions()])
   }
 
@@ -65,6 +71,6 @@ export function useJankMetrics(appId: Ref<string>, filters: Ref<JankMetricFilter
     trend: trend.data, trendLoading: trend.loading, trendError: trend.error,
     dimensions: dimensions.data, dimensionsLoading: dimensions.loading, dimensionsError: dimensions.error,
     loading: computed(() => summary.loading.value || trend.loading.value || dimensions.loading.value),
-    load, loadSummary, loadTrend, loadDimensions, cancel,
+    reset, load, loadSummary, loadTrend, loadDimensions, cancel,
   }
 }

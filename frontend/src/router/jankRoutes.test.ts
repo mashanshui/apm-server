@@ -10,7 +10,7 @@ describe('卡顿路由', () => {
     expect(routes.get('jank-event-detail')?.path).toContain(':eventId')
     expect(routes.get('memory-metrics')?.path).toBe('/apps/:appId/memory-metrics')
     expect(routes.get('memory-metrics')?.meta).toMatchObject({ requiresAuth: true, appContext: true })
-    for (const name of ['jank-metrics', 'jank-issues', 'jank-issue-events', 'jank-event-detail']) {
+    for (const name of ['jank-overview','jank-fps','jank-suspension','jank-metrics', 'jank-issues', 'jank-issue-events', 'jank-event-detail']) {
       expect(routes.get(name)?.meta).toMatchObject({ requiresAuth: true, appContext: true })
     }
   })

@@ -91,3 +91,9 @@ tasks.register<JavaExec>("backfillAnr") {
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("com.shanshui.apmserver.anr.internal.persistence.AnrBackfill")
 }
+
+// 独立预检或离线回填卡顿摘要。
+tasks.register<JavaExec>("backfillJank") {
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.shanshui.apmserver.jank.internal.persistence.JankBackfill")
+}

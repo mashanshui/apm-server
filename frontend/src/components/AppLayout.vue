@@ -37,7 +37,7 @@ const anrQuery = computed(() => anrActive.value && route.query.from && route.que
 /** 当前 ANR 页面。 */
 const anrActive = computed(() => String(route.name ?? '').startsWith('anr-'))
 /** 卡顿指标分析页面激活态。 */
-const jankMetricsActive = computed(() => route.name === 'jank-metrics')
+const jankSectionActive = computed(() => ['jank-metrics','jank-fps','jank-suspension','jank-overview'].includes(String(route.name)))
 /** 内存指标分析页面激活态。 */
 const memoryMetricsActive = computed(() => route.name === 'memory-metrics')
 /** 报告详情是否从指定问题进入。 */
@@ -70,7 +70,7 @@ const memoryExpanded = ref(false)
 function expandActiveGroup() {
   if (anrActive.value) anrExpanded.value = true
   if (crashActive.value) crashExpanded.value = true
-  if (jankMetricsActive.value || jankIssuesActive.value) jankExpanded.value = true
+  if (jankSectionActive.value || jankIssuesActive.value) jankExpanded.value = true
   if (memoryMetricsActive.value || memoryLeaksActive.value || memoryReportsActive.value) memoryExpanded.value = true
 }
 
@@ -225,7 +225,7 @@ async function logout() {
           <button
             type="button"
             class="nav-link nav-group-toggle"
-            :class="{ 'nav-group-active': jankMetricsActive || jankIssuesActive }"
+            :class="{ 'nav-group-active': jankSectionActive || jankIssuesActive }"
             :aria-expanded="jankExpanded"
             aria-controls="jank-navigation"
             @click="toggleAnalysisGroup('jank')"
@@ -235,7 +235,7 @@ async function logout() {
                 <path d="M3 12h3l2.5-6 4 12 2.5-6H21" />
               </svg>
             </span>
-            <span>卡顿分析</span>
+            <span>卡顿</span>
             <span class="nav-group-chevron" :class="{ 'is-expanded': jankExpanded }" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="m9 6 6 6-6 6" />
@@ -243,16 +243,9 @@ async function logout() {
             </span>
           </button>
           <div id="jank-navigation" v-show="jankExpanded" class="nav-submenu">
-            <RouterLink
-              class="nav-link"
-              :class="{ 'router-link-active': jankMetricsActive }"
-              :to="{ name: 'jank-metrics', params: { appId: props.appId } }"
-            >卡顿指标分析</RouterLink>
-            <RouterLink
-              class="nav-link"
-              :class="{ 'router-link-active': jankIssuesActive }"
-              :to="{ name: 'jank-issues', params: { appId: props.appId } }"
-            >卡顿问题分析</RouterLink>
+            <RouterLink v-for="[name,label] in [['jank-overview','概述'],['jank-issues','问题列表'],['jank-fps','FPS 分析'],['jank-suspension','挂起率分析']]"
+              :key="name" class="nav-link" :class="{ 'router-link-active': name === 'jank-issues' ? jankIssuesActive : route.name === name }"
+              :to="{name, params:{appId:props.appId}}">{{ label }}</RouterLink>
           </div>
           <button
             type="button"

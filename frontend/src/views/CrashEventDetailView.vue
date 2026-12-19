@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import CrashReports from '../components/CrashReports.vue'
 import FilterBar from '../components/FilterBar.vue'
@@ -222,10 +223,7 @@ onBeforeUnmount(() => {
       <section class="panel crash-workspace" :class="{ split: expanded && fingerprint }">
         <CrashReports v-if="fingerprint" v-show="expanded" :key="scopeKey" :app-id="appId"
           :fingerprint="fingerprint" :filters="filters" :selected="eventId" @select="selectEvent" />
-        <button v-if="fingerprint" class="report-toggle" type="button" aria-controls="crash-reports"
-          :aria-expanded="expanded" :aria-label="expanded ? '收起上报记录' : '展开上报记录'" @click="expanded = !expanded">
-          {{ expanded ? '‹' : '›' }}
-        </button>
+        <ReportListToggle v-if="fingerprint" controls="crash-reports" :expanded="expanded" @toggle="expanded = !expanded" />
         <article ref="pane" class="crash-pane">
           <div v-if="event && event.fingerprint !== fingerprint" class="notice">
             指定事件已重新归组，右侧仍展示该事件。
@@ -326,13 +324,7 @@ onBeforeUnmount(() => {
   grid-template-rows: minmax(0, 1fr); height: max(520px, calc(100dvh - 242px)); overflow: hidden;
 }
 .crash-workspace.split { grid-template-columns: var(--reports-width) minmax(0, 1fr); }
-.report-toggle {
-  position: absolute; top: 50%; transform: translateY(-50%); left: 0; z-index: 1;
-  width: 20px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0;
-  background: #8291aa; color: white; font-size: 24px;
-}
 .split .report-toggle { left: var(--reports-width); }
-.report-toggle:hover, .report-toggle:focus-visible { background: var(--primary); }
 .crash-pane { min-width: 0; overflow: auto; padding: 22px 20px 24px 28px; overflow-wrap: anywhere; }
 .crash-pane > .detail-card { padding: 0; border: 0; box-shadow: none; }
 .crash-pane h2 { border-left: 4px solid var(--primary); padding-left: 9px; }

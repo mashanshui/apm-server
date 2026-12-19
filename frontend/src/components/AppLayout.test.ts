@@ -83,7 +83,7 @@ describe('AppLayout', () => {
     expect(routerMock.push).toHaveBeenCalledWith({ name: 'crash-overview', params: { appId: 'other-apm' } })
   })
 
-  it('从卡顿指标页切换应用时保留兼容指标筛选', async () => {
+  it('从卡顿指标页切换应用时清空指标筛选', async () => {
     routeMock.name = 'jank-metrics'
     routeMock.query = { from: '2026-08-15T00:00:00Z', to: '2026-08-16T00:00:00Z', metric: 'suspension_rate', interval: 'hour', dimension: 'scene', scene: 'feed' }
     mockedAppApi.list.mockResolvedValue(appFixtures)
@@ -94,8 +94,8 @@ describe('AppLayout', () => {
     await flushPromises()
     await wrapper.get('.app-switcher select').setValue('other-apm')
     expect(routerMock.push).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'jank-metrics', params: { appId: 'other-apm' },
-      query: expect.objectContaining({ metric: 'suspension_rate', interval: 'day', dimension: 'deviceModel' }),
+      name: 'jank-suspension', params: { appId: 'other-apm' },
+      query: {},
     }))
   })
 
@@ -129,7 +129,7 @@ describe('AppLayout', () => {
     expect(target.params).toEqual({ appId: 'other-apm' })
     expect(target.query.fingerprint).toBeUndefined()
     expect(target.query.cursor).toBeUndefined()
-    expect(target.query.scene).toBe('feed')
+    expect(target.query.scene).toBeUndefined()
   })
 
   it('在 Issue 深层页面选中卡顿问题子模块', () => {
@@ -139,7 +139,7 @@ describe('AppLayout', () => {
       props: { appId: 'mobile-apm' },
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
-    const link = wrapper.findAll('.nav-link').find((item) => item.text().includes('卡顿问题分析'))
+    const link = wrapper.findAll('#jank-navigation .nav-link').find((item) => item.text().includes('问题列表'))
     expect(link?.classes()).toContain('router-link-active')
   })
 
@@ -168,8 +168,8 @@ describe('AppLayout', () => {
     await flushPromises()
     expect(wrapper.get('#jank-navigation').isVisible()).toBe(true)
     expect(wrapper.get('#memory-navigation').isVisible()).toBe(true)
-    expect(wrapper.get('#jank-navigation').text()).toContain('卡顿指标分析')
-    expect(wrapper.get('#jank-navigation').text()).toContain('卡顿问题分析')
+    expect(wrapper.get('#jank-navigation').text()).toContain('FPS 分析')
+    expect(wrapper.get('#jank-navigation').text()).toContain('问题列表')
     expect(wrapper.get('#memory-navigation').text()).toContain('内存指标分析')
     expect(wrapper.get('#memory-navigation').text()).toContain('内存泄漏问题')
     await jankToggle.trigger('click')
@@ -188,10 +188,12 @@ describe('AppLayout', () => {
     ['crash-issues', 'crash-navigation', '问题列表'],
     ['crash-issue-events', 'crash-navigation', '问题列表'],
     ['crash-event-detail', 'crash-navigation', '问题列表'],
-    ['jank-metrics', 'jank-navigation', '卡顿指标分析'],
-    ['jank-issues', 'jank-navigation', '卡顿问题分析'],
-    ['jank-issue-events', 'jank-navigation', '卡顿问题分析'],
-    ['jank-event-detail', 'jank-navigation', '卡顿问题分析'],
+    ['jank-fps', 'jank-navigation', 'FPS 分析'],
+    ['jank-suspension', 'jank-navigation', '挂起率分析'],
+    ['jank-overview', 'jank-navigation', '概述'],
+    ['jank-issues', 'jank-navigation', '问题列表'],
+    ['jank-issue-events', 'jank-navigation', '问题列表'],
+    ['jank-event-detail', 'jank-navigation', '问题列表'],
     ['memory-metrics', 'memory-navigation', '内存指标分析'],
     ['memory-leaks', 'memory-navigation', '内存泄漏问题'],
     ['memory-leak-reports', 'memory-navigation', '内存报告列表'],

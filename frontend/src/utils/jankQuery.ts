@@ -139,7 +139,7 @@ export function parseJankMetricFilters(query: LocationQuery, now = new Date()): 
   const interval: JankInterval = metric === 'suspension_rate' ? 'day' : intervalValue === 'day' ? 'day' : 'hour'
   const dimensionValue = queryValue(query, 'dimension')
   let dimension: JankDimension = JANK_DIMENSIONS.includes(dimensionValue as JankDimension)
-    ? dimensionValue as JankDimension
+    ? (dimensionValue as JankDimension)
     : defaults.dimension
   if (metric === 'suspension_rate' && dimension === 'scene') {
     dimension = 'deviceModel'
@@ -198,5 +198,43 @@ export function normalizeJankMetricFilters(filters: JankMetricFilterForm): JankM
     interval: 'day',
     scene: '',
     dimension: filters.dimension === 'scene' ? 'deviceModel' : filters.dimension,
+  }
+}
+
+/** 已提交的页码与排序，只从 URL 白名单读取。 */
+export function issueOrder(query: LocationQuery, overview = false) {
+  // 拒绝重复、溢出和非法页码。
+  const page = typeof query.page === 'string' && /^[1-9]\d{0,9}$/.test(query.page) ? Number(query.page) : 1
+  // 排序键。
+  const key = typeof query.sortBy === 'string' ? query.sortBy : ''
+  return {
+    page: overview || page > 2147483647 ? 1 : page,
+    sortBy: overview
+      ? 'eventCount'
+      : ['eventCount', 'affectedDeviceCount', 'p90DurationMs'].includes(key)
+        ? key
+        : 'lastSeenAt',
+    order: !overview && query.order === 'asc' ? 'asc' : 'desc',
+  }
+}
+
+/** 趋势桶只下钻当前绝对窗口的交集。 */
+export function bucketWindow(form: JankFilterForm, start: string, end: string) {
+  return {
+    ...form,
+    from: new Date(Math.max(Date.parse(form.from), Date.parse(start))).toISOString(),
+    to: new Date(Math.min(Date.parse(form.to), Date.parse(end))).toISOString(),
+  }
+}
+
+/** 只传递指标与卡顿共用的维度，排除算法、粒度和页码。 */
+export function metricIssueQuery(filters: JankMetricFilterForm, value: string): LocationQueryRaw {
+  // 构造独立对象，避免复用路由上未知参数。
+  const fields = ['appVersion', 'channel', 'environment', 'deviceModel', 'osVersion']
+  if (filters.metric === 'fps') fields.push('scene')
+  return {
+    from: filters.from,
+    to: filters.to,
+    ...optionalQuery({ ...filters, [filters.dimension]: value }, fields),
   }
 }
