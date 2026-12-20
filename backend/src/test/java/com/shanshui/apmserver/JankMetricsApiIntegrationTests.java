@@ -34,12 +34,88 @@ class JankMetricsApiIntegrationTests extends AppIngestApiTestSupport {
     @Autowired
     private AppMemberRepository memberRepository;
 
+    /** 只模拟查询超限，验证 HTTP 层不返回部分数据。 */
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.shanshui.apmserver.jank.internal.persistence.InMemoryJankMetricsRepository queries;
+
+    /** 数据库超限保持稳定错误码。 */
+    @Test
+    void reportsBudgetErrors() throws Exception {
+        // 共用已授权会话。
+        var session = loginAndCreateDemoApp();
+        for (int code : new int[]{408, 422}) {
+            // 超时与资源用尽分别报告。
+            String reason = code == 408 ? "QUERY_TIMEOUT" : "QUERY_RESOURCE_LIMIT";
+            org.mockito.Mockito.doThrow(new com.shanshui.apmserver.platform.api.QueryValidationException(reason, reason, code))
+                    .when(queries).querySuspensionTrend(org.mockito.ArgumentMatchers.any());
+            mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/jank-metrics/trend")
+                            .param("metric", "suspension_rate").param("interval", "day").session(session))
+                    .andExpect(status().is(code)).andExpect(jsonPath("$.code").value(reason));
+        }
+    }
+
+    /** 混合分派保留原索引，非法项不占编号，同批重放只返回重复或冲突。 */
+    @Test
+    void dispatchesByOriginalPosition() throws Exception {
+        // 使用固定时间，确保重试可比较。
+        long now = System.currentTimeMillis();
+        // 两条业务错误同属第三项。
+        String bad = suspensionJson("shared", now, "frame-metrics-v1", 1000, 1200)
+                .replace("thresholdMs\":200", "thresholdMs\":300");
+        // 验证其他领域仍按原分派接收。
+        String start = frameJson("start", now, "scene", "fps-v1", 50)
+                .replace("frame_scene_summary", "app_start").split(",\"frameSceneSummary\"")[0] + "}";
+        // 规范化后的相同编号。
+        String good = suspensionJson("shared", now, "frame-metrics-v1", 1000, 500);
+        // 最后一条改变载荷，不能被等价副本遮蔽。
+        String body = "{\"requestId\":\"mixed\",\"events\":[" + String.join(",",
+                frameJson("fps", now, "scene", "fps-v1", 50), start, bad, good,
+                good.replace("shared", " shared "), good.replace(":500,", ":400,")) + "]}";
+        repository.setAvailable(false);
+        try {
+            mockMvc.perform(MockMvcRequestBuilders.post("/ingest/v1/batches").header("X-App-Key", appKey())
+                            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isServiceUnavailable());
+        } finally {
+            repository.setAvailable(true);
+        }
+        for (int accepted : new int[]{3, 0}) {
+            mockMvc.perform(MockMvcRequestBuilders.post("/ingest/v1/batches").header("X-App-Key", appKey())
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(accepted))
+                    .andExpect(jsonPath("$.duplicate").value(4 - accepted)).andExpect(jsonPath("$.rejected").value(2))
+                    .andExpect(jsonPath("$.errors[0].index").value(2)).andExpect(jsonPath("$.errors[1].index").value(2))
+                    .andExpect(jsonPath("$.errors[2].index").value(5))
+                    .andExpect(jsonPath("$.errors[2].code").value("EVENT_ID_CONFLICT"));
+        }
+    }
+
     @BeforeEach
     void clearRepository() {
         repository.clear();
         memberRepository.deleteAll();
         appRepository.deleteAll();
         resetAppCredential("com.example.app");
+    }
+
+    /** 封顶的多帧区间和零样本应先合并分母再计算设备日。 */
+    @Test
+    void combinesCappedAndZeroSegments() throws Exception {
+        // 固定两条记录的接收日，避免测试跨午夜。
+        long now = System.currentTimeMillis() - 1000;
+        // 第二段没有慢帧。
+        String zero = suspensionJson("quiet", now, "frame-metrics-v1", 1000, 0)
+                .replace("\"suspensionCount\":2", "\"suspensionCount\":0");
+        mockMvc.perform(MockMvcRequestBuilders.post("/ingest/v1/batches")
+                        .header("X-App-Key", appKey()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\":\"cap\",\"events\":["
+                                + suspensionJson("cap", now, "frame-metrics-v1", 1000, 1000) + "," + zero + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(2));
+        // 设备日为 3600 × 1000 / 2000。
+        var session = loginAndCreateDemoApp();
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/jank-metrics/suspension-rate")
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metrics[0].averageSecondsPerHour").value(1800.0));
     }
 
     @Test

@@ -42,7 +42,7 @@ docker run -d `
 
 ## 空库初始化与已有数据边界
 
-当前源码需要完整的 `001～019` 结构，不能只执行 Crash 的 `001`。仅对确认无业务数据的新库，按以下顺序执行：
+当前源码需要完整的 `001～020` 结构，不能只执行 Crash 的 `001`。仅对确认无业务数据的新库，按以下顺序执行：
 
 ```powershell
 # 严格按版本排序；004 会校验十张受影响业务表为空并删除重建对象。
@@ -64,8 +64,9 @@ $schemaFiles = @(
   "015_user_analysis.sql",
   "016_unify_report_device_digest.sql",
   "017_anr_groups.sql",
-  "018_health_observations.sql"
-  "019_jank_summary.sql"
+  "018_health_observations.sql",
+  "019_jank_summary.sql",
+  "020_metric_event_projections.sql"
 )
 
 # 任一步失败立即停止，不继续执行后续迁移。
@@ -87,6 +88,8 @@ docker exec apm-clickhouse clickhouse-client `
 ```
 
 **已有数据卷**先备份，核对现有结构和已执行版本，按[后端迁移说明](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#clickhouse-增量升级)处理缺失版本。禁止重跑全套初始化。004 会检查并重建受影响的表，不得靠清空表绕过检查。
+
+**指标查重投影** 已有 019 的库在部署 020 前先备份并评估历史物化空间与负载，按[020 迁移说明](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#卡顿事件与存储实现)执行。
 
 **卡顿摘要** 已有 018 的库按[停写、019 迁移与离线补齐](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md#卡顿事件与存储实现)执行。
 

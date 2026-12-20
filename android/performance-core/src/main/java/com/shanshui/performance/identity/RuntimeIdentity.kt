@@ -74,23 +74,19 @@ object RuntimeIdentityProvider {
     }
 
     /** 判断当前 Android 进程是否为应用主进程。 */
-    private fun isMainProcess(application: Application): Boolean {
-        /** Android P 以下读取本进程命令行，避免依赖不保证填写的 processName。 */
-        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Application.getProcessName()
-        } else {
-            runCatching {
-                File("/proc/self/cmdline").inputStream().bufferedReader().use { reader ->
-                    reader.readText().substringBefore('\u0000').trim()
-                }
-            }.getOrElse { exception ->
-                Log.w(TAG, "读取当前进程名失败：${exception.javaClass.simpleName}")
-                return false
-            }
-        }
-        /** 未识别的进程名不应被当成主进程。 */
-        val isMain = application.packageName == processName
-        Log.i(TAG, "运行身份进程类型判断完成：${if (isMain) "主进程" else "子进程"}")
-        return isMain
+    fun isMainProcess(application: Application): Boolean {
+        // 两个入口共享相同的进程名来源，读取异常按非主进程处理。
+        val main = matchesProcess(application.packageName, Build.VERSION.SDK_INT,
+            { Application.getProcessName() }, { File("/proc/self/cmdline").readText() })
+        if (main) Log.i(TAG, "运行身份已确认主进程") else Log.w(TAG, "非主进程或无法确认进程名")
+        return main
     }
+
+    /** Android P 之前仅读取命令行首段，空名称不得开启队列。 */
+    internal fun matchesProcess(
+        expected: String, api: Int, system: () -> String?, command: () -> String?,
+    ): Boolean = runCatching {
+        val name = if (api >= 28) system() else command()?.substringBefore('\u0000')
+        !name.isNullOrBlank() && name.trim() == expected
+    }.getOrDefault(false)
 }

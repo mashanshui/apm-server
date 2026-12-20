@@ -1,7 +1,6 @@
 package com.shanshui.performance.fps
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -56,9 +55,25 @@ internal class FpsReporter private constructor(
     private val persistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "fps-persistence").apply { isDaemon = true }
     }
-    private val processAvailable = runCatching {
-        isProcessAvailable(application)
-    }.getOrDefault(false)
+    /** 复用上传调度器做延迟确认，持久化与 FPS 封存共用串行线程。 */
+    private val suspension = SuspensionAccumulator(schedule = { delay, task ->
+        val future = scheduler.schedule({ task() }, delay, TimeUnit.NANOSECONDS)
+        return@SuspensionAccumulator { future.cancel(false) }
+    }) { sample, final ->
+        persistenceExecutor.execute {
+            runCatching {
+                val event = FpsMetricEvent(
+                    FPS_SCHEMA_VERSION, sample.eventId, "foreground_suspension_summary", sample.occurredAt,
+                    runtimeIdentity.sessionId, runtimeIdentity.processId, anonymousDeviceId, metadata.packageName,
+                    metadata.versionName, metadata.versionCode, buildId, serviceConfig.environment, serviceConfig.channel,
+                    Build.VERSION.RELEASE.orEmpty().ifBlank { "unknown" }, Build.MODEL.orEmpty().ifBlank { "unknown" },
+                    foregroundSuspensionSummary = com.shanshui.performance.network.SuspensionPayload(
+                        sample.foregroundMs, sample.durationMs, sample.count),
+                )
+                store.persistSuspension(sample, event, final)
+            }.onFailure { reporterLog { "挂起区间持久化失败 type=${it.javaClass.simpleName}" } }
+        }
+    }
     private val helpers = WeakHashMap<Activity, FpsHelperV2>()
     private val sceneOverrides = WeakHashMap<Activity, String>()
     private val resumedActivities = WeakHashMap<Activity, Boolean>()
@@ -81,7 +96,12 @@ internal class FpsReporter private constructor(
             scheduleTasks()
             reporterLog { "FPS reporter initialized available=$isAvailable" }
         } catch (throwable: Throwable) {
+            runCatching { application.unregisterActivityLifecycleCallbacks(this) }
+            unregisterNetworkCallback()
+            scheduler.shutdownNow()
             persistenceExecutor.shutdownNow()
+            awaitStopped(scheduler)
+            awaitStopped(persistenceExecutor)
             throw throwable
         }
     }
@@ -89,8 +109,7 @@ internal class FpsReporter private constructor(
     /** API 24、主进程、总开关和 FPS 子配置均满足时才允许注册页面帧监听。 */
     val isAvailable: Boolean
         get() = serviceConfig.fpsEnabled &&
-            fpsConfig.enabled &&
-            processAvailable
+            fpsConfig.enabled
 
     /** 返回封存队列中的待上传 FPS 事件数量。 */
     fun pendingEventCount(): Int = store.count()
@@ -103,7 +122,7 @@ internal class FpsReporter private constructor(
         }
         scheduler.execute {
             if (isAvailable) {
-                runCatching { store.snapshot() }
+                runCatching { suspension.snapshot(); persistenceExecutor.execute { store.retrySuspensions(); store.snapshot() } }
                     .onFailure { reporterLog { "flush snapshot failed type=${it.javaClass.simpleName}" } }
             }
             flushInBackground()
@@ -144,18 +163,22 @@ internal class FpsReporter private constructor(
             resumedActivities.clear()
             pendingWindowStartRetry.clear()
         }
+        suspension.close()
         acceptingSummaries.set(false)
         scheduledSnapshot?.cancel(false)
         scheduledUpload?.cancel(false)
         scheduler.shutdownNow()
+        awaitStopped(scheduler)
         if (!isAvailable) {
             persistenceExecutor.shutdownNow()
+            awaitStopped(persistenceExecutor)
             return
         }
         // close 的语义是封存当前会话，上传交给下一次初始化，避免和 SDK 网络资源关闭竞态。
         // 快照和封存放在专用后台线程执行，避免调用方线程直接承担磁盘 IO。
         val persistenceResult = runCatching {
             val task = persistenceExecutor.submit<Int> {
+                store.retrySuspensions()
                 store.snapshot()
                 store.sealCurrent()
             }
@@ -165,18 +188,33 @@ internal class FpsReporter private constructor(
             persistenceExecutor.shutdownNow()
             reporterLog { "close persistence failed type=${it.javaClass.simpleName}" }
         }
+        awaitStopped(persistenceExecutor)
         persistenceResult.getOrNull()?.let { sealedCount ->
             reporterLog { "FPS reporter closed and current session sealed count=$sealedCount" }
         }
     }
 
-    /** Activity 进入创建阶段时不启动采集，等待 onActivityResumed 的可见状态。 */
+    /** 等待旧会话任务退出后才允许下一代占用队列。 */
+    private fun awaitStopped(executor: java.util.concurrent.ExecutorService) {
+        var interrupted = false // 退出队列后恢复中断标志。
+        while (!executor.isTerminated) {
+            try {
+                executor.awaitTermination(1, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+    }
+
+    /** 创建时不计时。 */
     override fun onActivityCreated(activity: Activity, savedInstanceState: android.os.Bundle?) {
         reporterLog { "activity created name=${activity.javaClass.name}" }
     }
 
     /** Activity 进入启动阶段时不启动采集，避免统计不可见过渡动画。 */
     override fun onActivityStarted(activity: Activity) {
+        suspension.start(activity)
         reporterLog { "activity started name=${activity.javaClass.name}" }
     }
 
@@ -206,6 +244,7 @@ internal class FpsReporter private constructor(
 
     /** Activity 停止阶段仅输出生命周期诊断，不重复关闭采集器。 */
     override fun onActivityStopped(activity: Activity) {
+        suspension.stop(activity)
         reporterLog { "activity stopped name=${activity.javaClass.name}" }
     }
 
@@ -213,6 +252,7 @@ internal class FpsReporter private constructor(
     override fun onActivityDestroyed(activity: Activity) {
         synchronized(stateLock) {
             helpers.remove(activity)?.close()
+            suspension.stop(activity)
             sceneOverrides.remove(activity)
             resumedActivities.remove(activity)
             pendingWindowStartRetry.remove(activity)
@@ -263,7 +303,7 @@ internal class FpsReporter private constructor(
                 FpsHelperV2(
                     logLevel = logLevel,
                     summaryListener = { summary -> onSummary(summary) },
-                )
+                ).also { it.suspension = suspension }
             }
             runCatching { helper.start(activity.window, scene) }
                 .onSuccess {
@@ -303,7 +343,7 @@ internal class FpsReporter private constructor(
         if (isAvailable) {
             scheduledSnapshot = scheduler.scheduleAtFixedRate(
                 {
-                    runCatching { store.snapshot() }
+                    runCatching { suspension.snapshot(); persistenceExecutor.execute { store.retrySuspensions(); store.snapshot() } }
                         .onFailure { reporterLog { "snapshot failed type=${it.javaClass.simpleName}" } }
                 },
                 fpsConfig.snapshotIntervalMillis,
@@ -325,6 +365,7 @@ internal class FpsReporter private constructor(
             return
         }
         try {
+            persistenceExecutor.submit { store.retrySuspensions() }.get()
             val report = runBlocking { uploader.flush() }
             if (report.batchesSent > 0 || report.eventsDeadLettered > 0) {
                 reporterLog {
@@ -393,18 +434,9 @@ internal class FpsReporter private constructor(
         private const val WINDOW_START_RETRY_DELAY_MILLIS = 16L
 
         /** 判断当前进程是否具备 FPS 采集条件，避免低版本或子进程创建 reporter。 */
-        fun isProcessAvailable(application: Application): Boolean {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                return false
-            }
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                // API 28 以下通过系统提供的当前进程信息判断，避免把子进程误认为主进程。
-                val processInfo = ActivityManager.RunningAppProcessInfo()
-                ActivityManager.getMyMemoryState(processInfo)
-                return application.packageName == processInfo.processName
-            }
-            return application.packageName == Application.getProcessName()
-        }
+        fun isProcessAvailable(application: Application): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                com.shanshui.performance.identity.RuntimeIdentityProvider.isMainProcess(application)
 
         /** 创建并注册生产 FPS reporter。 */
         fun create(

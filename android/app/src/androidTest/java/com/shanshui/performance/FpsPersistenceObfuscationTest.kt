@@ -35,6 +35,14 @@ class FpsPersistenceObfuscationTest {
         val queuedType = Class.forName("com.shanshui.performance.fps.FpsQueuedRecord", false, targetLoader)
         assertNotNull(queuedType.getDeclaredField("event"))
         assertNotNull(queuedType.getDeclaredField("nextAttemptAtMillis"))
+        // 验证新旧信封字段和原始挂起快照。
+        val event = queuedType.getDeclaredField("event").type
+        assertNotNull(event.getDeclaredField("frameSceneSummary"))
+        val payload = event.getDeclaredField("foregroundSuspensionSummary").type
+        listOf("foregroundDurationMs", "suspensionDurationMs", "suspensionCount", "thresholdMs", "algorithmVersion")
+            .forEach { assertNotNull(payload.getDeclaredField(it)) }
+        val disk = Class.forName("com.shanshui.performance.fps.SuspensionDiskRecord", false, targetLoader)
+        assertNotNull(disk.getDeclaredField("sample").type.getDeclaredField("rawNs"))
         // SDK 初始化与跨进程快照恢复另由设备重启及上报烟测核验。
     }
 }

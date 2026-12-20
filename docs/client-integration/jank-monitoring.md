@@ -9,7 +9,7 @@
 | 一个主线程卡顿个例 | `POST /ingest/v1/stack-artifacts:parse` | 原始 `.rheajank.zip` |
 | 场景 FPS、前台挂起汇总 | `POST /ingest/v1/batches` | JSON v2 指标批次 |
 
-Android SDK 当前已有场景 FPS 上传，前台挂起汇总仅有服务端协议支持；本次 gzip 的挂起样本是合成验证，不新增客户端采集。批次编码规则见[接入公共规则](README.md#批量响应与队列确认)。
+Android SDK 当前已支持场景 FPS 与前台挂起汇总（API 24+ 主进程复用 FPS 生效开关与设备采样，`frame-metrics-v1`），两者共用指标队列与单层 gzip JSON v2 批次上传。批次编码与确认规则见[接入公共规则](README.md#批量响应与队列确认)。
 
 批量入口不接受结构化 `eventType=jank`，会返回永久的 `JANK_ARTIFACT_REQUIRED`；同一卡顿不再同时构造 JSON 个例。现有采集、异步来源和导出入口见 [Android Jank 专题](../../android/docs/knowledge-base/04-Jank监控与堆栈产物.md)，默认配置见 [SDK 配置指南](../../android/docs/knowledge-base/16-SDK配置指南.md)。
 
@@ -47,7 +47,7 @@ UUID v4 `processId` 必须能对应目标主线程，不能使用 Android 数值
 | 场景 FPS | [FPS 专题](../../android/docs/knowledge-base/05-FPS采集与场景汇总.md)、[算法说明](../../android/docs/knowledge-base/17-FPS算法说明.md)、[frame_scene_summary Schema](../../backend/src/main/resources/schema/frame-scene-summary-v2.schema.json) |
 | 前台挂起 | [前台挂起专题](../../android/docs/knowledge-base/05-FPS采集与场景汇总.md)、[foreground_suspension_summary Schema](../../backend/src/main/resources/schema/foreground-suspension-summary-v2.schema.json) |
 
-场景使用稳定低基数名称，算法版本、时间单位、刷新率及挂起阈值按 Schema 与服务端配置核对。队列可恢复不代表未结算的采集桶均已持久化，升级后恢复元数据的现有缺口见 [Android 待验证事项](../../android/docs/knowledge-base/12-常见问题与待验证事项.md#源码已确认待处理)。查询、趋势、分位数和设备日挂起率统一见 [API](../api/jank-server-api.md#fps设备日挂起率和多维查询)，客户端不另维护服务端统计公式。
+场景使用稳定低基数名称，算法版本、时间单位、刷新率及挂起阈值按 Schema 与服务端配置核对。前台挂起（`frame-metrics-v1`）仅在 API 24+ 主进程、Resumed 且成功注册监听的硬件加速窗口上被动观测，按有效帧原始 `TOTAL_DURATION > 200 ms` 累计完整耗时与次数（`thresholdMs=200`），用单调时钟统计有效窗口前台时间并集（含静止页面、不含后台与切换空窗），所有 Activity 停止后延迟 700 ms 确认后台，按确认后台、UTC 换日、单段满 86400000 ms 或 SDK 关闭结算；结算时以本段前台时长封顶挂起时长并保留原始慢帧次数，通过先写 `.pending`、移除匹配快照再原子发布 `.json` 保证恢复幂等，保留正前台毫秒的零挂起样本。FPS 未结算活跃桶与升级恢复缺口见 [Android 待验证事项](../../android/docs/knowledge-base/12-常见问题与待验证事项.md#源码已确认待处理)。查询、趋势、分位数和设备日挂起率统一见 [API](../api/jank-server-api.md#fps设备日挂起率和多维查询)，客户端不另维护服务端统计公式。
 
 ## 联调检查
 

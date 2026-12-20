@@ -31,7 +31,7 @@ public class IngestConfigurationProperties implements IngestConfiguration, Crash
     private boolean suspensionMetricsEnabled = true;
     private List<String> supportedJankAlgorithmVersions = new ArrayList<>(List.of("jank-v1"));
     private List<String> supportedFpsAlgorithmVersions = new ArrayList<>(List.of("fps-v1"));
-    private List<String> supportedSuspensionAlgorithmVersions = new ArrayList<>(List.of("suspension-v1"));
+    private List<String> supportedSuspensionAlgorithmVersions = new ArrayList<>(List.of("suspension-v1", "frame-metrics-v1"));
     private int maxJankSamples = 2_000;
     private int maxJankStackDictionary = 2_000;
     private int maxJankStackDepth = 128;

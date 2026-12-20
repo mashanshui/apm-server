@@ -7,7 +7,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { JankMetric, MetricTrendPoint } from '../types/jank'
 import { buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_PALETTE } from '../utils/chartTheme'
 import { formatDate } from '../utils/format'
-import { buildMetricChartData } from '../utils/jankMetricChart'
+import { buildMetricChartData, suspensionDate } from '../utils/jankMetricChart'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -38,7 +38,8 @@ function render(): void {
   chart.setOption({
     animationDuration: 340,
     color: [...CHART_PALETTE],
-    grid: { top: 58, right: 24, bottom: 36, left: 56 },
+    // UTC 日期比 FPS 时间标签长，末日居中显示时保留半个标签的宽度。
+    grid: { top: 58, right: props.metric === 'fps' ? 24 : 68, bottom: 36, left: 56 },
     tooltip: buildAxisTooltip(),
     legend: {
       type: 'scroll',
@@ -49,7 +50,7 @@ function render(): void {
       itemHeight: 8,
       textStyle: { color: '#475569', fontSize: 11 },
     },
-    xAxis: buildCategoryXAxis(data.buckets.map(formatDate)),
+    xAxis: buildCategoryXAxis(data.buckets.map(props.metric === 'fps' ? formatDate : suspensionDate)),
     yAxis: buildValueYAxis({
       name: props.metric === 'fps' ? '帧/秒' : '秒/小时前台时长',
     }),

@@ -238,6 +238,76 @@ class JankIngestionTests {
         assertTrue(response.errors().stream().anyMatch(error -> error.code().equals("INVALID_FRAME_BUCKET_COUNT")));
     }
 
+    /** 默认双算法可用，显式列表完整替换默认值。 */
+    @Test
+    void respectsSuspensionAllowList() throws Exception {
+        // 分别检查 Java 默认值和部署属性，防止启动绑定覆盖默认值。
+        var config = CrashTestSupport.ingestProperties();
+        assertEquals(List.of("suspension-v1", "frame-metrics-v1"), config.getSupportedSuspensionAlgorithmVersions());
+        // 加载部署默认配置。
+        var defaults = new java.util.Properties();
+        try (var input = java.nio.file.Files.newInputStream(java.nio.file.Path.of("src/main/resources/application.properties"))) {
+            defaults.load(input);
+        }
+        assertEquals("${APM_SUSPENSION_ALGORITHMS:suspension-v1,frame-metrics-v1}",
+                defaults.getProperty("apm.ingest.supported-suspension-algorithm-versions"));
+        config.setSupportedSuspensionAlgorithmVersions(List.of("suspension-v1"));
+        // 验证显式排除新版本不影响旧版本。
+        var ingestion = CrashTestSupport.ingestion(new InMemoryJankEventRepository(CrashTestSupport.storageProperties()), config);
+        // 统计显式列表下的接收结果。
+        var result = ingestion.ingest(TestAppIds.id("app-a"), CrashTestSupport.batch(List.of(
+                suspension("old", "device"), render("new", 1000, 350, 1, 200))));
+        assertEquals(1, result.accepted());
+        assertEquals("UNSUPPORTED_SUSPENSION_ALGORITHM_VERSION", result.errors().getFirst().code());
+    }
+
+    /** 阈值独立于通用配置，允许零样本和已封顶的多帧样本。 */
+    @Test
+    void checksRenderLimitsAndPreservesCount() {
+        // 修改全局值不能改变新算法定义。
+        var config = CrashTestSupport.ingestProperties();
+        config.setSuspensionThresholdMs(400);
+        // 检查实际保存的次数。
+        var repository = new InMemoryJankEventRepository(CrashTestSupport.storageProperties());
+        // 同批合法区间应独立入库。
+        var result = CrashTestSupport.ingestion(repository, config).ingest(TestAppIds.id("app-a"),
+                CrashTestSupport.batch(List.of(render("cap", 1000, 1000, 2, 200),
+                        render("zero", 86400000, 0, 0, 200), render("threshold", 1000, 0, 0, 400),
+                        render("long", 86400001, 0, 0, 200), render("empty", 0, 0, 0, 200),
+                        render("over", 100, 101, 1, 200), render("missing", 100, 100, 0, 200),
+                        render("extra", 100, 0, 1, 200))));
+        assertEquals(2, result.accepted());
+        assertEquals(6, result.rejected());
+        assertEquals(List.of("INVALID_SUSPENSION_THRESHOLD", "INVALID_FOREGROUND_DURATION",
+                "INVALID_FOREGROUND_DURATION", "INVALID_SUSPENSION_DURATION", "INVALID_SUSPENSION_COUNT",
+                "INVALID_SUSPENSION_COUNT"), result.errors().stream().map(error -> error.code()).toList());
+        assertEquals(2, repository.findAll(TestAppIds.id("app-a")).stream()
+                .mapToInt(event -> event.foregroundSuspensionSummary().suspensionCount()).sum());
+    }
+
+    /** 指标映射不能静默吞掉同一信封中的卡顿个例。 */
+    @Test
+    void rejectsSuspensionWithLegacyJank() {
+        // 组装同时携带两份载荷的信封。
+        var mixed = new EventEnvelope(2, "mixed", "foreground_suspension_summary", System.currentTimeMillis(),
+                "session", CrashTestSupport.PROCESS_ID, "device", "app", "1.0", 1, "build", "prod",
+                "official", "16", "Pixel", "wifi", null, null, null, jank("legacy", 0, "device").jank(),
+                null, render("new", 1000, 0, 0, 200).foregroundSuspensionSummary());
+        // 走完整事件分派。
+        var ingestion = CrashTestSupport.ingestion(new InMemoryJankEventRepository(CrashTestSupport.storageProperties()),
+                CrashTestSupport.ingestProperties());
+        assertEquals("INVALID_SUSPENSION_PAYLOAD", ingestion.ingest(TestAppIds.id("app-a"),
+                CrashTestSupport.batch(List.of(mixed))).errors().getFirst().code());
+    }
+
+    /** 构造同设备渲染区间，允许单独改变各项边界。 */
+    private EventEnvelope render(String id, long foreground, long duration, int count, long threshold) {
+        return new EventEnvelope(2, id, "foreground_suspension_summary", System.currentTimeMillis(),
+                "session", CrashTestSupport.PROCESS_ID, "device", "app", "1.0", 1, "build", "prod",
+                "official", "16", "Pixel", "wifi", null, null, null, null, null,
+                new ForegroundSuspensionSummaryPayload("frame-metrics-v1", foreground, duration, count, threshold));
+    }
+
     private EventEnvelope frame(String eventId, String deviceId) {
         return new EventEnvelope(2, eventId, "frame_scene_summary", Instant.now().toEpochMilli(), "session", CrashTestSupport.PROCESS_ID, deviceId,
                 "app", "1.0", 1, "build", "prod", "official", "16", "Pixel", "wifi", null, null, null, null,

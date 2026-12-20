@@ -107,6 +107,30 @@ public class BatchIngestionService implements EventIngestionService {
         int acceptedEvents = 0;
         int duplicateEvents = 0;
         ingestMetrics.received(request.events().size());
+        // 夹带其他领域载荷的项仍走原互斥校验，不能在映射时丢失。
+        var commands = new java.util.LinkedHashMap<Integer, JankMetricIngestCommand>();
+        for (int index = 0; index < request.events().size(); index++) {
+            // 使用原始位置而不是指标子集位置。
+            var event = request.events().get(index);
+            if (isJankMetricEvent(event) && !"jank".equals(event.eventType()) && event.health() == null
+                    && event.crash() == null && event.anr() == null && event.memoryPeakSummary() == null
+                    && event.jank() == null) {
+                commands.put(index, new JankMetricIngestCommand(
+                    event.schemaVersion(), event.eventId(), event.eventType(), event.occurredAt(),
+                    event.sessionId(), event.processId(), event.anonymousDeviceId(), event.packageName(), event.appVersion(),
+                    event.versionCode(), event.buildId(), event.environment(), event.channel(), event.osVersion(),
+                    event.deviceModel(), event.networkType(), event.measurements(), event.attributes(),
+                    event.frameSceneSummary(), event.foregroundSuspensionSummary()));
+            }
+        }
+        // 临时失败整批重试，已写入项由下次查重确认。
+        java.util.Map<Integer, JankMetricEventProcessing.Result> metrics;
+        try {
+            metrics = commands.isEmpty() ? java.util.Map.of() : jankMetricProcessor.ingestBatch(appId, commands, receivedAt);
+        } catch (EventStoreUnavailableException unavailable) {
+            ingestMetrics.retryableFailure();
+            throw unavailable;
+        }
         for (int index = 0; index < request.events().size(); index++) {
             EventEnvelope event = request.events().get(index);
             if (event != null && "jank".equals(event.eventType())) {
@@ -122,7 +146,8 @@ public class BatchIngestionService implements EventIngestionService {
                         && request.dispatchTimelineBytes().get(index) > 16L * 1024) {
                     throw new EventValidationException(List.of(new ValidationIssue("EVENT_TOO_LARGE", "消息调度分区超过大小上限")));
                 }
-                SignalIngestResult processed = processEvent(appId, event, receivedAt);
+                SignalIngestResult processed = commands.containsKey(index)
+                        ? metrics.get(index).requireSignal() : processEvent(appId, event, receivedAt);
                 acceptedEvents += processed.appendResult().accepted();
                 duplicateEvents += processed.appendResult().duplicate();
                 if (isJankMetricEvent(event)) {
@@ -162,7 +187,7 @@ public class BatchIngestionService implements EventIngestionService {
                 throw ex;
             }
         }
-        ingestMetrics.rejected(errors.size());
+        ingestMetrics.rejected(rejectedEvents);
         ingestMetrics.duplicate(duplicateEvents);
         return BatchIngestResponse.accepted(requestId, acceptedEvents, rejectedEvents, duplicateEvents, errors);
     }
@@ -227,14 +252,10 @@ public class BatchIngestionService implements EventIngestionService {
                     new ValidationIssue("JANK_ARTIFACT_REQUIRED",
                             "卡顿个例必须通过 /ingest/v1/stack-artifacts:parse 上传")));
         }
-        if (event != null && ("frame_scene_summary".equals(event.eventType())
-                || "foreground_suspension_summary".equals(event.eventType()))) {
-            return jankMetricProcessor.ingest(appId, new JankMetricIngestCommand(
-                    event.schemaVersion(), event.eventId(), event.eventType(), event.occurredAt(),
-                    event.sessionId(), event.processId(), event.anonymousDeviceId(), event.packageName(), event.appVersion(),
-                    event.versionCode(), event.buildId(), event.environment(), event.channel(), event.osVersion(),
-                    event.deviceModel(), event.networkType(), event.measurements(), event.attributes(),
-                    event.frameSceneSummary(), event.foregroundSuspensionSummary()), receivedAt);
+        if (isJankMetricEvent(event) && event.jank() != null) {
+            throw new EventValidationException(List.of(new ValidationIssue(
+                    "frame_scene_summary".equals(event.eventType()) ? "INVALID_FRAME_PAYLOAD" : "INVALID_SUSPENSION_PAYLOAD",
+                    "指标事件不能携带卡顿个例")));
         }
         if (event != null && "memory_peak_summary".equals(event.eventType())) {
             if (event.memoryPeakSummary() == null || event.crash() != null || event.jank() != null

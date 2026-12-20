@@ -11,6 +11,12 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
+/** 挂起快照同时保留原始累计和当时信封，升级后无需重新读取身份。 */
+private data class SuspensionDiskRecord(
+    /** 未封顶快照。 */ val sample: SuspensionSnapshot,
+    /** 原运行身份及快照对应的可恢复事件。 */ val record: FpsQueuedRecord,
+)
+
 /** 当前运行内按场景和刷新率合并的 FPS 原始聚合记录。 */
 internal data class FpsAggregateRecord(
     val eventId: String,
@@ -64,6 +70,8 @@ internal class FpsEventStore(
     private val gson: Gson = GsonBuilder().disableHtmlEscaping().create(),
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** 文件步骤故障注入。 */
+    private val beforeStage: (String) -> Unit = {},
 ) {
     private val eventsDirectory = File(root, EVENTS_DIRECTORY_NAME)
     private val deadLetterDirectory = File(root, DEAD_LETTER_DIRECTORY_NAME)
@@ -75,6 +83,130 @@ internal class FpsEventStore(
     /** 当前进程 ID，和当前会话一起写入每个新的聚合桶。 */
     private var processId: String = ""
     private val operationCount = AtomicLong(0L)
+
+    /** 最后接收的进程内提交序号，忽略延迟到达的快照。 */
+    private var lastRevision = 0L
+    /** 仅保留尚未成功写入 pending 的冻结数据。 */
+    private val frozen = linkedMapOf<String, SuspensionDiskRecord>()
+    /** 仅在首次冻结成功时累计诊断。 */
+    internal var clippedSegments = 0L
+        private set
+
+    /** 保存原始快照或冻结封存项，所有操作由已有持久化线程顺序提交。 */
+    @Synchronized fun persistSuspension(sample: SuspensionSnapshot, event: FpsMetricEvent, final: Boolean) {
+        require(sample.eventId == event.eventId && event.foregroundSuspensionSummary != null)
+        if (sample.revision <= lastRevision) return
+        lastRevision = sample.revision
+        val id = sample.eventId // 快照和冻结项共用稳定编号。
+        val record = SuspensionDiskRecord(sample, FpsQueuedRecord(event, clock()))
+        if (eventFile(id).exists() || pending(id).exists() || id in frozen) return
+        if (final) {
+            frozen[id] = record
+            publish(id)
+        } else {
+            AtomicFileWriter.write(snapshotFile(id), gson.toJson(record))
+        }
+        enforceQuotaLocked()
+    }
+
+    /** 待发布与正式文件位于同一目录，避免跨文件系统复制。 */
+    private fun pending(id: String) = File(eventsDirectory, "$id.pending")
+
+    /** 每段独立快照。 */
+    private fun snapshotFile(id: String) = File(eventsDirectory, "$id.snapshot")
+
+    /** 读取并校验本地证据，损坏项单独隔离。 */
+    private fun readSnapshot(file: File): SuspensionDiskRecord? {
+        if (!file.isFile) return null
+        return runCatching {
+            val saved = gson.fromJson(file.readText(), SuspensionDiskRecord::class.java)
+            val sample = saved.sample // 原始纳秒用于恢复后判断截断。
+            val event = saved.record.event // 冻结身份不能由新运行覆盖。
+            require(event.eventId == file.nameWithoutExtension && sample.eventId == event.eventId)
+            require(event.validPayload() && event.occurredAt == sample.occurredAt)
+            require(event.foregroundSuspensionSummary == com.shanshui.performance.network.SuspensionPayload(
+                sample.foregroundMs, sample.durationMs, sample.count))
+            saved
+        }.getOrElse {
+            isolate(file)
+            null
+        }
+    }
+
+    /** 损坏证据不参与恢复和上传。 */
+    private fun isolate(file: File) {
+        val moved = file.renameTo(File(deadLetterDirectory, "corrupt-${idGenerator()}.json"))
+        logger { "指标记录损坏，隔离成功=$moved" }
+    }
+
+    /** 先冻结再清快照，最后原子重命名。任何失败都保留可重试证据。 */
+    private fun publish(id: String) {
+        runCatching {
+            val target = eventFile(id) // 唯一可见文件。
+            val temp = pending(id) // 完整冻结载荷。
+            val snapshot = snapshotFile(id) // 只清理同一段。
+            // 同一份文件只解析一次。读取失败且原件仍在时，不能从旧快照覆盖它。
+            val published = target.exists() && readQueuedRecord(target) != null
+            val staged = temp.exists() && readQueuedRecord(temp) != null
+            if (target.exists()) {
+                check(published)
+                check(!snapshot.exists() || snapshot.delete())
+                check(!temp.exists() || temp.delete())
+                frozen.remove(id)
+                return
+            }
+            if (!staged) {
+                check(!temp.exists())
+                val saved = frozen[id] ?: readSnapshot(snapshot) ?: return
+                frozen[id] = saved
+                beforeStage("write")
+                AtomicFileWriter.write(temp, gson.toJson(saved.record))
+                check(readQueuedRecord(temp) != null)
+                if (saved.sample.rawNs > saved.sample.foregroundNs) {
+                    clippedSegments++
+                    logger { "挂起封顶累计次数=$clippedSegments" }
+                }
+            }
+            frozen.remove(id)
+            if (snapshot.exists()) {
+                beforeStage("delete")
+                check(snapshot.delete())
+            }
+            beforeStage("rename")
+            check(!target.exists() && temp.renameTo(target))
+            logger { "挂起区间发布成功" }
+        }.onFailure { logger { "挂起区间待重试，原因=${it.javaClass.simpleName}" } }
+    }
+
+    /** 冷启动恢复快照；运行时只能重试已开始封存的项。 */
+    @Synchronized fun retrySuspensions(recover: Boolean = false) {
+        val ids = frozen.keys.toMutableSet() // 先重试内存中的冻结项。
+        eventsDirectory.listFiles().orEmpty().forEach { file ->
+            if (!file.isFile) return@forEach
+            val id = file.nameWithoutExtension // 同一逻辑事件只重试一次。
+            if (!id.matches(EVENT_ID_PATTERN)) return@forEach
+            // 已有正式文件时重试清理残留快照，避免先前删除失败导致永久不可见。
+            if (recover && file.extension == EVENT_FILE_EXTENSION || file.extension == "pending" ||
+                file.extension == "snapshot" && (recover || eventFile(id).exists())
+            ) ids.add(id)
+        }
+        ids.filter { it.matches(EVENT_ID_PATTERN) }.forEach(::publish)
+        enforceQuotaLocked()
+    }
+
+    /** 淘汰按逻辑事件进行，先删除快照，避免冷启动复活。 */
+    private fun discard(id: String): Boolean {
+        val snapshot = snapshotFile(id) // 快照删除失败时保留冻结证据。
+        if (snapshot.exists() && !snapshot.delete()) return false
+        frozen.remove(id)
+        return listOf(pending(id), eventFile(id)).all { !it.exists() || it.delete() }
+    }
+
+    /** 当前会话快照不能提前上传；残留快照清理失败时正式文件也不可见。 */
+    private fun visible(file: File): Boolean {
+        val id = file.nameWithoutExtension
+        return !snapshotFile(id).exists() && !pending(id).exists()
+    }
 
     init {
         require(root.exists() || root.mkdirs()) { "Unable to create FPS queue directory" }
@@ -94,6 +226,7 @@ internal class FpsEventStore(
     fun startSession(identity: RuntimeIdentity) {
         require(identity.sessionId.isNotBlank()) { "FPS sessionId must not be blank" }
         require(identity.processId.isNotBlank()) { "FPS processId must not be blank" }
+        retrySuspensions(recover = true)
         recoverPreviousSession()
         sessionId = identity.sessionId
         processId = identity.processId
@@ -105,6 +238,7 @@ internal class FpsEventStore(
     /** 仅补传时封存上次会话的数据，继续使用原事件身份。 */
     @Synchronized
     fun restorePendingSession() {
+        retrySuspensions(recover = true)
         recoverPreviousSession()
     }
 
@@ -184,7 +318,7 @@ internal class FpsEventStore(
                 )
                 sealed += 1
             } else {
-                logger { "fps event already sealed eventId=${event.eventId}; keep existing file" }
+                logger { "fps event already sealed; keep existing file" }
             }
         }
         records.clear()
@@ -215,7 +349,7 @@ internal class FpsEventStore(
     @Synchronized
     fun acknowledge(eventIds: Collection<String>) {
         eventIds.forEach { eventId ->
-            eventFile(eventId).takeIf { it.exists() }?.delete()
+            eventFile(eventId).takeIf { it.exists() && visible(it) }?.delete()
         }
         logger { "fps queue acknowledged count=${eventIds.size}" }
     }
@@ -249,7 +383,7 @@ internal class FpsEventStore(
                 "${item.record.event.eventId}-$safeReason-${idGenerator().take(8)}.json",
             )
             if (!item.file.renameTo(target)) {
-                logger { "fps dead-letter move failed eventId=${item.record.event.eventId}" }
+                logger { "fps dead-letter move failed" }
             }
         }
         logger { "fps queue isolated permanent events count=${items.size} reason=$safeReason" }
@@ -259,11 +393,11 @@ internal class FpsEventStore(
     @Synchronized
     fun expireOlderThan(nowMillis: Long = clock()) {
         val cutoff = nowMillis - eventTtlMillis
-        listEventFiles().forEach { file ->
+        frozen.filterValues { it.record.createdAtMillis < cutoff }.keys.toList().forEach(::discard)
+        queueFiles().forEach { file ->
             val record = readQueuedRecord(file)?.record ?: return@forEach
             if (record.createdAtMillis < cutoff) {
-                file.delete()
-                logger { "fps expired event removed eventId=${record.event.eventId}" }
+                if (discard(record.event.eventId)) logger { "指标队列已清除过期项" }
             }
         }
     }
@@ -327,38 +461,50 @@ internal class FpsEventStore(
 
     /** 根据事件大小删除最旧封存事件，保留当前快照和最新队列。 */
     private fun enforceQuotaLocked() {
-        var totalBytes = listEventFiles().sumOf { it.length() }
+        var totalBytes = queueFiles().sumOf { it.length() }
         if (totalBytes <= diskQuotaBytes) {
             return
         }
-        listEventFiles()
+        queueFiles()
             .sortedBy { it.lastModified() }
             .forEach { file ->
                 if (totalBytes <= diskQuotaBytes) {
                     return@forEach
                 }
                 val length = file.length()
-                if (file.delete()) {
+                if (discard(file.nameWithoutExtension)) {
                     totalBytes -= length
-                    logger { "fps queue quota removed oldest file=${file.name}" }
+                    logger { "指标队列配额淘汰一项" }
                 }
             }
     }
 
     /** 列出事件目录中的 JSON 文件。 */
-    private fun listEventFiles(): List<File> {
+    private fun listEventFiles(): List<File> = queueFiles().filter { it.extension == EVENT_FILE_EXTENSION && visible(it) }
+
+    /** 冻结项与正式记录共用磁盘上限。 */
+    private fun queueFiles(): List<File> {
         return eventsDirectory.listFiles { file ->
-            file.isFile && file.extension == EVENT_FILE_EXTENSION
+            file.isFile && (file.extension == EVENT_FILE_EXTENSION || file.extension == "pending")
         }.orEmpty().toList()
     }
 
-    /** 安全读取单个封存事件，损坏文件会被忽略并在下一次刷新时隔离。 */
+    /** 安全读取单个封存事件，损坏文件在队列锁内隔离。 */
     private fun readQueuedRecord(file: File): FpsQueueItem? {
+        // 读取故障交给调用方重试，只有成功读取后校验失败才隔离。
+        val content = try {
+            file.readText(StandardCharsets.UTF_8)
+        } catch (failure: java.io.IOException) {
+            logger { "指标记录暂不可读，保留待重试 type=${failure.javaClass.simpleName}" }
+            return null
+        }
         val record = runCatching {
-            gson.fromJson(file.readText(StandardCharsets.UTF_8), FpsQueuedRecord::class.java)
+            gson.fromJson(content, FpsQueuedRecord::class.java).also {
+                require(it.event.eventId == file.nameWithoutExtension && it.event.validPayload())
+            }
         }.getOrNull()
         if (record == null || record.event.eventId.isBlank()) {
-            logger { "fps queue ignored malformed file=${file.name}" }
+            isolate(file)
             return null
         }
         return FpsQueueItem(record, file)

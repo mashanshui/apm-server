@@ -59,7 +59,7 @@ class FpsEventStoreTest {
             assertEquals(1, pending.size)
             assertEquals(testIdentity.sessionId, pending.single().record.event.sessionId)
             assertEquals(testIdentity.processId, pending.single().record.event.processId)
-            assertTrue(pending.single().record.event.frameSceneSummary.normalizedFps60 > 0.0)
+            assertTrue(pending.single().record.event.frameSceneSummary!!.normalizedFps60 > 0.0)
         } finally {
             deleteRecursively(root)
         }

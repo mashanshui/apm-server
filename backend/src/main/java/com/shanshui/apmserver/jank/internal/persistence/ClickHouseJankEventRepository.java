@@ -44,6 +44,16 @@ public class ClickHouseJankEventRepository implements JankEventRepository {
     private final ObjectMapper objectMapper;
     private final JankMetrics metrics;
 
+    /** 与平台分析查询共享资源上限。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.shanshui.apmserver.platform.api.QueryProperties limits = new com.shanshui.apmserver.platform.api.QueryProperties();
+
+    /** 单次 HTTP 查询和数据库读取使用同一预算。 */
+    private com.shanshui.apmserver.platform.api.QueryBudget budget(long timeout) {
+        return new com.shanshui.apmserver.platform.api.QueryBudget(timeout, limits.getMaxRowsToRead(),
+                limits.getMaxBytesToRead(), limits.getMaxMemoryUsage(), limits.getMaxResponseBytes());
+    }
+
     public ClickHouseJankEventRepository(ClickHouseHttpClient client, ObjectMapper objectMapper,
                                          JankMetrics metrics) {
         this.client = client;
@@ -51,12 +61,127 @@ public class ClickHouseJankEventRepository implements JankEventRepository {
         this.metrics = metrics;
     }
 
+    /** 一块最多三次读取，先取得全部证据再写原始和缺失的专用记录。 */
+    @Override
+    public List<Outcome> appendMetrics(UUID appId, List<JankStoredSignal> events) {
+        if (events.isEmpty()) return List.of();
+        try {
+            // 不能用本次上报时间或设备缩小查重范围。
+            String ids = events.stream().map(JankStoredSignal::eventId).distinct()
+                    .map(id -> "'" + escape(id) + "'").collect(java.util.stream.Collectors.joining(","));
+            // 两张专用表的 TTL 长于原始表。
+            var raw = evidence("apm_event_raw", appId, ids,
+                    "event_type,schema_version,package_name,version_code,build_id,network_type,measurements,attributes");
+            // 已有明细还需比较专用载荷。
+            var fps = evidence("apm_frame_scene_summary", appId, ids,
+                    "scene,algorithm_version,active_duration_ms,ui_refresh_frame_count,refresh_rate_hz,normalized_fps60,frame_duration_histogram_json");
+            // 读取失败不能推断缺失。
+            var suspension = evidence("apm_device_suspension_segment", appId, ids,
+                    "algorithm_version,foreground_duration_ms,suspension_duration_ms,suspension_count,threshold_ms");
+            // 保留每个 ID 首个符合全部证据的项。
+            Map<String, JankStoredSignal> winners = new LinkedHashMap<>();
+            // 新记录与补写分开，避免原始事件重复触发物化视图。
+            List<JankStoredSignal> fresh = new ArrayList<>();
+            // 仅在专用记录缺失时追加。
+            List<JankStoredSignal> details = new ArrayList<>();
+            // 回执保持输入顺序。
+            List<Outcome> results = new ArrayList<>();
+            for (var event : events) {
+                // 已确定基准后，同组后续项只和基准比较。
+                String id = event.eventId();
+                if (winners.containsKey(id)) {
+                    results.add(MetricEvidence.equivalent(winners.get(id), event) ? Outcome.DUPLICATE : Outcome.CONFLICT);
+                    continue;
+                }
+                // 原始表过期时仍以留存明细为准。
+                boolean hasDetail = fps.containsKey(id) || suspension.containsKey(id);
+                if (!raw.getOrDefault(id, List.of()).stream().allMatch(row -> matches(row, MetricEvidence.raw(event)))
+                        || !fps.getOrDefault(id, List.of()).stream().allMatch(row -> matchesFrame(row, event))
+                        || !suspension.getOrDefault(id, List.of()).stream().allMatch(row -> matchesSuspension(row, event))) {
+                    results.add(Outcome.CONFLICT);
+                    continue;
+                }
+                winners.put(id, event);
+                if (!hasDetail) details.add(event);
+                if (!hasDetail && !raw.containsKey(id)) {
+                    fresh.add(event);
+                    results.add(Outcome.ACCEPTED);
+                } else {
+                    results.add(Outcome.DUPLICATE);
+                }
+            }
+            if (!fresh.isEmpty()) insertRaw(fresh);
+            insertDedicated(details);
+            return results;
+        } catch (RuntimeException failure) {
+            throw new EventStoreUnavailableException("指标查重或写入失败", failure);
+        }
+    }
+
+    /** 使用覆盖投影，保留所有物理证据，不能任取一条掩盖冲突。 */
+    private Map<String, List<JsonNode>> evidence(String table, UUID appId, String ids, String columns) {
+        // 仅使用内部列清单，数据库按毫秒返回时间。
+        String sql = "SELECT event_id,toUnixTimestamp64Milli(event_time) AS event_ms,session_id,process_id,"
+                + "anonymous_device_id,app_version,channel,environment,os_version,device_model," + columns
+                + " FROM " + table + " WHERE app_id = '" + appId + "' AND event_id IN (" + ids + ") FORMAT JSONEachRow";
+        // 无效响应必须进入重试分支。
+        String response = java.util.Objects.requireNonNull(client.executeQuery(sql, budget(limits.getDefaultTimeoutMs())));
+        return client.decodeJsonEachRow(response, objectMapper).stream()
+                .collect(java.util.stream.Collectors.groupingBy(row -> row.required("event_id").asText()));
+    }
+
+    /** 兼容 JSONEachRow 将 64 位整数编码为字符串。 */
+    private boolean matches(JsonNode row, Map<String, Object> expected) {
+        return expected.entrySet().stream().allMatch(entry -> {
+            // 映射按键比较，不依赖序列化顺序或 JSON 数值的整数写法。
+            JsonNode actual = row.required(entry.getKey());
+            if (entry.getValue() instanceof Map<?, ?> map) {
+                return actual.isObject() && actual.size() == map.size() && map.entrySet().stream().allMatch(field -> {
+                    // 缺失、类型不同或值不匹配都不能补写。
+                    JsonNode value = actual.get(field.getKey().toString());
+                    if (value == null) return false;
+                    return field.getValue() instanceof Number number
+                            ? value.isNumber() && value.asDouble() == number.doubleValue()
+                            : value.isString() && field.getValue().equals(value.asText());
+                });
+            }
+            return java.util.Objects.toString(entry.getValue(), "").equals(actual.asText());
+        });
+    }
+
+    /** FPS 浮点值按落库双精度比较，直方图忽略键顺序。 */
+    private boolean matchesFrame(JsonNode row, JankStoredSignal event) {
+        // 其他类型即使身份相同也不能补写。
+        var frame = event.frameSceneSummary();
+        return frame != null && matches(row, MetricEvidence.dimensions(event))
+                && frame.scene().equals(text(row, "scene"))
+                && frame.algorithmVersion().equals(text(row, "algorithm_version"))
+                && frame.activeDurationMs() == row.required("active_duration_ms").asLong()
+                && frame.uiRefreshFrameCount() == row.required("ui_refresh_frame_count").asInt()
+                && frame.refreshRateHz() == row.required("refresh_rate_hz").asDouble()
+                && frame.normalizedFps60() == row.required("normalized_fps60").asDouble()
+                && objectMapper.readTree(write(frame.frameDurationHistogram())).equals(
+                        objectMapper.readTree(text(row, "frame_duration_histogram_json")));
+    }
+
+    /** 已有挂起明细的五项指标均须匹配。 */
+    private boolean matchesSuspension(JsonNode row, JankStoredSignal event) {
+        // 不能用本次重试值覆盖历史记录。
+        var segment = event.foregroundSuspensionSummary();
+        return segment != null && matches(row, MetricEvidence.dimensions(event))
+                && segment.algorithmVersion().equals(text(row, "algorithm_version"))
+                && segment.foregroundDurationMs() == row.required("foreground_duration_ms").asLong()
+                && segment.suspensionDurationMs() == row.required("suspension_duration_ms").asLong()
+                && segment.suspensionCount() == row.required("suspension_count").asInt()
+                && segment.thresholdMs() == row.required("threshold_ms").asLong();
+    }
+
     @Override
     public AppendResult append(UUID appId, List<JankStoredSignal> events) {
         Map<String, JankStoredSignal> unique = new LinkedHashMap<>();
         events.forEach(event -> unique.putIfAbsent(event.eventId(), event));
         List<JankStoredSignal> uniqueEvents = List.copyOf(unique.values());
-        Set<String> existing = findExistingIds("apm_event_raw", appId, uniqueEvents);
+        Set<String> existing = existingJankIds(appId, uniqueEvents);
         List<JankStoredSignal> fresh = uniqueEvents.stream().filter(event -> !existing.contains(event.eventId())).toList();
         if (!fresh.isEmpty()) {
             insertRaw(fresh);
@@ -106,6 +231,34 @@ public class ClickHouseJankEventRepository implements JankEventRepository {
         List<ForegroundSuspensionSummary> suspensions = events.stream()
                 .filter(ForegroundSuspensionSummary.class::isInstance).map(ForegroundSuspensionSummary.class::cast).toList();
         if (!suspensions.isEmpty()) insertSuspensionSegments(suspensions);
+    }
+
+    /** 在个例写入和补写前排除其他类型，原始记录过期后仍检查两张保留更久的指标表。 */
+    private Set<String> existingJankIds(UUID appId, List<JankStoredSignal> events) {
+        if (events.isEmpty()) return Set.of();
+        // 三个分支共用应用和事件编号条件，不能用发生时间过滤冲突。
+        String where = " WHERE app_id = '" + appId + "' AND event_id IN (" + events.stream()
+                .map(event -> "'" + escape(event.eventId()) + "'").collect(java.util.stream.Collectors.joining(",")) + ")";
+        // 不使用 FINAL，避免隐藏同编号的冲突事实。
+        String sql = "SELECT event_id, event_type FROM apm_event_raw" + where
+                + " UNION ALL SELECT event_id, 'frame_scene_summary' FROM apm_frame_scene_summary" + where
+                + " UNION ALL SELECT event_id, 'foreground_suspension_summary' FROM apm_device_suspension_segment"
+                + where + " FORMAT JSONEachRow";
+        // 在写入任何专用记录之前核对所有结果。
+        Set<String> existing = new HashSet<>();
+        try {
+            for (JsonNode row : client.decodeJsonEachRow(client.executeQuery(sql, budget(limits.getDefaultTimeoutMs())), objectMapper)) {
+                if (!"jank".equals(row.required("event_type").asText())) {
+                    throw new com.shanshui.apmserver.jank.api.InvalidStackArtifactException("EVENT_ID_CONFLICT", "事件编号已用于其他类型");
+                }
+                existing.add(row.required("event_id").asText());
+            }
+        } catch (com.shanshui.apmserver.jank.api.InvalidStackArtifactException conflict) {
+            throw conflict;
+        } catch (RuntimeException failure) {
+            throw new EventStoreUnavailableException("个例查重失败", failure);
+        }
+        return existing;
     }
 
     private void repairExistingJank(UUID appId, List<JankStoredSignal> events, Set<String> existingRawIds) {

@@ -25,3 +25,8 @@ export function buildMetricChartData(metric: JankMetric, points: MetricTrendPoin
   })))
   return { buckets, series }
 }
+
+/** 挂起趋势的类别名同时用于横轴与默认轴提示框。 */
+export function suspensionDate(bucket: string): string {
+  return new Date(bucket).toISOString().slice(0, 10) + ' UTC'
+}

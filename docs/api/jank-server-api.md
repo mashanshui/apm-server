@@ -7,9 +7,9 @@
 ## 当前实现范围
 
 - `POST /ingest/v1/stack-artifacts:parse` 接收 v3 `.rheajank.zip` 卡顿个例，服务端完成解析、脱敏、`jank-artifact-v2` 证据计算、`jank-v1` 指纹生成、幂等存储和 ClickHouse 事实/详情写入。
-- `POST /ingest/v1/batches` 继续接受 `frame_scene_summary` 和 `foreground_suspension_summary`；`eventType=jank` 返回事件级永久错误 `JANK_ARTIFACT_REQUIRED`。
+- `POST /ingest/v1/batches` 继续接受 `frame_scene_summary` 和 `foreground_suspension_summary`（默认支持挂起算法 `suspension-v1`、`frame-metrics-v1`）；`eventType=jank` 返回事件级永久错误 `JANK_ARTIFACT_REQUIRED`。指标批次按原索引分块（每块至多 100 个不同事件 ID）查重、校验、补写缺失明细，并在同应用同 ID 冲突时返回事件级永久错误 `EVENT_ID_CONFLICT`。
 - `/api/v1/apps/{appId}/janks/*` 已提供总览、趋势、Issue 排行、Issue 事件列表和事件详情。
-- `/api/v1/apps/{appId}/jank-metrics/*` 已提供 FPS、设备日挂起率、统一时间桶趋势和白名单多维聚合查询；ClickHouse 路径在数据库侧完成 `FINAL` 去重和设备日二阶段聚合，内存路径用于本地闭环和固定数据集。
+- `/api/v1/apps/{appId}/jank-metrics/*` 已提供 FPS、设备日挂起率、统一时间桶趋势和白名单多维聚合查询；ClickHouse 路径在数据库侧完成 `FINAL` 去重、设备日二阶段聚合、完整资源预算保护及先聚合后按 `limit` 截断，内存路径用于本地闭环和固定数据集，两者挂起率分位数均取升序第 `max(1, ceil(N × p))` 个有效设备日值。
 
 ## 卡顿个例来源与质量字段
 
@@ -37,7 +37,16 @@ X-App-Key: <从应用设置页获取的应用级 Key>
 
 压缩包入口默认限制为 64 MiB、同步解析并发 2；归一化详情仍受卡顿详情 512 KiB、卡顿采样 2000 个、堆栈字典 2000 项、单堆栈 128 帧、堆栈总帧 10000 和场景 128 字符等限制。完整上传契约见[卡顿压缩包解析与落库 API](stack-artifact-api.md)。
 
-压缩包的 manifest `packageName` 必填且必须与 appKey 绑定包名完全一致；`processId` 必须是标准连字符 UUID v4，缺失、空值、数值 PID 和非 v4 UUID 都是不可重试的 `422 INVALID_JANK_MANIFEST`；不一致返回不可重试的 `403 PACKAGE_NAME_MISMATCH`，不生成指纹或写入事实/详情。压缩包首次写入返回 `{"success":true,"status":"accepted"}`，重复请求返回 `duplicate`；二者都是 HTTP 200。上报 appKey 错误返回 401，鉴权数据库不可用返回带 `Retry-After: 30` 的 `503 APP_AUTH_UNAVAILABLE`，空请求返回 400，请求过大返回 413，旧媒体类型返回 415，产物或证据错误返回 422，解析繁忙或存储暂时不可用返回带 `Retry-After` 的 503。服务端以 `appId + eventId` 去重，同一事件重试不会增加事件、Issue 或受影响设备数。
+压缩包的 manifest `packageName` 必填且必须与 appKey 绑定包名完全一致；`processId` 必须是标准连字符 UUID v4，缺失、空值、数值 PID 和非 v4 UUID 都是不可重试的 `422 INVALID_JANK_MANIFEST`；不一致返回不可重试的 `403 PACKAGE_NAME_MISMATCH`，不生成指纹或写入事实/详情。压缩包首次写入返回 `{"success":true,"status":"accepted"}`，重复请求返回 `duplicate`；二者都是 HTTP 200。上报 appKey 错误返回 401，鉴权数据库不可用返回带 `Retry-After: 30` 的 `503 APP_AUTH_UNAVAILABLE`，空请求返回 400，请求过大返回 413，旧媒体类型返回 415，产物或证据错误返回 422，解析繁忙或存储暂时不可用返回带 `Retry-After` 的 503。服务端以 `appId + eventId` 去重，同一事件重试不会增加事件、Issue 或受影响设备数；若同应用已存在同 `eventId` 的 FPS 或挂起记录，卡顿压缩包重试会按冲突拒绝而不会跨类型补写。
+
+### 指标批次校验、算法与幂等冲突
+
+`POST /ingest/v1/batches` 中的 `frame_scene_summary` 与 `foreground_suspension_summary` 保留原始 0 基索引批量校验与落库：同一批次中单个事件可产生多条字段错误，`rejected` 统计不同被拒索引数，每条合法项按 `(appId, eventId)` 在原始事件表与对应专用表之间去重和补写缺失明细。重试时核对类型、原发生时间、可比身份、已有明细的可比载荷及原始表保留的 `measurements`/`attributes`（缺省与空映射等价，数值按落库双精度比较）；任一不一致均返回事件级永久错误 `EVENT_ID_CONFLICT`，不得覆盖原值或跨类型补写，不影响同批其他合法事件。存储读取或写入中途临时故障统一返回整批可重试 `503 EVENT_STORE_UNAVAILABLE`。
+
+前台挂起算法默认允许列表为 `suspension-v1,frame-metrics-v1`（环境变量 `APM_SUSPENSION_ALGORITHMS`），列表外版本返回不可重试的 `UNSUPPORTED_SUSPENSION_ALGORITHM_VERSION`：
+
+- `suspension-v1`：保留既有超过正阈值帧间隔的完整累计时长规则（`thresholdMs > 0`、`foregroundDurationMs > 0`、`0 <= suspensionDurationMs <= foregroundDurationMs`、`suspensionCount >= 0`）。
+- `frame-metrics-v1`：按 Android 有效回调接收的 UTC 日累计原始 `TOTAL_DURATION > 200 ms` 的完整帧耗时（重叠帧分别累加，客户端在结算时按本段前台时长封顶并保留原始慢帧次数）。服务端固定校验 `thresholdMs == 200`（`INVALID_SUSPENSION_THRESHOLD`）、`0 < foregroundDurationMs <= 86400000`（`INVALID_FOREGROUND_DURATION`）、`0 <= suspensionDurationMs <= foregroundDurationMs`（`INVALID_SUSPENSION_DURATION`），以及 `suspensionCount == 0` 当且仅当 `suspensionDurationMs == 0`（`INVALID_SUSPENSION_COUNT`）。服务端不静默截断超额挂起时长，也不按次数反推时长。
 
 ## 卡顿查询 API
 
@@ -136,7 +145,7 @@ FPS 响应按算法版本隔离，分位数按 FPS 从高到低计算，保证 `
 }
 ```
 
-设备日挂起率先按 `appId + anonymousDeviceId + UTC 日期 + appVersion/channel/environment/osVersion/deviceModel + algorithmVersion` 合并区间，再以 `累计挂起秒数 / 前台小时数` 计算每个设备日，最后在设备日记录上按从低到高计算分位数。响应字段 `totalRecords` 是参与合并的原始区间数，`validDeviceDayRecords` 是前台分母为正的设备日数：
+设备日挂起率先按 `appId + anonymousDeviceId + UTC 日期 + appVersion/channel/environment/osVersion/deviceModel + algorithmVersion` 合并区间，再以 `累计挂起秒数 / 前台小时数` 计算每个有效设备日（累计前台时长大于零，含零挂起设备日），最后按算法版本在有效设备日记录上取升序第 `max(1, ceil(N × p))` 个值计算 P50、P90 和 P99（内存与 ClickHouse 保持一致）。`suspension-v1` 与 `frame-metrics-v1` 分别生成独立设备日与趋势序列，不跨算法合并。响应字段 `totalRecords` 是参与合并的原始区间数，`validDeviceDayRecords` 是前台分母为正的设备日数：
 
 ```json
 {
@@ -160,7 +169,7 @@ FPS 响应按算法版本隔离，分位数按 FPS 从高到低计算，保证 `
 
 指标状态语义：`ok` 表示至少有一条有效记录；`no_data` 表示时间/筛选范围没有记录；FPS 全部记录字段无效时为 `no_valid_data`；挂起率没有有效前台分母时为 `denominator_insufficient`，不把比率伪造为零。多维接口的 `points` 元素使用 `dimensionValue` 和相同的指标字段，FPS 使用 `validRecords`，挂起率使用 `validDeviceDayRecords`。
 
-统一趋势接口按 `bucketStart + algorithmVersion` 升序返回左闭右开的 UTC 时间桶。点内公共字段是 `bucketStart`、`bucketEnd`、`algorithmVersion`、`totalRecords`、`validRecords` 和 `status`；FPS 只填充 `averageFps`、`p50Fps`、`p90Fps`、`p99Fps`，挂起率只填充 `averageSecondsPerHour`、`p50SecondsPerHour`、`p90SecondsPerHour`、`p99SecondsPerHour`，另一组字段为 `null`。挂起率点中的 `validRecords` 表示有效设备日数，`totalRecords` 仍表示设备日合并前的原始区间数。
+统一趋势接口在完整筛选范围内聚合完成后，再按 `bucketStart + algorithmVersion` 升序截取最多 `limit`（默认 50、最大 500）个左闭右开 UTC 时间桶点。点内公共字段是 `bucketStart`、`bucketEnd`、`algorithmVersion`、`totalRecords`、`validRecords` 和 `status`；FPS 只填充 `averageFps`、`p50Fps`、`p90Fps`、`p99Fps`，挂起率只填充 `averageSecondsPerHour`、`p50SecondsPerHour`、`p90SecondsPerHour`、`p99SecondsPerHour`，另一组字段为 `null`。挂起率点中的 `validRecords` 表示有效设备日数，`totalRecords` 仍表示设备日合并前的原始区间数。
 
 ```json
 {
@@ -200,6 +209,9 @@ FPS 响应按算法版本隔离，分位数按 FPS 从高到低计算，保证 `
 | 400 | `INVALID_INTERVAL` | 趋势粒度不是 `hour`/`day`，或挂起率请求 `hour` | 否 |
 | 401 | `AUTH_REQUIRED` | 网页 Session 不存在或已失效 | 先登录 |
 | 404 | `APP_NOT_FOUND` | 非应用成员或应用不可见 | 否，避免探测应用 |
+| 408 | `QUERY_TIMEOUT` | 指标汇总、趋势或多维查询超出执行时间预算 | 缩小范围后重试 |
+| 422 | `QUERY_RESOURCE_LIMIT` | 超出扫描行数、扫描字节、数据库内存或响应字节预算 | 缩小范围或增加筛选 |
+| 503 | `EVENT_STORE_UNAVAILABLE` | 指标存储暂时不可用 | 是 |
 
 指标接口不会返回分页游标；需要更多维度时应先缩小时间范围或增加稳定筛选，仍受 `limit` 上限保护。
 
@@ -210,7 +222,7 @@ FPS 响应按算法版本隔离，分位数按 FPS 从高到低计算，保证 `
 - 概述并行消费总览、趋势和高频问题接口，问题列表独立请求当前页；三个区域独立处理加载、无数据、失败和重试。
 - Issue 事件使用服务端游标追加并按 `eventId` 去重；追加失败不清除已加载结果。
 - 事件详情将消息总耗时标记为精确证据，将时间片、调用树和火焰图标记为采样估算；未覆盖空洞不分配给方法，未归属估算时长不命名为 CPU 自耗时。
-- 指标页按算法版本展示区间汇总和趋势。FPS 使用帧/秒并按从高到低解释分位数；挂起率使用秒/小时前台时长，固定为 UTC `day`，有效记录表示有效设备日。
+- 指标页按算法版本展示区间汇总和趋势。FPS 默认最近 24 小时，使用帧/秒并按从高到低解释分位数；挂起率页当 URL 缺失或为空任一时间端点时重建包含今日的最近 7 个 UTC 自然日左闭右开窗口 `[todayUtcStart - 6d, todayUtcStart + 1d)`（两端均提供时保留合法绝对时间窗或沿用校验），趋势单独请求 `limit=500`（汇总、维度和 FPS 仍为 50），横轴与提示框按 `bucketStart` 展示 UTC 日期并标注 UTC，达到 500 点上限时提示缩小范围。挂起率使用秒/小时前台时长，固定为 UTC `day`，有效记录表示有效设备日。
 - `no_data`、`no_valid_data`、`denominator_insufficient` 和合法数值零分别展示，不将不可计算的 `null` 转成零。
 
 ## 协议资源

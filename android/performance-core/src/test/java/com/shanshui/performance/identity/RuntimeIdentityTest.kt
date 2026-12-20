@@ -7,6 +7,20 @@ import org.junit.Test
 
 /** 运行身份生成、主子进程隔离和 UUID v4 校验测试。 */
 class RuntimeIdentityTest {
+    /** 旧版本只读取 NUL 前首段，系统接口不可用时保守关闭。 */
+    @Test fun selectsProcessSource() {
+        for (api in 23..30) {
+            // 错用另一分支时正样本会失败。
+            fun checkName(name: String?) = RuntimeIdentityProvider.matchesProcess("demo", api,
+                { if (api >= 28) name else null }, { if (api < 28) name?.plus("\u0000args") else null })
+            assertEquals(true, checkName("demo"))
+            assertEquals(false, checkName("demo:child"))
+            assertEquals(false, checkName(""))
+            assertEquals(false, checkName(null))
+            assertEquals(false, RuntimeIdentityProvider.matchesProcess("demo", api, { error("system") }, { error("proc") }))
+        }
+    }
+
     /** 验证主进程沿用 sessionId 作为 processId。 */
     @Test
     fun mainProcessUsesSessionIdAsProcessId() {

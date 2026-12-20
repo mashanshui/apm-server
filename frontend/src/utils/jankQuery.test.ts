@@ -112,3 +112,17 @@ it('按兼容维度下钻，排除算法与挂起率场景',()=>{
   expect(metricIssueQuery({...form,metric:'suspension_rate',dimension:'deviceModel'},'Pixel')).toEqual({
     from:form.from,to:form.to,channel:'demo',deviceModel:'Pixel'})
 })
+
+it('挂起窗口成对补齐，完整输入交给原校验，FPS 保持滚动一天', () => {
+  // 固定今日，避免宿主时区改变绝对窗口。
+  const now = new Date('2026-08-27T12:00:00Z')
+  for (const range of [ {}, { from: '2020-01-01' }, { to: '2020-01-01' }, { from: ' ', to: 'old' }, { from: 'old', to: '' }] as import('vue-router').LocationQuery[]) {
+    expect(parseJankMetricFilters({ ...range, metric: 'suspension_rate', channel: 'demo' }, now)).toMatchObject({
+      from: '2026-08-21T00:00:00.000Z', to: '2026-08-28T00:00:00.000Z', channel: 'demo',
+    })
+  }
+  for (const range of [{ from: '2026-08-27T08:00:00Z', to: '2026-08-27T09:00:00Z' }, { from: 'bad', to: 'earlier' }]) {
+    expect(parseJankMetricFilters({ ...range, metric: 'suspension_rate' }, now)).toMatchObject(range)
+  }
+  expect(parseJankMetricFilters({}, now)).toMatchObject({ from: '2026-08-26T12:00:00.000Z', to: now.toISOString() })
+})

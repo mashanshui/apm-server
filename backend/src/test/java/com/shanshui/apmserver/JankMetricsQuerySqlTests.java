@@ -28,14 +28,14 @@ class JankMetricsQuerySqlTests {
         assertTrue(sql.contains("quantileExactIf(0.10)(normalized_fps60"));
         assertTrue(sql.contains("quantileExactIf(0.01)(normalized_fps60"));
         assertTrue(sql.contains("LIMIT 20"));
-        assertTrue(sql.contains("max_execution_time = 2"));
+        assertTrue(sql.contains("max_execution_time = 1.5"));
     }
 
     @Test
     void suspensionSqlMergesUtcDeviceDaysBeforeQuantiles() {
         String sql = ClickHouseJankMetricsQuerySql.selectSuspension(filter);
         assertTrue(sql.contains("FROM apm_device_suspension_segment FINAL"));
-        assertTrue(sql.contains("toDate(event_time) AS utc_date"));
+        assertTrue(sql.contains("toDate(event_time, 'UTC') AS utc_date"));
         assertTrue(sql.contains("GROUP BY algorithm_version, anonymous_device_id, utc_date"));
         assertTrue(sql.contains("sum(suspension_duration_ms) / 1000.0"));
         assertTrue(sql.contains("valid_device_day_records"));
@@ -63,7 +63,7 @@ class JankMetricsQuerySqlTests {
         assertTrue(hourly.contains("quantileExactIf(0.10)(normalized_fps60"));
         assertTrue(hourly.contains("quantileExactIf(0.01)(normalized_fps60"));
         assertTrue(hourly.contains("LIMIT 20"));
-        assertTrue(hourly.contains("max_execution_time = 2"));
+        assertTrue(hourly.contains("max_execution_time = 1.5"));
 
         String daily = ClickHouseJankMetricsQuerySql.selectFpsTrend(filter, "day");
         assertTrue(daily.contains("toStartOfDay(event_time, 'UTC') AS bucket_start"));
@@ -74,7 +74,7 @@ class JankMetricsQuerySqlTests {
     @Test
     void suspensionTrendSqlUsesTwoStageUtcDeviceDayAggregation() {
         String sql = ClickHouseJankMetricsQuerySql.selectSuspensionTrend(filter);
-        assertTrue(sql.contains("toDate(event_time) AS utc_date"));
+        assertTrue(sql.contains("toDate(event_time, 'UTC') AS utc_date"));
         assertTrue(sql.contains("GROUP BY algorithm_version, anonymous_device_id, utc_date"));
         assertTrue(sql.contains("GROUP BY utc_date, algorithm_version"));
         assertTrue(sql.contains("countIf(foreground_duration_ms > 0) AS valid_records"));

@@ -28,6 +28,16 @@ public class ClickHouseJankMetricsRepository implements JankMetricsRepository {
     private final ClickHouseHttpClient client;
     private final ObjectMapper objectMapper;
 
+    /** 与平台分析查询共享资源上限。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.shanshui.apmserver.platform.api.QueryProperties limits = new com.shanshui.apmserver.platform.api.QueryProperties();
+
+    /** 单次 HTTP 查询和数据库读取使用同一预算。 */
+    private com.shanshui.apmserver.platform.api.QueryBudget budget(long timeout) {
+        return new com.shanshui.apmserver.platform.api.QueryBudget(timeout, limits.getMaxRowsToRead(),
+                limits.getMaxBytesToRead(), limits.getMaxMemoryUsage(), limits.getMaxResponseBytes());
+    }
+
     public ClickHouseJankMetricsRepository(ClickHouseHttpClient client, ObjectMapper objectMapper) {
         this.client = client;
         this.objectMapper = objectMapper;
@@ -36,7 +46,7 @@ public class ClickHouseJankMetricsRepository implements JankMetricsRepository {
     @Override
     public List<FpsMetricAggregate> queryFps(MetricQueryFilter filter) {
         List<FpsMetricAggregate> result = new ArrayList<>();
-        for (JsonNode row : rows(ClickHouseJankMetricsQuerySql.selectFps(filter))) {
+        for (JsonNode row : rows(filter, ClickHouseJankMetricsQuerySql.selectFps(filter))) {
             long total = row.path("total_records").asLong();
             long valid = row.path("valid_records").asLong();
             result.add(new FpsMetricAggregate(text(row, "algorithm_version"), total, valid,
@@ -50,7 +60,7 @@ public class ClickHouseJankMetricsRepository implements JankMetricsRepository {
     @Override
     public List<SuspensionMetricAggregate> querySuspension(MetricQueryFilter filter) {
         List<SuspensionMetricAggregate> result = new ArrayList<>();
-        for (JsonNode row : rows(ClickHouseJankMetricsQuerySql.selectSuspension(filter))) {
+        for (JsonNode row : rows(filter, ClickHouseJankMetricsQuerySql.selectSuspension(filter))) {
             long total = row.path("total_records").asLong();
             long valid = row.path("valid_device_day_records").asLong();
             result.add(new SuspensionMetricAggregate(text(row, "algorithm_version"), total, valid,
@@ -63,18 +73,18 @@ public class ClickHouseJankMetricsRepository implements JankMetricsRepository {
 
     @Override
     public List<MetricTrendAggregate> queryFpsTrend(MetricQueryFilter filter, String interval) {
-        return trendRows(ClickHouseJankMetricsQuerySql.selectFpsTrend(filter, interval), "no_valid_data");
+        return trendRows(filter, ClickHouseJankMetricsQuerySql.selectFpsTrend(filter, interval), "no_valid_data");
     }
 
     @Override
     public List<MetricTrendAggregate> querySuspensionTrend(MetricQueryFilter filter) {
-        return trendRows(ClickHouseJankMetricsQuerySql.selectSuspensionTrend(filter), "denominator_insufficient");
+        return trendRows(filter, ClickHouseJankMetricsQuerySql.selectSuspensionTrend(filter), "denominator_insufficient");
     }
 
     @Override
     public List<MetricDimensionAggregate> queryDimensions(MetricQueryFilter filter, String metric, String dimension) {
         List<MetricDimensionAggregate> result = new ArrayList<>();
-        for (JsonNode row : rows(ClickHouseJankMetricsQuerySql.selectDimensions(filter, metric, dimension))) {
+        for (JsonNode row : rows(filter, ClickHouseJankMetricsQuerySql.selectDimensions(filter, metric, dimension))) {
             long total = row.path("total_records").asLong();
             boolean fps = "fps".equals(metric);
             long valid = fps ? row.path("valid_records").asLong() : row.path("valid_device_day_records").asLong();
@@ -96,9 +106,9 @@ public class ClickHouseJankMetricsRepository implements JankMetricsRepository {
         return "clickhouse";
     }
 
-    private List<MetricTrendAggregate> trendRows(String sql, String emptyStatus) {
+    private List<MetricTrendAggregate> trendRows(MetricQueryFilter filter, String sql, String emptyStatus) {
         List<MetricTrendAggregate> result = new ArrayList<>();
-        for (JsonNode row : rows(sql)) {
+        for (JsonNode row : rows(filter, sql)) {
             long total = row.path("total_records").asLong();
             long valid = row.path("valid_records").asLong();
             result.add(new MetricTrendAggregate(instant(row, "bucket_start"), instant(row, "bucket_end"),
@@ -109,8 +119,8 @@ public class ClickHouseJankMetricsRepository implements JankMetricsRepository {
         return List.copyOf(result);
     }
 
-    private List<JsonNode> rows(String sql) {
-        return client.decodeJsonEachRow(client.execute(sql), objectMapper);
+    private List<JsonNode> rows(MetricQueryFilter filter, String sql) {
+        return client.decodeJsonEachRow(client.executeQuery(sql, budget(filter.timeoutMs())), objectMapper);
     }
 
     private String text(JsonNode row, String name) {

@@ -10,3 +10,11 @@
 -keepclassmembers class com.shanshui.performance.network.** {
     <fields>;
 }
+
+# 挂起持久化结构、原始纳秒和互斥事件信封。
+-keep class com.shanshui.performance.fps.SuspensionDiskRecord { *; }
+-keep class com.shanshui.performance.fps.SuspensionSnapshot { *; }
+-keep class com.shanshui.performance.network.FpsMetricEvent { *; }
+-keep class com.shanshui.performance.network.SuspensionPayload { *; }
+# Gson 通过字段注解实例化严格的错误标志解析器。
+-keep class com.shanshui.performance.network.MetricRetryFlag { *; }

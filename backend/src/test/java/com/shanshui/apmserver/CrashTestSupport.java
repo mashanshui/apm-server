@@ -63,7 +63,7 @@ final class CrashTestSupport {
         return ingestion(repository, new InMemoryJankEventRepository(storageProperties()), properties);
     }
 
-    static BatchIngestionService ingestion(InMemoryJankEventRepository repository, IngestConfigurationProperties properties) {
+    static BatchIngestionService ingestion(JankEventRepository repository, IngestConfigurationProperties properties) {
         return ingestion(new InMemoryCrashRepository(storageProperties()), repository, properties);
     }
 

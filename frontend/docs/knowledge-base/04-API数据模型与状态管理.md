@@ -81,8 +81,8 @@ Pinia 只管理跨页面的认证和应用状态；路由查询参数保存可�
 - `useCrashOverview` 管理统计和趋势。`CrashIssuePanel` 调用 `crashApi.issuePage`，将问题行和全局分母一起替换。页码查询不发送游标与页长。
 - `useCrashIssueEvents` 分别请求固定指纹的问题摘要和上报游标页。`useCrashPage` 按事件 ID 去重，切换事件时不重建列表。
 - Crash 详情页直接管理单事件请求状态；收到 401 会话失效事件或有效会话退出时立即中止请求、递增请求令牌并清除详情，拒绝迟到响应。页面仍挂载时禁止重新加载，建立新会话后重新请求。
-- `jankQuery.ts` 维护卡顿公共/指标筛选的最近 24 小时默认值、白名单和 URL 往返；切换到挂起率时强制 `day`、清空 `scene`，并把 `scene` 维度回退到 `deviceModel`。
-- `useJankQuery.ts` 提供独立区域的加载/错误/数据状态、`AbortController`、请求令牌和游标按稳定键去重；`useJankIssues.ts`、`useJankIssueEvents.ts` 和 `useJankMetrics.ts` 分别组合问题、Issue 和指标页面请求。
+- `jankQuery.ts` 维护卡顿公共/指标筛选的默认值（FPS 最近 24 小时；挂起率任一时间端点缺失或为空时以同一时刻重建 `[todayUtcStart - 6d, todayUtcStart + 1d)` 并回写两端，显式合法窗口保留毫秒精度与夏令时偏移）、白名单和 URL 往返；切换到挂起率时强制 `day`、清空 `scene`，并把 `scene` 维度回退到 `deviceModel`。
+- `useJankQuery.ts` 提供独立区域的加载/错误/数据状态、`AbortController`、请求令牌和游标按稳定键去重；`useJankIssues.ts`、`useJankIssueEvents.ts` 和 `useJankMetrics.ts` 分别组合问题、Issue 和指标页面请求，其中 `useJankMetrics.ts` 对挂起率趋势单独设置 `limit=500`（汇总、维度与 FPS 仍为 50）。
 - `useMemoryMetrics.ts` 将 summary 与 trend 分成两个请求区域，各自维护加载/错误/重试和 `AbortController`；旧响应按查询令牌丢弃。`MemoryMetricsView.vue` 将时间和筛选保存到 URL，百分位切换只改变显示列，不触发重新聚合。
 
 当前不把 Crash 或卡顿查询结果写入全局 Store；如果未来需要跨页面缓存、预取或失效策略，再评估专用请求缓存库。

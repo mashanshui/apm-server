@@ -125,4 +125,46 @@ describe('JankMetricsView', () => {
     wrapper.unmount()
     vi.restoreAllMocks()
   })
+
+  it('补齐路由后才请求挂起指标，仅趋势和重试使用 500 点', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-27T12:00:00Z'))
+    // 真实请求编排，替换 HTTP 适配器。
+    const actual = await vi.importActual<typeof import('../composables/useJankMetrics')>('../composables/useJankMetrics')
+    composableMock.use.mockImplementation(actual.useJankMetrics)
+    const route = reactive(routeMock)
+    Object.assign(route, { name: 'jank-suspension', query: { from: 'old', to: ' ', channel: 'demo' } })
+    const range = { from: '2026-08-21T00:00:00.000Z', to: '2026-08-28T00:00:00.000Z' }
+    const empty = {
+      ...range, appId: 'demo', status: 'no_data' as const, points: [], metrics: [], dataSource: 'memory' as const,
+      metric: 'suspension_rate' as const, interval: 'day' as const, dimension: 'deviceModel' as const,
+    }
+    const summary = vi.spyOn(jankApi, 'suspensionRate').mockResolvedValue(empty)
+    const trend = vi.spyOn(jankApi, 'metricTrend').mockRejectedValueOnce(new Error('查询超过资源限制'))
+      .mockResolvedValue({ ...empty, points: Array(500).fill({}) })
+    const dimensions = vi.spyOn(jankApi, 'dimensions').mockResolvedValue(empty)
+    const wrapper = mount(JankMetricsView, {
+      global: { stubs: { AppLayout: { template: '<div><slot/></div>' }, JankMetricFilterBar: true, JankMetricTrendChart: true } },
+    })
+    try {
+      expect(trend).not.toHaveBeenCalled()
+      expect(summary).not.toHaveBeenCalled()
+      route.query = routerMock.replace.mock.calls[0][0].query
+      expect(route.query).toMatchObject({ ...range, channel: 'demo' })
+      route.fullPath += '?complete'
+      await flushPromises()
+      expect(wrapper.findComponent({ name: 'JankMetricTrendChart' }).exists()).toBe(false)
+      await composableMock.use.mock.results[0].value.loadTrend()
+      await flushPromises()
+      expect(wrapper.text()).toContain('500 点')
+      expect(trend).toHaveBeenCalledTimes(2)
+      for (const call of trend.mock.calls) expect(call[3]).toMatchObject({ ...range, limit: 500 })
+      expect(summary.mock.calls[0][1]).toMatchObject({ ...range, limit: 50 })
+      expect(dimensions.mock.calls[0][3]).toMatchObject({ ...range, limit: 50 })
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
 })

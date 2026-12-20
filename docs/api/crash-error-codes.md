@@ -21,6 +21,7 @@
 | `TOO_MANY_STACK_FRAMES` / `MESSAGE_TOO_LONG` / `EVENT_TOO_LARGE` | 200 | 单条 | 否 | 超出字段或事件大小限制 |
 | `INVALID_CRASH_DIAGNOSTICS` | 200 | 单条 | 否 | 诊断状态、字段关系、数量或实际 JSON 字节超出限制 |
 | `CRASH_CONTENT_CONFLICT` | 200 | 单条 | 否 | 同一应用及 eventId 的已保存或部分保存内容与重试不一致，不能用于追加诊断 |
+| `EVENT_ID_CONFLICT` | 200 | 单条 | 否 | 同一应用及 eventId 的 FPS、挂起指标或卡顿重试在类型、原发生时间、可比身份、已有明细载荷或原始扩展字段上与已存在记录冲突 |
 | `EVENT_STORE_UNAVAILABLE` | 503 | 批次 | 是 | 返回 `Retry-After: 30` |
 | `INGEST_RATE_LIMITED` | 429 | 批次 | 是 | 预留给应用配额和限流器 |
 

@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ClickHouseJankRepositoryTests {
 
     @Test
-    void writesRawFactAndDetailSeparatelyAndUsesFinalForExistingIds() throws Exception {
+    void writesRawFactAndDetailSeparatelyAndChecksTypesBeforeRepair() throws Exception {
         List<String> requests = new ArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/", exchange -> {
@@ -57,7 +57,7 @@ class ClickHouseJankRepositoryTests {
             JankEvent event = event();
             assertEquals(1, repository.append(TestAppIds.id("app-a"), List.of(event)).accepted());
             assertEquals(4, requests.size());
-            assertTrue(requests.get(0).contains("FROM apm_event_raw FINAL"));
+            assertTrue(requests.get(0).contains("event_type FROM apm_event_raw"));
             assertTrue(requests.stream().anyMatch(request -> request.contains("INSERT INTO apm_event_raw")));
             assertTrue(requests.stream().anyMatch(request -> request.contains("INSERT INTO apm_jank_event")));
             assertTrue(requests.stream().anyMatch(request -> request.contains("INSERT INTO apm_jank_detail")));
@@ -119,7 +119,7 @@ class ClickHouseJankRepositoryTests {
             int call = calls.incrementAndGet();
             int status = call == 4 ? 503 : 200;
             byte[] response = call == 5 || call == 6
-                    ? "{\"event_id\":\"ch-jank\"}\n".getBytes(StandardCharsets.UTF_8)
+                    ? "{\"event_id\":\"ch-jank\",\"event_type\":\"jank\"}\n".getBytes(StandardCharsets.UTF_8)
                     : new byte[0];
             exchange.sendResponseHeaders(status, response.length);
             exchange.getResponseBody().write(response);
@@ -146,6 +146,7 @@ class ClickHouseJankRepositoryTests {
         server.createContext("/", exchange -> {
             String query = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             requests.add(query);
+            requests.add(exchange.getRequestURI().getQuery());
             String body = query.contains("apm_frame_scene_summary")
                     ? "{\"bucket_start\":\"2026-08-15 10:00:00\",\"bucket_end\":\"2026-08-15 11:00:00\","
                     + "\"algorithm_version\":\"fps-v1\",\"total_records\":2,\"valid_records\":2,"
@@ -178,7 +179,11 @@ class ClickHouseJankRepositoryTests {
             assertEquals("denominator_insufficient", suspension.get(0).status());
             assertEquals(null, suspension.get(0).average());
             assertTrue(requests.get(0).contains("FINAL"));
-            assertTrue(requests.get(1).contains("prefer_column_name_to_alias = 1"));
+            for (String option : List.of("max_execution_time=", "max_rows_to_read=", "max_bytes_to_read=", "max_memory_usage=")) {
+                assertTrue(requests.get(1).contains(option));
+                assertTrue(requests.get(3).contains(option));
+            }
+            assertTrue(requests.get(2).contains("prefer_column_name_to_alias = 1"));
         } finally {
             server.stop(0);
         }

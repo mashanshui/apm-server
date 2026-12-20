@@ -16,6 +16,8 @@ tasks.withType<Test>().configureEach {
 
 android {
     namespace = "com.shanshui.performance.metrics"
+    // 独立仪器测试 APK 需要满足 Android 15 的安装要求。
+    testOptions { targetSdk = 35 }
 
     kotlinOptions {
         jvmTarget = "11"
@@ -31,6 +33,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

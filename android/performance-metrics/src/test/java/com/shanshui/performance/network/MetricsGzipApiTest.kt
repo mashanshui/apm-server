@@ -20,7 +20,15 @@ class MetricsGzipApiTest {
         try {
             server.enqueue(MockResponse().setBody("{}"))
             /** 第 0 种实际领域请求。 */
-            val request0 = Gson().fromJson("""{"requestId":"r","events":[{"schemaVersion":2,"eventId":"gzip-event","eventType":"frame_scene_summary","occurredAt":1,"sessionId":"s","processId":"11111111-1111-4111-8111-111111111111","anonymousDeviceId":"d","packageName":"com.example.app","appVersion":"1.0","versionCode":1,"buildId":"build","environment":"test","channel":"test","osVersion":"35","deviceModel":"synthetic","frameSceneSummary":{"scene":"Main","algorithmVersion":"fps-v1","activeDurationMs":1000,"uiRefreshFrameCount":60,"refreshRateHz":60,"normalizedFps60":60}}]}""", FpsBatchRequest::class.java)
+            val original = Gson().fromJson("""{"requestId":"r","events":[{"schemaVersion":2,"eventId":"gzip-event","eventType":"frame_scene_summary","occurredAt":1,"sessionId":"s","processId":"11111111-1111-4111-8111-111111111111","anonymousDeviceId":"d","packageName":"com.example.app","appVersion":"1.0","versionCode":1,"buildId":"build","environment":"test","channel":"test","osVersion":"35","deviceModel":"synthetic","frameSceneSummary":{"scene":"Main","algorithmVersion":"fps-v1","activeDurationMs":1000,"uiRefreshFrameCount":60,"refreshRateHz":60,"normalizedFps60":60}}]}""", FpsBatchRequest::class.java)
+            // 使用同一信封构造互斥的挂起事件，检查单层解压后的精确字段。
+            val segment = original.events.single().copy(eventId = "render", eventType = "foreground_suspension_summary",
+                frameSceneSummary = null, foregroundSuspensionSummary = SuspensionPayload(1500, 350, 1))
+            val request0 = original.copy(events = original.events + segment)
+            val json = Gson().toJsonTree(segment).asJsonObject
+            assertFalse(json.has("frameSceneSummary"))
+            assertEquals(5, json["foregroundSuspensionSummary"].asJsonObject.size())
+            assertFalse(Gson().toJsonTree(original.events.single()).asJsonObject.has("foregroundSuspensionSummary"))
             session.retrofit.create(FpsIngestApi::class.java).ingest(2, request0)
             /** 当前线上 gzip。 */
             val captured0 = server.takeRequest()

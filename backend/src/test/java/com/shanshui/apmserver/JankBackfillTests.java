@@ -41,7 +41,8 @@ class JankBackfillTests {
         var client = new ClickHouseHttpClient(config);
         // 建立最小旧版表集合。
         var schema = Files.readString(Path.of("src/main/resources/db/clickhouse/004_application_identity_schema.sql"));
-        for (String name : List.of("apm_event_raw", "apm_jank_event", "apm_jank_detail")) {
+        for (String name : List.of("apm_event_raw", "apm_jank_event", "apm_jank_detail",
+                "apm_frame_scene_summary", "apm_device_suspension_segment")) {
             // 使用发布版本定义。
             int start = schema.indexOf("CREATE TABLE apm." + name);
             client.execute(schema.substring(start, schema.indexOf(';', start)).replace("apm." + name, name));

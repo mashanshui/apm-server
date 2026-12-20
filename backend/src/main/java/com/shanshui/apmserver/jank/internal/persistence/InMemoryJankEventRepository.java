@@ -29,13 +29,30 @@ public class InMemoryJankEventRepository implements JankEventRepository {
         this.available = properties.isInMemoryAvailable();
     }
 
+    /** 先到的有效事件确定身份和载荷。 */
+    @Override
+    public synchronized List<Outcome> appendMetrics(UUID appId, List<JankStoredSignal> batch) {
+        ensureAvailable();
+        return batch.stream().map(event -> {
+            // 同一个应用和事件编号只有一个胜出项。
+            var previous = events.putIfAbsent(key(appId, event.eventId()), event);
+            return previous == null ? Outcome.ACCEPTED
+                    : MetricEvidence.equivalent(previous, event) ? Outcome.DUPLICATE : Outcome.CONFLICT;
+        }).toList();
+    }
+
     @Override
     public synchronized AppendResult append(UUID appId, List<JankStoredSignal> newEvents) {
         ensureAvailable();
         int accepted = 0;
         int duplicate = 0;
         for (JankStoredSignal event : newEvents) {
-            if (events.putIfAbsent(key(appId, event.eventId()), event) == null) {
+            // 不能把已有指标误判为重复个例。
+            var previous = events.putIfAbsent(key(appId, event.eventId()), event);
+            if (previous != null && !previous.eventType().equals(event.eventType())) {
+                throw new com.shanshui.apmserver.jank.api.InvalidStackArtifactException("EVENT_ID_CONFLICT", "事件编号已用于其他类型");
+            }
+            if (previous == null) {
                 accepted++;
             } else {
                 duplicate++;

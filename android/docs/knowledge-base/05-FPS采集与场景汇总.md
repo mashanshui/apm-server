@@ -2,7 +2,7 @@
 
 [返回导航](README.md) · [FPS 配置](16-SDK配置指南.md#34-fpsconfig) · [算法与公式](17-FPS算法说明.md) · [设备证据](20-设备验证与采样实验.md#设备与跨端证据入口)
 
-本文按 `performance-metrics` 的调用链说明从初始化、Window 帧回调到场景结算、快照、封存与上传的过程。
+本文按 `performance-metrics` 的调用链说明从初始化、主进程与会话所有权、Window 帧回调到场景 FPS 结算、前台渲染挂起（`frame-metrics-v1`）累计、快照、封存与上传的过程。
 
 ## 1. 先明确“FPS 收集”包含哪些阶段
 
@@ -100,7 +100,7 @@ Application.onCreate
           → scheduleTasks()
 ~~~
 
-`isProcessAvailable` 要求 API 24+ 且进程名等于应用包名。API 24～27 使用 ActivityManager 读取当前进程信息，API 28+ 使用 Application.getProcessName。检查失败时 SDK 将 FPS 进程条件视为不可用。
+`isProcessAvailable` 要求 API 24+ 且当前为主进程，与 `performance-core` 的 `RuntimeIdentity` 共用主进程判定：API 28+ 使用 `Application.getProcessName`，API 24～27 不依赖 `ActivityManager.getMyMemoryState` 填充进程名，优先读取 `/proc/self/cmdline` 识别主进程；子进程、无法识别的进程和 API 24 以下均不打开 FPS/挂起队列或注册帧监听。`MetricsComponent` 通过 `MetricsOwnership` 在同进程内协调采集与仅补传的唯一所有权：同配置、同身份与同传输会话重复启动返回借用句柄（不重复恢复队列或注册监听，借用方关闭不影响所有者），参数或模式冲突明确失败且不接管原会话。
 
 Store 构造和 `startSession` 的恢复/文件操作直接发生在初始化调用线程。通常应用从 Application.onCreate 调用，所以这部分在主线程；不能把初始化也概括为全部后台执行。
 
@@ -344,27 +344,36 @@ Activity 暂停会停止该页面采集，但不会关闭 Reporter 的周期快�
 
 ## 11. 响应、容量与取舍
 
-`FpsUploader` 要求 HTTP 200；若返回 requestId 则必须匹配，accepted/duplicate/rejected 非负且总数等于批次数，错误条目数应等于 rejected，错误定位不能重复或矛盾。通过校验后才确认未拒绝事件，临时错误保留 ID，永久错误隔离。
+`FpsUploader` 要求 HTTP 200、与本次请求一致的非空 `requestId`、非空且非负的 `accepted`/`duplicate`/`rejected`（三者之和等于请求事件数），以及每条错误明确提供布尔值 `retryable`。同批次允许单个原始 0 基索引对应多条错误，上传器按索引合并错误并核对 `rejected` 等于不同被拒索引数；索引与 ID 同时存在时须一致，仅 ID 时须唯一定位，同索引重试标志矛盾或任一核对不通过则整批保留等待重试。通过校验后对每个事件仅执行一次确认删除、隔离或安排重试。
 
-队列 TTL 与容量由 `FpsConfig` 控制。容量统计只覆盖 events 目录，按文件修改时间淘汰最旧事件，不覆盖 current.json 和 dead-letter 的总大小。
+队列 TTL 与容量由 `FpsConfig` 控制。容量统计覆盖 `events` 目录中的已发布 `.json` 与待发布 `.pending` 项，按文件修改时间淘汰最旧记录，不覆盖活动快照与 dead-letter。
 
-聚合减少了上传量，但失去了每帧完整明细。当前 frameSceneSummary 上传场景、算法、活跃时长、刷新帧数、刷新率和归一化 FPS；模型中的 histogram 可选字段当前没有由 Reporter 填充，日志里的最大耗时也不等于协议必传字段。
+## 11.1 前台渲染挂起采集（`frame-metrics-v1`）
+
+`FpsReporter` 与 `FpsHelperV2` 在已有 FPS 监听上被动接入 `SuspensionAccumulator`，不新增 VSync 请求、重绘触发、逐帧抓栈或重复窗口监听：
+
+- **判定与累计**：API 24+ 统一以有效非首绘帧的原始 `TOTAL_DURATION > 200000000 ns` 判定慢帧，逐帧累计完整耗时与次数（计数饱和上限 `Int.MAX_VALUE`），重叠慢帧分别累计；排除首绘、非正耗时、未监听弹窗及失效代次/暂停后的迟到回调。`setScene` 切换时先撤销旧覆盖，新监听注册成功且窗口仍有效后恢复覆盖，同名场景不拆装监听。
+- **前台计时与延迟后台**：使用 `System.nanoTime()` 累计所有有效监听窗口的前台时间并集（含静止页面，多窗口不重复累加，跳转空窗和无有效窗口期间暂停计时）。通过 started Activity 集合跟踪退后台：集合归零立即安排快照，持续为空满 700 ms 才确认后台，未满 700 ms 重新启动 Activity 则取消本次确认并沿用原累计与 `eventId`。
+- **结算边界与封顶**：在确认后台、UTC 换日、单段累计有效前台满 86400000 ms 或 SDK 关闭时结算；按 UTC 午夜与 86400000 ms 先到边界切分（重合仅结算一次），慢帧按回调接收时间整帧归入左闭右开片段，保留正前台毫秒的零挂起片段。仅在结算时将 `suspensionDurationMs` 封顶到本段 `foregroundDurationMs` 并保留原始 `suspensionCount`，严格超限时在本地记录一次截断诊断。
+- **快照与两阶段发布**：按 `eventId` 在后台串行队列保存挂起快照并拒绝旧代次回写；封存时先持久化不可上传的 `.pending` 项，移除匹配 `eventId` 的快照后再原子重命名为正式 `.json` 事件，未完成清理的待发布项不可被 `peekBatch` 读取或发送。启动恢复幂等处理待发布项与旧快照，单独损坏的正式 `.json` 文件隔离一次而不阻断其他正常记录。
+- **观测边界**：该口径仅能观测已报告非首绘帧的渲染延迟，无法覆盖无绘制请求的主线程阻塞、首绘帧、Dialog 等独立未监听窗口以及窗口暂停或场景切换瞬间的排队尾帧。
+
+聚合减少了上传量，但失去了每帧完整明细。当前 `frameSceneSummary` 上传场景、算法、活跃时长、刷新帧数、刷新率和归一化 FPS（模型中的 `histogram` 暂未填充）；`foregroundSuspensionSummary` 仅上传 `algorithmVersion=frame-metrics-v1`、`thresholdMs=200`、`foregroundDurationMs`、`suspensionDurationMs`、`suspensionCount`，不上传逐帧明细、场景或预计算比率。
 
 ## 12. 使用、源码导航与验证
 
 测试入口见 [示例调试](10-示例应用与调试路径.md)。调试打开 SUMMARY，逐帧定位时临时用 VERBOSE；性能验收使用 OFF。
 
-- [FpsReporter](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsReporter.kt)：生命周期、onSummary、flushAsync、close。
-- [FpsHelperV2](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsHelperV2.kt)：采集与算法；[FpsEventStore](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsEventStore.kt)：merge/snapshot/sealCurrent/recoverPreviousSession。
-- [FpsUploader](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsUploader.kt)：响应校验。
+- [FpsReporter](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsReporter.kt)：生命周期、FPS `onSummary`、挂起前沿/后台延迟确认、`flushAsync`、`close`。
+- [FpsHelperV2](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsHelperV2.kt)：窗口监听与代次隔离；[SuspensionAccumulator](../../performance-metrics/src/main/java/com/shanshui/performance/fps/SuspensionAccumulator.kt)：前台并集计时、UTC 切段与慢帧累加；[FpsEventStore](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsEventStore.kt)：FPS/挂起快照、`.pending` 两阶段发布与恢复。
+- [MetricsOwnership](../../performance-metrics/src/main/java/com/shanshui/performance/metrics/MetricsOwnership.kt)：同进程采集与补传会话唯一所有权；[FpsUploader](../../performance-metrics/src/main/java/com/shanshui/performance/fps/FpsUploader.kt)：严格回执校验与按索引归并多错误。
 - [PerformanceSdk](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceSdk.kt)：initialize 中 FPS 创建条件、setFpsScene、flushAsync、close。
-- [MetricsComponent](../../performance-metrics/src/main/java/com/shanshui/performance/metrics/MetricsComponent.kt) 在 `start` 中检查进程和生效配置，决定是否创建 `FpsReporter`。
+- [MetricsComponent](../../performance-metrics/src/main/java/com/shanshui/performance/metrics/MetricsComponent.kt) 在 `start` 中检查主进程、所有权和生效配置，决定是否创建或借用 `FpsReporter`。
 - [PerformanceConfig](../../performance-sdk/src/main/java/com/shanshui/performance/PerformanceConfig.kt)：顶层 `fps` 配置映射到 Metrics 组件，已移除旧 `NativeServiceConfig`。
 - [FpsNetworkClient](../../performance-metrics/src/main/java/com/shanshui/performance/network/FpsNetworkClient.kt)与[FpsIngestApi](../../performance-metrics/src/main/java/com/shanshui/performance/network/FpsIngestApi.kt)：schema v2、批次请求与网络结果。
-- [FpsHelperV2Test](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsHelperV2Test.kt)：刷新率归一化、过滤、诊断计数。
-- [FpsEventStoreTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsEventStoreTest.kt)：同桶合并与恢复；[FpsUploaderTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsUploaderTest.kt)：duplicate 确认与计数不匹配重试。
+- [FpsHelperV2Test](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsHelperV2Test.kt)、[SuspensionAccumulatorTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/SuspensionAccumulatorTest.kt)、[SuspensionStoreTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/SuspensionStoreTest.kt)、[MetricsOwnershipTest](../../performance-metrics/src/test/java/com/shanshui/performance/metrics/MetricsOwnershipTest.kt)、[FpsEventStoreTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsEventStoreTest.kt)、[FpsUploaderTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsUploaderTest.kt)：JVM 单元覆盖；[FrameOwnershipInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/FrameOwnershipInstrumentedTest.kt)、[SuspensionInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/SuspensionInstrumentedTest.kt)、[FramePipelineTest](../../performance-metrics/src/androidTest/java/com/shanshui/performance/fps/FramePipelineTest.kt)：API 24/27/35 模拟器仪器验证。
 
-本轮未执行真实 FrameMetrics、异常退出丢失窗口或设备刷新率切换验证；页面仪器测试仅证明入口和控件的断言范围，不证明 FPS 数值准确。
+模拟器与隔离后端跨端验收范围及限制见[挂起率跨端验收](../../../openspec/changes/archive/2026-12-20-add-frame-metrics-suspension/evidence/跨端验收.md)；物理真机、长期功耗与全部刷新率/厂商差异仍待验证。
 
 ## 2026-10-01 Release 持久化恢复修正
 

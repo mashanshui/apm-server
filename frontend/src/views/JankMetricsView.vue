@@ -13,6 +13,7 @@ import {
   metricIssueQuery,
   jankMetricFiltersToQuery,
   normalizeJankMetricFilters,
+  incompleteMetricRange,
   parseJankMetricFilters,
 } from '../utils/jankQuery'
 
@@ -32,7 +33,7 @@ watch(
       ...route.query,
       metric: route.name === 'jank-suspension' ? 'suspension_rate' : 'fps',
     })
-    if (!route.query.from || !route.query.to) {
+    if (incompleteMetricRange(route.query)) {
       // 路由补齐时间窗期间也不能显示旧应用的数据。
       query.reset()
       console.debug('[卡顿] 已重置指标并补齐查询窗口')
@@ -124,7 +125,7 @@ function statusMessage(status: string | undefined): string {
             {{
               filters.metric === 'fps'
                 ? `按${filters.interval === 'hour' ? '小时' : 'UTC 天'}展示，缺失桶不连线`
-                : '按 UTC 设备日展示，原始区间先合并后计算'
+                : '按 UTC 设备日合并区间，今日仅含已上报数据'
             }}
           </p>
         </div>
@@ -139,11 +140,12 @@ function statusMessage(status: string | undefined): string {
         @retry="query.loadTrend"
       />
       <StatusMessage v-else-if="query.trendLoading.value" kind="loading" message="正在加载指标趋势…" />
-      <JankMetricTrendChart
-        v-else-if="query.trend.value?.points.length"
-        :metric="filters.metric"
-        :points="query.trend.value.points"
-      />
+      <template v-else-if="query.trend.value?.points.length">
+        <p v-if="filters.metric === 'suspension_rate' && query.trend.value.points.length >= 500" role="status">
+          趋势已达到 500 点，结果可能不完整。请缩短时间范围或选择单一算法。
+        </p>
+        <JankMetricTrendChart :metric="filters.metric" :points="query.trend.value.points" />
+      </template>
       <StatusMessage v-else kind="empty" :message="statusMessage(query.trend.value?.status)" />
     </section>
 

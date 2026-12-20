@@ -148,24 +148,30 @@ public class JankMetricEventValidator {
         }
     }
 
+    /** 按算法校验区间，封顶后不从累计耗时推断帧数。 */
     private void validateSuspension(ForegroundSuspensionSummaryPayload payload, List<ValidationIssue> issues) {
         if (payload.algorithmVersion() == null || payload.algorithmVersion().isBlank()) {
             issues.add(issue("MISSING_SUSPENSION_ALGORITHM_VERSION", "foregroundSuspensionSummary.algorithmVersion 不能为空"));
         } else if (!properties.getSupportedSuspensionAlgorithmVersions().contains(payload.algorithmVersion())) {
             issues.add(issue("UNSUPPORTED_SUSPENSION_ALGORITHM_VERSION", "不支持的挂起算法版本"));
         }
-        if (payload.foregroundDurationMs() == null || payload.foregroundDurationMs() <= 0) {
-            issues.add(issue("INVALID_FOREGROUND_DURATION", "foregroundDurationMs 必须为正数"));
+        // 旧算法保留原有区间和阈值规则。
+        boolean render = "frame-metrics-v1".equals(payload.algorithmVersion());
+        if (payload.foregroundDurationMs() == null || payload.foregroundDurationMs() <= 0
+                || (render && payload.foregroundDurationMs() > 86_400_000L)) {
+            issues.add(issue("INVALID_FOREGROUND_DURATION", "foregroundDurationMs 超出算法允许范围"));
         }
         if (payload.suspensionDurationMs() == null || payload.suspensionDurationMs() < 0
                 || (payload.foregroundDurationMs() != null && payload.suspensionDurationMs() > payload.foregroundDurationMs())) {
             issues.add(issue("INVALID_SUSPENSION_DURATION", "suspensionDurationMs 超出范围"));
         }
-        if (payload.suspensionCount() == null || payload.suspensionCount() < 0) {
-            issues.add(issue("INVALID_SUSPENSION_COUNT", "suspensionCount 必须为非负整数"));
+        if (payload.suspensionCount() == null || payload.suspensionCount() < 0
+                || (render && payload.suspensionDurationMs() != null
+                && (payload.suspensionCount() == 0) != (payload.suspensionDurationMs() == 0))) {
+            issues.add(issue("INVALID_SUSPENSION_COUNT", "suspensionCount 非法或与挂起时长不一致"));
         }
-        if (payload.thresholdMs() == null || payload.thresholdMs() <= 0) {
-            issues.add(issue("INVALID_SUSPENSION_THRESHOLD", "thresholdMs 必须为正数"));
+        if (payload.thresholdMs() == null || payload.thresholdMs() <= 0 || (render && payload.thresholdMs() != 200L)) {
+            issues.add(issue("INVALID_SUSPENSION_THRESHOLD", render ? "thresholdMs 必须为 200" : "thresholdMs 必须为正数"));
         }
     }
 

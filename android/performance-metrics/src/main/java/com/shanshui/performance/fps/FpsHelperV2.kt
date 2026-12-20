@@ -165,6 +165,10 @@ internal class FpsFrameAccumulator(
     }
 }
 
+/** FPS 与挂起共用同一窗口和监听代次校验，注册失败时禁止接收排队帧。 */
+internal fun isCurrentFrame(running: Boolean, generation: Long, callbackGeneration: Long, sameWindow: Boolean) =
+    running && generation == callbackGeneration && sameWindow
+
 /**
  * 基于 Window.FrameMetrics 的页面帧率采集器。
  *
@@ -176,6 +180,12 @@ class FpsHelperV2(
     private var summaryListener: ((FpsWindowSummary) -> Unit)? = null,
     private val wallClockMillis: () -> Long = { System.currentTimeMillis() },
 ) {
+    /** 仅 Reporter 装配的窗口参与进程级覆盖。 */
+    internal var suspension: SuspensionAccumulator? = null
+    /** 监听装配入口，仪器测试可捕获回调并注入系统注册异常。 */
+    @get:RequiresApi(Build.VERSION_CODES.N)
+    internal var registerListener: (Window, Window.OnFrameMetricsAvailableListener, Handler) -> Unit =
+        { target, listener, thread -> target.addOnFrameMetricsAvailableListener(listener, thread) }
     private val lock = Any()
     private var handlerThread: HandlerThread? = null
     private var handler: Handler? = null
@@ -230,7 +240,8 @@ class FpsHelperV2(
             val listener = createFrameListenerLocked(callbackGeneration)
             frameListener = listener
             runCatching {
-                targetWindow.addOnFrameMetricsAvailableListener(listener, handler)
+                registerListener(targetWindow, listener, requireNotNull(handler))
+                suspension?.attach(this, callbackGeneration)
             }.onFailure { throwable ->
                 // 注册失败时立即回滚 running 状态，下一次 onResume 可以重新尝试。
                 running = false
@@ -272,6 +283,7 @@ class FpsHelperV2(
             if (running) {
                 completed = sceneAccumulator?.snapshot()
                 val activeWindow = window
+                suspension?.detach(this, generation)
                 val oldListener = frameListener
                 frameListener = null
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
@@ -304,8 +316,9 @@ class FpsHelperV2(
                 if (activeWindow != null) {
                     val listener = createFrameListenerLocked(callbackGeneration)
                     runCatching {
-                        activeWindow.addOnFrameMetricsAvailableListener(listener, handler)
+                        registerListener(activeWindow, listener, requireNotNull(handler))
                         frameListener = listener
+                        suspension?.attach(this, callbackGeneration)
                     }.onFailure { throwable ->
                         running = false
                         window = null
@@ -392,7 +405,12 @@ class FpsHelperV2(
         val currentRefreshRate = readRefreshRate(callbackWindow)
 
         synchronized(lock) {
-            if (!running || callbackGeneration != generation || callbackWindow !== window) {
+            // 同一有效回调先交给挂起累加器，刷新率不参与慢帧判定。
+            val current = isCurrentFrame(running, generation, callbackGeneration, callbackWindow === window)
+            if (current) {
+                suspension?.frame(this, callbackGeneration, rawDurationNs, firstDraw)
+            }
+            if (!current) {
                 if (logLevel == FpsLogLevel.VERBOSE) {
                     reason = "late callback ignored generation=$callbackGeneration current=$generation"
                 }
@@ -453,6 +471,7 @@ class FpsHelperV2(
             logSummary { "stop ignored: not running" }
             return null
         }
+        suspension?.detach(this, generation)
         running = false
         generation += 1L
         logRunnable?.let { runnable -> handler?.removeCallbacks(runnable) }

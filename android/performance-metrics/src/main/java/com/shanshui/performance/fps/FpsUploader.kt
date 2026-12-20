@@ -133,30 +133,30 @@ internal class FpsUploader(
     ): FpsFlushReport {
         val response = result.data
         if (result.statusCode != HTTP_OK ||
-            (response.requestId != null && response.requestId != batch.request.requestId)
+            response.requestId != batch.request.requestId || response.requestId.isNullOrBlank()
         ) {
             return retry(batch.items, response.retryAfterSeconds, "invalid_success_response")
         }
-        val countsMatch = response.accepted >= 0 &&
+        // 缺失与零不能混用，否则残缺确认可能删除未确认事件。
+        val countsMatch = response.accepted != null && response.duplicate != null && response.rejected != null &&
+            response.accepted >= 0 &&
             response.duplicate >= 0 &&
             response.rejected >= 0 &&
-            response.accepted + response.duplicate + response.rejected == batch.items.size
+            response.accepted.toLong() + response.duplicate + response.rejected == batch.items.size.toLong()
         if (!countsMatch) {
             logger { "fps response count mismatch; preserving batch for retry" }
             return retry(batch.items, response.retryAfterSeconds, "response_count_mismatch")
         }
 
-        val eventIndexById = batch.request.events
-            .mapIndexed { index, event -> event.eventId to index }
-            .toMap()
+        // 完整校验回执后才允许修改队列。
         val retryIndices = mutableSetOf<Int>()
         val permanentIndices = mutableSetOf<Int>()
-        val seenErrorIndices = mutableSetOf<Int>()
-        for (error in response.errors) {
-            val index = resolveErrorIndex(error, batch.request.events, eventIndexById)
+        for (error in response.errors.orEmpty()) {
+            if (error?.retryable == null) return retry(batch.items, null, "invalid_error")
+            val index = resolveMetricError(error, batch.request.events)
                 ?: return retry(batch.items, response.retryAfterSeconds, "invalid_response_error_index")
-            if (!seenErrorIndices.add(index)) {
-                return retry(batch.items, response.retryAfterSeconds, "duplicate_response_error_index")
+            if (error.retryable && index in permanentIndices || !error.retryable && index in retryIndices) {
+                return retry(batch.items, response.retryAfterSeconds, "contradictory_response_error")
             }
             if (error.retryable) {
                 retryIndices += index
@@ -164,7 +164,7 @@ internal class FpsUploader(
                 permanentIndices += index
             }
         }
-        if (response.errors.size != response.rejected) {
+        if (retryIndices.size + permanentIndices.size != response.rejected) {
             logger { "fps response error count mismatch; preserving batch for retry" }
             return retry(batch.items, response.retryAfterSeconds, "response_error_count_mismatch")
         }
@@ -177,12 +177,7 @@ internal class FpsUploader(
             .map { batch.items[it] }
         val permanentItems = permanentIndices.map { batch.items[it] }
         if (permanentItems.isNotEmpty()) {
-            val codes = response.errors.filter { !it.retryable }
-                .mapNotNull { it.code }
-                .distinct()
-                .joinToString(",")
-                .ifBlank { "permanent_event_error" }
-            store.moveToDeadLetter(permanentItems, "server_rejected:$codes")
+            store.moveToDeadLetter(permanentItems, "server_rejected")
             logger { "fps permanent event errors isolated count=${permanentItems.size}" }
         }
         store.acknowledge(acknowledged.map { it.record.event.eventId })
@@ -208,25 +203,6 @@ internal class FpsUploader(
             eventsAcknowledged = acknowledged.size,
             eventsDeadLettered = permanentItems.size,
         )
-    }
-
-    /** 解析服务端错误定位，要求 index 和 eventId 同时出现时必须一致。 */
-    private fun resolveErrorIndex(
-        error: FpsBatchError,
-        events: List<com.shanshui.performance.network.FpsMetricEvent>,
-        eventIndexById: Map<String, Int>,
-    ): Int? {
-        val index = error.index
-        if (index != null) {
-            if (index !in events.indices) {
-                return null
-            }
-            if (error.eventId != null && error.eventId != events[index].eventId) {
-                return null
-            }
-            return index
-        }
-        return error.eventId?.let(eventIndexById::get)
     }
 
     /** 为网络错误和事件级可重试错误安排指数退避。 */
@@ -283,4 +259,14 @@ internal class FpsUploader(
 /** 让生产 reporter 能方便地绑定真实网络客户端。 */
 internal fun FpsNetworkClient.asFpsBatchSender(): FpsBatchSender {
     return FpsBatchSender { request -> sendBatch(request) }
+}
+
+/** 按零基索引核对错误；仅编号时必须唯一匹配，不能覆盖掉同编号的其他位置。 */
+internal fun resolveMetricError(
+    error: FpsBatchError,
+    events: List<com.shanshui.performance.network.FpsMetricEvent>,
+): Int? {
+    val index = error.index ?: return events.indices.singleOrNull { events[it].eventId == error.eventId }
+    if (index !in events.indices) return null
+    return index.takeIf { error.eventId == null || error.eventId == events[it].eventId }
 }

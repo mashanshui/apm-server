@@ -46,13 +46,17 @@ public final class ClickHouseJankMetricsQuerySql {
         return sql.toString();
     }
 
+    /**
+     * 三类挂起查询统一取升序第 ceil(N*p) 项。ClickHouse 从零开始取 floor(N*q)，
+     * 因此对负值取互补分位后还原符号，避免整秩时向后多取一项。
+     */
     public static String selectSuspension(MetricQueryFilter filter) {
         StringBuilder sql = new StringBuilder("SELECT algorithm_version, sum(segment_records) AS total_records, ")
                 .append("countIf(foreground_duration_ms > 0) AS valid_device_day_records, ")
                 .append("avgIf(suspension_seconds_per_hour, foreground_duration_ms > 0) AS average_seconds_per_hour, ")
-                .append("quantileExactIf(0.50)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p50_seconds_per_hour, ")
-                .append("quantileExactIf(0.90)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p90_seconds_per_hour, ")
-                .append("quantileExactIf(0.99)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p99_seconds_per_hour ")
+                .append("-quantileExactIf(0.50)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p50_seconds_per_hour, ")
+                .append("-quantileExactIf(0.10)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p90_seconds_per_hour, ")
+                .append("-quantileExactIf(0.01)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p99_seconds_per_hour ")
                 .append("FROM (");
         appendSuspensionDeviceDaySelect(sql, filter, null);
         sql.append(") AS device_days GROUP BY algorithm_version ORDER BY algorithm_version");
@@ -91,9 +95,9 @@ public final class ClickHouseJankMetricsQuerySql {
                 .append("sum(segment_records) AS total_records, ")
                 .append("countIf(foreground_duration_ms > 0) AS valid_records, ")
                 .append("avgIf(suspension_seconds_per_hour, foreground_duration_ms > 0) AS average_value, ")
-                .append("quantileExactIf(0.50)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p50_value, ")
-                .append("quantileExactIf(0.90)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p90_value, ")
-                .append("quantileExactIf(0.99)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p99_value ")
+                .append("-quantileExactIf(0.50)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p50_value, ")
+                .append("-quantileExactIf(0.10)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p90_value, ")
+                .append("-quantileExactIf(0.01)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p99_value ")
                 .append("FROM (");
         appendSuspensionDeviceDaySelect(sql, filter, null);
         sql.append(") AS device_days GROUP BY utc_date, algorithm_version ORDER BY bucket_start, algorithm_version");
@@ -150,9 +154,9 @@ public final class ClickHouseJankMetricsQuerySql {
         StringBuilder sql = new StringBuilder("SELECT dimension_value, algorithm_version, sum(segment_records) AS total_records, ")
                 .append("countIf(foreground_duration_ms > 0) AS valid_device_day_records, ")
                 .append("avgIf(suspension_seconds_per_hour, foreground_duration_ms > 0) AS average_seconds_per_hour, ")
-                .append("quantileExactIf(0.50)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p50_seconds_per_hour, ")
-                .append("quantileExactIf(0.90)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p90_seconds_per_hour, ")
-                .append("quantileExactIf(0.99)(suspension_seconds_per_hour, foreground_duration_ms > 0) AS p99_seconds_per_hour ")
+                .append("-quantileExactIf(0.50)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p50_seconds_per_hour, ")
+                .append("-quantileExactIf(0.10)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p90_seconds_per_hour, ")
+                .append("-quantileExactIf(0.01)(-suspension_seconds_per_hour, foreground_duration_ms > 0) AS p99_seconds_per_hour ")
                 .append("FROM (");
         appendSuspensionDeviceDaySelect(sql, filter, column);
         sql.append(") AS device_days GROUP BY dimension_value, algorithm_version ORDER BY dimension_value, algorithm_version");
@@ -161,7 +165,7 @@ public final class ClickHouseJankMetricsQuerySql {
     }
 
     private static void appendSuspensionDeviceDaySelect(StringBuilder sql, MetricQueryFilter filter, String dimensionColumn) {
-        sql.append("SELECT algorithm_version, anonymous_device_id, toDate(event_time) AS utc_date, ")
+        sql.append("SELECT algorithm_version, anonymous_device_id, toDate(event_time, 'UTC') AS utc_date, ")
                 .append("app_version, channel, environment, os_version, device_model, ");
         if (dimensionColumn != null) {
             sql.append(dimensionColumn).append(" AS dimension_value, ");
@@ -216,7 +220,7 @@ public final class ClickHouseJankMetricsQuerySql {
      */
     private static void appendLimitAndSettings(StringBuilder sql, MetricQueryFilter filter,
                                                 boolean preferColumnNameToAlias) {
-        long seconds = Math.max(1L, (filter.timeoutMs() + 999L) / 1000L);
+        double seconds = filter.timeoutMs() / 1000.0;
         sql.append(" LIMIT ").append(filter.limit())
                 .append(" SETTINGS max_execution_time = ").append(seconds);
         if (preferColumnNameToAlias) {

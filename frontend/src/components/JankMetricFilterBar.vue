@@ -16,9 +16,17 @@ const availableDimensions = computed(() => dimensions.filter((item) => props.mod
 
 watch(() => props.modelValue, (next) => Object.assign(draft, next, { from: toDateTimeLocal(next.from), to: toDateTimeLocal(next.to) }), { deep: true, immediate: true })
 
+/** 仅对用户改动的端点转换本地时间，保留原始精度和重复时段的时区偏移。 */
+function submittedTime(endpoint: 'from' | 'to'): string {
+  /** 路由提供的完整绝对时间。 */
+  const original = props.modelValue[endpoint]
+  return draft[endpoint] === toDateTimeLocal(original) ? original : fromDateTimeLocal(draft[endpoint])
+}
+
+/** 提交当前筛选条件。 */
 function submit(): void {
   emit('submit', normalizeJankMetricFilters({
-    from: fromDateTimeLocal(draft.from), to: fromDateTimeLocal(draft.to), metric: draft.metric,
+    from: submittedTime('from'), to: submittedTime('to'), metric: draft.metric,
     interval: draft.interval, dimension: draft.dimension, appVersion: draft.appVersion.trim(), channel: draft.channel.trim(),
     environment: draft.environment.trim(), osVersion: draft.osVersion.trim(), deviceModel: draft.deviceModel.trim(),
     scene: draft.scene.trim(), algorithmVersion: draft.algorithmVersion.trim(),

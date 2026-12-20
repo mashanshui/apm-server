@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application android:usesCleartextTraffic="true" />
+    <application android:usesCleartextTraffic="true">
+        <!-- 仅 Debug 仪器测试使用，独立进程不得占用主进程指标队列。 -->
+        <service android:name=".FrameProcessProbe" android:process=":frameprobe" android:exported="false" />
+    </application>
 
 </manifest>

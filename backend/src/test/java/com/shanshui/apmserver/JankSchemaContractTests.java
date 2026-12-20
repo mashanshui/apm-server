@@ -20,6 +20,26 @@ class JankSchemaContractTests {
 
     private final ObjectMapper mapper = CrashTestSupport.objectMapper();
 
+    /** 两种指标载荷分别合法时，也不能在同一事件中同时出现。 */
+    @Test
+    void rejectsMixedRenderPayloads() {
+        // 复用实际批次映射和业务层校验。
+        var validator = new JankMetricEventValidator(CrashTestSupport.ingestProperties(), mapper);
+        // 两种声明类型均须拒绝双载荷。
+        for (String type : java.util.List.of("frame_scene_summary", "foreground_suspension_summary")) {
+            // 各自合法的两份载荷。
+            var event = new EventEnvelope(2, "mixed", type, System.currentTimeMillis(), "s",
+                    CrashTestSupport.PROCESS_ID, "d", "com.example.app", "1", 1, "b", "prod", "c",
+                    "1", "m", null, null, null, null, null,
+                    new com.shanshui.apmserver.jank.api.FrameSceneSummaryPayload("scene", "fps-v1", 1000L, 50, 60.0, 50.0, null),
+                    new com.shanshui.apmserver.jank.api.ForegroundSuspensionSummaryPayload("frame-metrics-v1", 1000L, 0L, 0, 200L));
+            // 确认拒绝原因来自载荷互斥。
+            var failure = assertThrows(EventValidationException.class,
+                    () -> validator.validate(CrashTestSupport.metricCommand(event)));
+            assertTrue(failure.getIssues().stream().anyMatch(issue -> issue.code().endsWith("_PAYLOAD")));
+        }
+    }
+
     @Test
     void fixedDatasetMetricsMatchBatchContractAndJsonJankIsRejected() throws Exception {
         IngestConfigurationProperties properties = properties();

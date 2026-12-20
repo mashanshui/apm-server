@@ -131,6 +131,11 @@ export function createDefaultJankMetricFilters(now = new Date()): JankMetricFilt
   }
 }
 
+/** 空白和空数组也视为缺失，页面与参数解析共用。 */
+export function incompleteMetricRange(query: LocationQuery): boolean {
+  return !queryValue(query, 'from') || !queryValue(query, 'to')
+}
+
 export function parseJankMetricFilters(query: LocationQuery, now = new Date()): JankMetricFilterForm {
   const defaults = createDefaultJankMetricFilters(now)
   const metricValue = queryValue(query, 'metric')
@@ -144,9 +149,12 @@ export function parseJankMetricFilters(query: LocationQuery, now = new Date()): 
   if (metric === 'suspension_rate' && dimension === 'scene') {
     dimension = 'deviceModel'
   }
+  // 任意一端缺失时丢弃孤立值，两个端点共用同一个 UTC 日期。
+  const rebuild = metric === 'suspension_rate' && incompleteMetricRange(query)
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   return {
-    from: queryValue(query, 'from') || defaults.from,
-    to: queryValue(query, 'to') || defaults.to,
+    from: rebuild ? new Date(today - 6 * 86400000).toISOString() : queryValue(query, 'from') || defaults.from,
+    to: rebuild ? new Date(today + 86400000).toISOString() : queryValue(query, 'to') || defaults.to,
     appVersion: queryValue(query, 'appVersion'),
     channel: queryValue(query, 'channel'),
     environment: queryValue(query, 'environment'),

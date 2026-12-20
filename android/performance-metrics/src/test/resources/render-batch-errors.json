@@ -1,0 +1,24 @@
+{
+  "requestId": "mixed",
+  "accepted": 1,
+  "rejected": 1,
+  "duplicate": 0,
+  "retryable": false,
+  "retryAfterSeconds": null,
+  "errors": [
+    {
+      "index": 1,
+      "eventId": "render",
+      "code": "INVALID_SUSPENSION_DURATION",
+      "message": "suspensionDurationMs 超出范围",
+      "retryable": false
+    },
+    {
+      "index": 1,
+      "eventId": "render",
+      "code": "INVALID_SUSPENSION_THRESHOLD",
+      "message": "thresholdMs 必须为 200",
+      "retryable": false
+    }
+  ]
+}

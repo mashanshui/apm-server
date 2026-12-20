@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricTrendPoint } from '../types/jank'
-import { buildMetricChartData } from './jankMetricChart'
+import { buildMetricChartData, suspensionDate } from './jankMetricChart'
 
 function fpsPoint(bucketStart: string, version: string, average: number | null): MetricTrendPoint {
   return {
@@ -20,4 +20,16 @@ describe('buildMetricChartData', () => {
     expect(data.series.find((item) => item.name === 'fps-v1 · 平均值')?.data).toEqual([50, null])
     expect(data.series.find((item) => item.name === 'fps-v2 · 平均值')?.data).toEqual([null, 0])
   })
+})
+
+it.each([31, 32])('展示 %i 日双算法末日，不将缺失值填零', days => {
+  // 用 UTC 日期构造双算法序列。
+  const points = Array.from({ length: days }, (_, i) => ['frame-metrics-v1', 'suspension-v1'].map(version => ({
+    ...fpsPoint(new Date(Date.UTC(2026, 7, 1 + i)).toISOString(), version, 0), averageSecondsPerHour: i,
+  }))).flat()
+  const chart = buildMetricChartData('suspension_rate', points)
+  expect(chart.buckets).toHaveLength(days)
+  expect(chart.series.filter(s => s.name.includes('平均值')).map(s => s.data.at(-1))).toEqual([days - 1, days - 1])
+  expect(suspensionDate(chart.buckets[26])).toBe('2026-08-27 UTC')
+  expect(buildMetricChartData('suspension_rate', points.slice(1)).series[0].data[0]).toBeNull()
 })

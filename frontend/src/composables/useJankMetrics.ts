@@ -35,7 +35,8 @@ export function useJankMetrics(appId: Ref<string>, filters: Ref<JankMetricFilter
       current.appId,
       current.filters.metric,
       current.filters.interval,
-      current.apiFilters,
+      // 点数独立于汇总和维度分页，重试也使用相同上限。
+      current.filters.metric === 'suspension_rate' ? { ...current.apiFilters, limit: 500 } : current.apiFilters,
       signal,
     ))
   }

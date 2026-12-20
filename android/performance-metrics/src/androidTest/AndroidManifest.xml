@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 只在独立测试 APK 中访问回环模拟服务。 -->
+    <application android:usesCleartextTraffic="true" android:hardwareAccelerated="true">
+        <activity android:name="android.app.Activity" android:exported="false" />
+    </application>
+</manifest>

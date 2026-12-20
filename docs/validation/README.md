@@ -17,6 +17,7 @@
 
 ## 归档专项
 
+- FrameMetrics 前台挂起率的[跨端验收](../../openspec/changes/archive/2026-12-20-add-frame-metrics-suspension/evidence/跨端验收.md)和[指标查重投影验证](../../openspec/changes/archive/2026-12-20-add-frame-metrics-suspension/evidence/查重验证.md)覆盖 API 24/27/35 模拟器、隔离后端与 ClickHouse、双算法 31 天跨时区展示及 100 万历史行投影读数；未测物理设备、长期功耗、多实例并发及生产存量物化。
 - ANR 的[设备采集与断网补传](../../openspec/changes/archive/2026-11-25-add-android-anr-reporting/device-validation.md)和[调度时序](../../openspec/changes/archive/2026-11-28-add-anr-dispatch-timeline/verification/验收记录.md)保留在对应变更中。设备范围和限制见 [Android 专题](../../android/docs/knowledge-base/18-ANR客户端采集与本地报告.md#验证与限制)。
 - 早期联调仅有以下范围摘要。旧内存普通样本与旧 processor 的结果不能用于当前峰值和异步采样验收。
 
