@@ -31,8 +31,8 @@ class MemoryLeakReportSqlTests {
         // 大页码偏移和稳定排序必须留在数据库中。
         String sql = ClickHouseMemoryLeakQuerySql.reports(all, Integer.MAX_VALUE, 100);
         assertThat(sql).doesNotContain("report_json", "gc_paths_json", "ARRAY JOIN", "FROM matched");
-        assertThat(sql).contains("app_id='" + appId + "'", "app_version='v\\'1'", "device_model='Pixel'",
-                "process_name='process'", "scene='home'", "manufacturer='maker'", "sdk_int=34",
+        assertThat(sql).contains("app_id='" + appId + "'", "trimBoth(app_version, ' \\t\\n\\r\\x0B\\x0C')='v\\'1'", "trimBoth(device_model, ' \\t\\n\\r\\x0B\\x0C')='Pixel'",
+                "trimBoth(process_name, ' \\t\\n\\r\\x0B\\x0C')='process'", "scene='home'", "manufacturer='maker'", "sdk_int=34",
                 "dump_reason='manual'", "anonymous_device_id='device'", "ORDER BY event_time DESC,event_id ASC",
                 "OFFSET 214748364600");
 

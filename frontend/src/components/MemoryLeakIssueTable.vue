@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyableValue from './CopyableValue.vue'
 import { ref } from 'vue'
 import type { LocationQueryRaw } from 'vue-router'
 import type { MemoryLeakIssue } from '../types/memoryLeak'
@@ -34,7 +35,7 @@ function pageCount(): number { return Math.max(1, Math.ceil(props.total / props.
   <div v-else-if="issues.length === 0" class="empty-state"><p>当前筛选范围没有 SDK 报告的疑似问题</p></div>
   <template v-else>
     <div class="table-wrap memory-leak-table-wrap">
-      <table class="data-table memory-leak-table">
+      <table class="data-table analysis-table memory-leak-table">
         <thead><tr>
           <th>问题</th><th>引用链摘要</th>
           <th><button class="table-sort-button" type="button" @click="emit('sort', 'lastOccurredAt')">最近发生</button></th>
@@ -44,7 +45,7 @@ function pageCount(): number { return Math.max(1, Math.ceil(props.total / props.
         <tbody>
           <template v-for="issue in issues" :key="issue.signature">
             <tr>
-              <td class="memory-leak-issue-cell"><strong :title="issue.leakClass || '未知类名'">{{ issue.leakClass || '未知类名' }}</strong><span>{{ issue.leakReason || '未知触发原因' }}</span><code :title="issue.signature">{{ issue.signature }}</code><RouterLink class="link-button" :to="{ name: 'memory-leak-issue-detail', params: { appId, signature: issue.signature }, query }">查看详情</RouterLink></td>
+              <td class="memory-leak-issue-cell"><details v-if="issue.leakClass"><summary>{{ issue.leakClass.split('.').pop() }}</summary>{{ issue.leakClass }}</details><strong v-else>未知类名</strong><span>{{ issue.leakReason || '未知触发原因' }}</span><CopyableValue label="签名" :value="issue.signature" /><br><RouterLink class="link-button" :to="{ name: 'memory-leak-issue-detail', params: { appId, signature: issue.signature }, query }">查看详情</RouterLink></td>
               <td class="memory-leak-path-cell"><span>{{ issue.gcRoot || '未知 GC Root' }}</span><span v-if="issue.path.length">{{ issue.path[0].reference || '未知引用' }}<template v-if="issue.path.length > 1"> … {{ issue.path[issue.path.length - 1].reference || '未知引用' }}</template></span><span v-else>无引用链</span><button v-if="issue.path.length" class="link-button" type="button" @click="toggle(issue.signature)">{{ isExpanded(issue.signature) ? '收起引用链' : `展开 ${issue.path.length} 个节点` }}</button></td>
               <td>{{ formatDateTime(issue.lastOccurredAt) }}</td>
               <td><strong>{{ formatNumber(issue.occurrences) }}</strong><small>{{ formatPercent(issue.occurrenceRatio) }}</small></td>

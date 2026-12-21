@@ -1,5 +1,6 @@
 package com.shanshui.apmserver;
 
+import com.shanshui.apmserver.memory.internal.domain.MemoryDimensions;
 import com.shanshui.apmserver.bootstrap.internal.config.IngestConfigurationProperties;
 import com.shanshui.apmserver.bootstrap.internal.observability.MicrometerTelemetryMetrics;
 import com.shanshui.apmserver.crash.internal.application.CrashEventProcessor;
@@ -57,7 +58,7 @@ class MemoryMetricsTests {
 
         QueryProperties queryProperties = CrashTestSupport.queryProperties();
         MemoryMetricsQueryService query = new MemoryMetricsQueryService(repository, queryProperties,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test"));
         var response = query.summary(APP_ID, NOW.minusSeconds(60).toString(), NOW.plusSeconds(1).toString(),
                 MemoryQueryCommand.empty());
 
@@ -171,7 +172,7 @@ class MemoryMetricsTests {
                 memoryAt("third", NOW.plus(2, java.time.temporal.ChronoUnit.HOURS)
                         .plus(5, java.time.temporal.ChronoUnit.MINUTES), 300L))));
         MemoryMetricsQueryService query = new MemoryMetricsQueryService(repository, CrashTestSupport.queryProperties(),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test"));
         var trend = query.trend(APP_ID, "pss", "hour", NOW.toString(),
                 NOW.plus(3, java.time.temporal.ChronoUnit.HOURS).toString(), MemoryQueryCommand.empty());
         assertThat(trend.points()).hasSize(3);
@@ -212,7 +213,7 @@ class MemoryMetricsTests {
                 base.versionCode(), base.buildId(), base.environment(), base.channel(), base.osVersion(), base.deviceModel(),
                 base.networkType(), null, null, null, null, null, null, payload);
         ingestion(properties(), repository).ingest(APP_ID, CrashTestSupport.batch(List.of(event, event)));
-        var query = new MemoryMetricsQueryService(repository, CrashTestSupport.queryProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
+        var query = new MemoryMetricsQueryService(repository, CrashTestSupport.queryProperties(), Clock.fixed(NOW, ZoneOffset.UTC), new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test"));
         var response = query.summary(APP_ID, NOW.minusSeconds(60).toString(), NOW.toString(),
                 new MemoryQueryCommand(null, null, null, null, "A", true, null, null));
         assertThat(response.pss().runCount()).isEqualTo(1);
@@ -241,7 +242,7 @@ class MemoryMetricsTests {
         var jankProcessor = new JankMetricEventProcessor(new JankMetricEventValidator(properties, new ObjectMapper()),
                 new JankSanitizer(properties), new JankWriteCoordinator(jankRepository));
         var memoryProcessor = new MemoryEventProcessor(new MemoryEventValidator(properties, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC)),
-                new MemorySanitizer(properties), new MemoryWriteCoordinator(memoryRepository));
+                new MemorySanitizer(properties), new MemoryWriteCoordinator(memoryRepository), new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test"));
         var metrics = new MicrometerTelemetryMetrics(new SimpleMeterRegistry());
         return new BatchIngestionService(crashProcessor, jankProcessor, memoryProcessor, metrics, metrics, metrics);
     }
@@ -287,5 +288,39 @@ class MemoryMetricsTests {
                 pss == null ? null : new com.shanshui.apmserver.memory.api.MemoryPeak(pss, time, foreground, scene),
                 vss == null ? null : new com.shanshui.apmserver.memory.api.MemoryPeak(vss, time, foreground, scene),
                 heap == null ? null : new com.shanshui.apmserver.memory.api.MemoryPeak(heap, time, foreground, scene));
+    }
+
+    /** 全局并列排序、去重与跨应用边界不改变统计分母。 */
+    @Test
+    void ranksOnlyTwentyMatchingRuns() {
+        var repository = new InMemoryMemoryMetricsRepository(CrashTestSupport.storageProperties());
+        var service = ingestion(properties(), repository);
+        var events = java.util.stream.IntStream.range(0, 25)
+                .mapToObj(index -> memory("run-%02d".formatted(24 - index), 0L, null, null)).toList();
+        service.ingest(APP_ID, CrashTestSupport.batch(events));
+        service.ingest(APP_ID, CrashTestSupport.batch(List.of(events.getFirst())));
+        service.ingest(UUID.randomUUID(), CrashTestSupport.batch(List.of(memory("other", 100L, null, null))));
+        var key = new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test");
+        var query = new MemoryMetricsQueryService(repository, CrashTestSupport.queryProperties(), Clock.fixed(NOW, ZoneOffset.UTC), key);
+        var filters = new com.shanshui.apmserver.memory.api.MemoryMetricQuery(" 1.0 ", null, "Pixel ", null, null, true, null, null);
+        var result = query.runs(APP_ID, "pss", null, null, filters);
+        assertThat(result.items()).hasSize(20);
+        assertThat(result.items().getFirst().eventId()).isEqualTo("run-00");
+        assertThat(result.items().getLast().eventId()).isEqualTo("run-19");
+        assertThat(query.summary(APP_ID, null, null, filters).pss().runCount()).isEqualTo(25);
+        assertThat(query.runs(APP_ID, "vss", null, null, filters).items()).isEmpty();
+    }
+
+    /** 区分应用、字段和完整数值，不泄露匹配摘要。 */
+    @Test void scopesMatchingKeysAndPreservesInteriorSymbols() {
+        var key = new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test");
+        var original = MemoryDimensions.of(key, APP_ID, "000123456789", "000123456789");
+        assertThat(original.version()).isNotEqualTo(original.model())
+                .isNotEqualTo(MemoryDimensions.of(key, UUID.randomUUID(), "000123456789", null).version())
+                .isNotEqualTo(MemoryDimensions.of(key, APP_ID, "123456789", null).version());
+        assertThat(original.toString()).doesNotContain(original.model(), original.version());
+        assertThat(MemoryDimensions.normalized("\t  A+_ %  001 \r")).isEqualTo("A+_ %  001");
+        assertThat(MemoryDimensions.matches("202612191230", null, "[phone]", null)).isFalse();
+        assertThat(MemoryDimensions.matches("A", null, " a ", null)).isFalse();
     }
 }

@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { reactive, watch, ref } from 'vue'
+import { useLocalRange } from '../utils/localRange'
+import { reactive, watch } from 'vue'
 import type { JankFilterForm } from '../types/jank'
-import { fromDateTimeLocal, toDateTimeLocal } from '../utils/format'
+import { toDateTimeLocal } from '../utils/format'
+import AdvancedFilters from './AdvancedFilters.vue'
 
+/** 本页沿用原查询跨度及输入精度。 */
+const { readRange, rangeError } = useLocalRange()
+
+/** 当前路由提交的筛选条件。 */
 const props = withDefaults(
   defineProps<{
     modelValue: JankFilterForm
@@ -16,14 +22,14 @@ const props = withDefaults(
   },
 )
 
+/** 向页面提交已校验的草稿。 */
 const emit = defineEmits<{ submit: [filters: JankFilterForm] }>()
+/** 仅编辑本地副本。 */
 const draft = reactive({ ...props.modelValue, from: '', to: '' })
 
-/** 超限时保留草稿。 */
-const invalid = ref(false)
 /** 路由更新后重置校验与输入。 */
 function sync(next: JankFilterForm): void {
-  invalid.value = false
+  rangeError.value = ''
   Object.assign(draft, next, {
     from: toDateTimeLocal(next.from),
     to: toDateTimeLocal(next.to),
@@ -43,18 +49,13 @@ function quick(hours: number) {
   })
 }
 /** 未编辑时间时保留 URL 的秒及毫秒。 */
-function submit(): void {
-  // 左闭右开窗口。
-  const from =
-    draft.from === toDateTimeLocal(props.modelValue.from) ? props.modelValue.from : fromDateTimeLocal(draft.from)
-  const to = draft.to === toDateTimeLocal(props.modelValue.to) ? props.modelValue.to : fromDateTimeLocal(draft.to)
-  // 限制 31 天。
-  const span = Date.parse(to) - Date.parse(from)
-  invalid.value = !(span > 0 && span <= 31 * 86400000)
-  if (invalid.value) return
+/** 校验本地时间后再提交领域筛选。 */
+function submit(event: Event) {
+  /** 绝对时间范围。 */
+  const range = readRange(draft, props.modelValue, event.currentTarget as HTMLFormElement)
+  if (!range || props.loading) return
   emit('submit', {
-    from,
-    to,
+    ...range,
     appVersion: draft.appVersion.trim(),
     channel: draft.channel.trim(),
     environment: draft.environment.trim(),
@@ -72,11 +73,11 @@ function submit(): void {
   <form class="panel filter-panel" aria-label="卡顿问题筛选" @submit.prevent="submit">
     <div class="filter-grid">
       <div class="field">
-        <label for="jank-from">开始时间</label
+        <label for="jank-from">开始时间（本地）</label
         ><input id="jank-from" v-model="draft.from" type="datetime-local" required />
       </div>
       <div class="field">
-        <label for="jank-to">结束时间</label
+        <label for="jank-to">结束时间（本地，不含）</label
         ><input id="jank-to" v-model="draft.to" type="datetime-local" required />
       </div>
       <div class="field">
@@ -98,10 +99,8 @@ function submit(): void {
         </select>
       </div>
     </div>
-    <details>
-      <summary>高级筛选</summary>
-      <div class="filter-grid">
-        <div class="field">
+    <AdvancedFilters :applied="{ 渠道: modelValue.channel, 环境: modelValue.environment, 系统: modelValue.osVersion, 算法: modelValue.algorithmVersion, 指纹: showFingerprint && modelValue.fingerprint }">
+      <div class="field">
           <label for="jank-channel">渠道</label
           ><input id="jank-channel" v-model="draft.channel" placeholder="例如 official" />
         </div>
@@ -121,9 +120,8 @@ function submit(): void {
           <label for="jank-fingerprint">问题指纹</label
           ><input id="jank-fingerprint" v-model="draft.fingerprint" placeholder="可选" />
         </div>
-      </div>
-    </details>
-    <p v-if="invalid" role="alert">开始时间须早于结束时间，最长 31 天</p>
+    </AdvancedFilters>
+
     <div class="filter-actions">
       <button v-for="h in [1, 6, 24, 168, 720]" :key="h" type="button" class="link-button" @click="quick(h)">
         近 {{ h > 24 ? h / 24 + ' 天' : h + ' 小时' }}
@@ -132,5 +130,6 @@ function submit(): void {
         {{ loading ? '查询中…' : '应用筛选' }}
       </button>
     </div>
+    <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>
 </template>

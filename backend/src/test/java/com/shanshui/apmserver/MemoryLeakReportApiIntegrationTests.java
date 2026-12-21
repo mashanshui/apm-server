@@ -49,6 +49,8 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
     @Autowired private PasswordEncoder passwordEncoder;
     /** 解析并比较完整报告原文。 */
     @Autowired private ObjectMapper objectMapper;
+    /** 动态压低最终响应上限，验证成功序列化前不提交正文。 */
+    @Autowired private com.shanshui.apmserver.platform.api.QueryProperties budgets;
 
     @BeforeEach
     void reset() {
@@ -69,14 +71,21 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("accepted"))
                 .andExpect(jsonPath("$.attachmentStatus").value("absent"));
-        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
-                        .file(metadata).file(report).header("X-App-Key", appKey()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("duplicate"));
-        mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
-                        .file(metadata).file(reportPart("LeakB")).header("X-App-Key", appKey()))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EVENT_ID_CONFLICT"));
+        // 用户读取超限不能阻断上传端的幂等判断。
+        int limit = budgets.getMaxResponseBytes();
+        try {
+            budgets.setMaxResponseBytes(64);
+            mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/memory-leaks/reports/" + event)
+                    .session(login())).andExpect(status().is(422));
+            mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                            .file(metadata).file(report).header("X-App-Key", appKey()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("duplicate"));
+            mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                            .file(metadata).file(reportPart("LeakB")).header("X-App-Key", appKey()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("EVENT_ID_CONFLICT"));
+        } finally { budgets.setMaxResponseBytes(limit); }
 
         UUID multipartEvent = UUID.randomUUID();
         MockMultipartFile multipartMetadata = metadataPart(multipartEvent, now);
@@ -238,6 +247,13 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
                 .andExpect(jsonPath("$.processId").value("11111111-1111-4111-8111-111111111111"));
         mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + UUID.randomUUID()).session(owner))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        int previous = budgets.getMaxResponseBytes();
+        try {
+            budgets.setMaxResponseBytes(64);
+            mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + event).session(owner))
+                    .andExpect(status().is(422)).andExpect(jsonPath("$.code").value("QUERY_RESOURCE_LIMIT"))
+                    .andExpect(jsonPath("$.report").doesNotExist());
+        } finally { budgets.setMaxResponseBytes(previous); }
         mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/not-a-uuid").session(owner))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_FILTER"));
         mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/A/reports").param("signature", "A").session(owner))

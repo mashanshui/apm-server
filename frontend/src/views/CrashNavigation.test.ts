@@ -371,3 +371,32 @@ it('从排行榜通过浏览器后退恢复首次打开时的绝对时间窗', a
   expect(api.overview.mock.calls[1][1]).toEqual(api.overview.mock.calls[0][1])
   expect(api.issuePage.mock.calls[1][1]).toEqual(api.overview.mock.calls[0][1])
 })
+
+/** 趋势超时不应清除成功的统计和问题排行。 */
+it('失败趋势独立重试，不重复读取统计与排行', async () => {
+  api.trend.mockRejectedValueOnce(new CrashApiError({ status: 503, code: 'QUERY_TIMEOUT', message: '趋势超时' }))
+  /** 同一筛选上下文。 */
+  const page = await open('')
+  expect(page.get('.stats-grid').text()).toContain('0')
+  expect(page.findAll('tbody tr')).toHaveLength(2)
+  await page.get('.error-state button').trigger('click')
+  await flushPromises()
+  expect(api.trend).toHaveBeenCalledTimes(2)
+  expect(api.overview).toHaveBeenCalledTimes(1)
+  expect(api.issuePage).toHaveBeenCalledTimes(1)
+  expect(page.find('.error-state').exists()).toBe(false)
+})
+
+/** 失权时跨区销毁，迟到的读取不能使诊断重新出现。 */
+it('仅在当前应用失权时撤销所有分析区域', async () => {
+  /** 真实路由下的概述和榜单。 */
+  const page = await open('')
+  window.dispatchEvent(new CustomEvent('apm:analysis-denied', { detail: 'other' }))
+  await flushPromises()
+  expect(page.findAll('tbody tr')).toHaveLength(2)
+  window.dispatchEvent(new CustomEvent('apm:analysis-denied', { detail: 'app' }))
+  await flushPromises()
+  expect(page.find('tbody').exists()).toBe(false)
+  expect(page.find('.stats-grid').exists()).toBe(false)
+  expect(page.text()).toContain('访问权限已失效')
+})

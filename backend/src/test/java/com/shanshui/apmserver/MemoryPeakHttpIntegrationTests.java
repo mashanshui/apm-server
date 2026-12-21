@@ -73,6 +73,7 @@ class MemoryPeakHttpIntegrationTests {
         var database = new ClickHouseHttpClient(storage);
         database.execute("CREATE DATABASE IF NOT EXISTS apm");
         database.execute(Files.readString(Path.of("src/main/resources/db/clickhouse/009_memory_runtime_peaks.sql")));
+        database.execute(Files.readString(Path.of("src/main/resources/db/clickhouse/021_memory_dimension_match.sql")));
         database.execute(Files.readString(Path.of("src/main/resources/db/clickhouse/005_memory_metrics.sql")));
         storage.setDatabase("apm");
         send("GET", "/api/v1/session", null, Map.of(), 401);
@@ -89,6 +90,7 @@ class MemoryPeakHttpIntegrationTests {
         for (int index = 0; index < 5; index++) {
             ObjectNode event = (ObjectNode) mapper.readTree(Files.readString(Path.of("../docs/fixtures/memory-runtime-peaks.json")));
             event.put("eventId", UUID.randomUUID().toString()).put("occurredAt", end);
+            event.put("appVersion", index == 0 ? "202612191230" : "202612191231");
             ObjectNode payload = (ObjectNode) event.path("memoryPeakSummary");
             payload.put("collectionStartedAt", end - 5000).put("lastSampledAt", end);
             for (String metric : List.of("pss", "vss", "javaHeap")) {
@@ -108,6 +110,21 @@ class MemoryPeakHttpIntegrationTests {
         database.execute("INSERT INTO apm_memory_sample (app_id,event_id,event_time,received_time,pss_bytes) VALUES ('" + app + "','legacy',fromUnixTimestamp64Milli(" + end + "),now64(3),999999999)");
         String query = "?from=" + from + "&to=" + to;
         String prefix = "/api/v1/apps/" + app + "/memory-metrics";
+        // 运行接口只接受固定上限及单指标参数。
+        var runs = send("GET", prefix + "/runs" + query, null, Map.of(), 200);
+        assertThat(runs.path("items").size()).isEqualTo(4);
+        assertThat(runs.path("items").get(0).path("bytes").asLong()).isEqualTo(300);
+        assertThat(runs.path("items").get(0).path("appVersion").asText()).isEqualTo("[phone]");
+        var exact = query + "&appVersion=%20202612191230%20&deviceModel=test-device";
+        assertThat(send("GET", prefix + "/runs" + exact, null, Map.of(), 200).path("items").size()).isOne();
+        assertThat(send("GET", prefix + "/summary" + exact, null, Map.of(), 200).path("pss").path("runCount").asInt()).isOne();
+        assertThat(send("GET", prefix + "/trend" + exact, null, Map.of(), 200).path("points")
+                .valueStream().mapToInt(point -> point.path("runCount").asInt()).sum()).isOne();
+        assertThat(send("GET", prefix + "/runs" + query + "&appVersion=20261219", null, Map.of(), 200).path("items").size()).isZero();
+        assertThat(runs.toString()).doesNotContain("_match", "dimensions");
+        for (String invalid : List.of("limit=1", "interval=day", "unknown=x", "metric=cpu", "timeoutMs=0")) {
+            send("GET", prefix + "/runs" + query + "&" + invalid, null, Map.of(), 400);
+        }
         JsonNode summary = send("GET", prefix + "/summary" + query, null, Map.of(), 200);
         assertThat(summary.path("pss").path("runCount").asInt()).isEqualTo(4);
         assertThat(summary.path("pss").path("averageBytes").asDouble()).isEqualTo(150);
@@ -126,13 +143,16 @@ class MemoryPeakHttpIntegrationTests {
         long oldRows = budgets.getMaxRowsToRead();
         try {
             budgets.setMaxRowsToRead(1);
+            send("GET", prefix + "/runs" + query, null, Map.of(), 422);
             assertThat(send("GET", prefix + "/summary" + query, null, Map.of(), 422).path("code").asText()).isEqualTo("QUERY_RESOURCE_LIMIT");
         } finally { budgets.setMaxRowsToRead(oldRows); }
         try {
             storage.setDatabase("missing_test_database");
             assertThat(send("POST", "/ingest/v1/batches", batch, Map.of("X-App-Key", key), 503).path("retryable").asBoolean()).isTrue();
+            send("GET", prefix + "/runs" + query, null, Map.of(), 503);
             assertThat(send("GET", prefix + "/summary" + query, null, Map.of(), 503).path("code").asText()).isEqualTo("EVENT_STORE_UNAVAILABLE");
         } finally { storage.setDatabase("apm"); }
+        verifyReports(database, app, end, runs);
         // Node 官方 MCP 客户端经真实 HTTP 复用 Java Agent 的同一固定集。
         if ("true".equals(System.getenv("APM_MEMORY_MCP_VERIFY"))) {
             Process mcp = new ProcessBuilder("node", "scripts/verify-memory-runtime-peaks.mjs")
@@ -236,5 +256,96 @@ class MemoryPeakHttpIntegrationTests {
         var result = web.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(result.statusCode()).as("%s %s: %s", method, path, result.body()).isEqualTo(status);
         return mapper.readTree(result.body());
+    }
+
+    /** 合成报告覆盖第二条路径、跨进程、历史重分析、无路径和正文上限。 */
+    private void verifyReports(ClickHouseHttpClient database, String app, long end, JsonNode runs) throws Exception {
+        database.execute(Files.readString(Path.of("src/main/resources/db/clickhouse/006_memory_leak_reports.sql")));
+        database.execute("ALTER TABLE apm_memory_report ADD COLUMN IF NOT EXISTS process_id String DEFAULT ''");
+        // 复用本次上报的合成身份，不记录到日志。
+        String device = runs.path("items").get(0).path("anonymousDeviceId").asText();
+        String process = runs.path("items").get(0).path("processId").asText();
+        String endpoint = "/api/v1/apps/" + app + "/memory-leaks";
+        var ids = new java.util.ArrayList<String>();
+        var rows = new StringBuilder();
+        for (int index = 0; index < 205; index++) {
+            // 排在第十页的报告使用历史接收身份。
+            String id = UUID.randomUUID().toString();
+            ids.add(id);
+            var row = mapper.createObjectNode();
+            long time = end - (index == 180 ? 7 * 86400000L : index >= 181 ? 8 * 86400000L : index * 1000L);
+            String stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
+                    .withZone(java.time.ZoneOffset.UTC).format(Instant.ofEpochMilli(time));
+            row.put("app_id", app).put("event_id", id).put("event_time", stamp).put("received_time", stamp)
+                    .put("package_name", "com.shanshui.performance").put("app_version", "\t202612191230\r")
+                    .put("device_model", "test-device").put("process_name", "com.shanshui.performance")
+                    .put("process_id", index == 2 ? UUID.randomUUID().toString() : index == 3 ? "" : process)
+                    .put("anonymous_device_id", index == 4 ? "b".repeat(64) : device)
+                    .put("dump_reason", index == 0 || index == 180 ? "reanalysis" : "synthetic_unknown")
+                    .put("scene", "HomeActivity").put("payload_hash", "1".repeat(64));
+            var chain = new java.util.ArrayList<Map<String, String>>();
+            for (int node = 0; node < 9; node++) {
+                chain.add(Map.of("referenceType", "instance", "reference", "com.shanshui.performance."
+                        + (node == 8 ? "HomeActivity" : node == 4 && index % 2 == 1 ? "Observer" : "Listener" + node)));
+            }
+            var paths = List.of(Map.of("signature", "secondary", "gcRoot", "Thread", "leakReason", "Retained",
+                            "path", chain.subList(0, 2), "instanceCount", 1),
+                    Map.of("signature", "home", "gcRoot", "Thread", "leakReason", "Activity Leak",
+                            "path", chain, "instanceCount", 1));
+            row.put("gc_paths_json", index == 204 ? "[]" : mapper.writeValueAsString(paths));
+            row.put("report_json", mapper.writeValueAsString(Map.of("runningInfo", Map.of("pss", 196, "jvmUsed", 96,
+                    "threadList", List.of("worker-1", "worker-2")), "unknown", index == 204 ? java.util.Collections.nCopies(209, "x".repeat(10000)) : "ok")));
+            rows.append(mapper.writeValueAsString(row)).append('\n');
+        }
+        database.execute("INSERT INTO apm_memory_report FORMAT JSONEachRow", rows.toString());
+        String large = endpoint + "/reports/" + ids.getLast();
+        assertThat(send("GET", large, null, Map.of(), 200).path("report").path("unknown").size()).isEqualTo(209);
+        int original = budgets.getMaxResponseBytes();
+        try {
+            budgets.setMaxResponseBytes(4096);
+            send("GET", large, null, Map.of(), 422);
+        } finally { budgets.setMaxResponseBytes(original); }
+        // 存储不可用和超时均不得返回半份报告或成功空列表。
+        try {
+            storage.setDatabase("missing_test_database");
+            send("GET", large, null, Map.of(), 503);
+        } finally { storage.setDatabase("apm"); }
+        verifyTimeouts(large, "/api/v1/apps/" + app + "/memory-metrics/runs");
+        var issues = send("GET", endpoint + "/issues?appVersion=202612191230&deviceModel=test-device", null, Map.of(), 200);
+        assertThat(issues.path("total").asInt()).isEqualTo(2);
+        assertThat(issues.path("totalOccurrences").asInt()).isEqualTo(360);
+        assertThat(issues.path("totalAffectedDevices").asInt()).isEqualTo(2);
+        // 时间线按同一身份交集读取多页，不回显未知原因。
+        var filter = mapper.createObjectNode().put("from", end - 6000).put("to", end + 1).put("view", "timeline")
+                .put("timeField", "occurredAt").put("processId", process).put("deviceId", device).put("limit", 3);
+        filter.putArray("types").add("memory_peak").add("memory_leak");
+        var entries = new java.util.ArrayList<JsonNode>();
+        do {
+            var page = send("POST", "/api/v1/apps/" + app + "/user-analysis/query",
+                    mapper.writeValueAsString(filter), Map.of(), 200);
+            page.path("items").forEach(entries::add);
+            filter.put("cursor", page.path("nextCursor").asText(null));
+        } while (!filter.path("cursor").isNull() && entries.size() < 20);
+        assertThat(entries).hasSize(9);
+        assertThat(entries.stream().filter(item -> "memory_peak".equals(item.path("type").asText())).count()).isEqualTo(5);
+        assertThat(entries.stream().map(item -> item.path("summary").asText()).toList().toString())
+                .contains("历史堆重分析", "PSS", "VSS", "Java 堆", "—", "0").doesNotContain("synthetic_unknown");
+    }
+
+    /** 让本机临时端口只接收连接，确定性地模拟数据库响应超时。 */
+    private void verifyTimeouts(String report, String runs) throws Exception {
+        // 必须恢复原连接及预算，避免干扰随后正常读取。
+        String originalUrl = storage.getUrl();
+        long originalTimeout = budgets.getDefaultTimeoutMs();
+        try (var stalled = new java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))) {
+            storage.setUrl("http://127.0.0.1:" + stalled.getLocalPort());
+            budgets.setDefaultTimeoutMs(25);
+            for (String url : List.of(report, runs)) {
+                assertThat(send("GET", url, null, Map.of(), 408).path("code").asText()).isEqualTo("QUERY_TIMEOUT");
+            }
+        } finally {
+            storage.setUrl(originalUrl);
+            budgets.setDefaultTimeoutMs(originalTimeout);
+        }
     }
 }

@@ -1,3 +1,4 @@
+import { clearMemorySources } from '../utils/memorySource'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSessionStore } from '../stores/session'
 import { pinia } from '../stores/pinia'
@@ -132,6 +133,12 @@ const router = createRouter({
       component: () => import('../views/JankMetricsView.vue'),
     },
     {
+      path: '/apps/:appId/memory/overview',
+      name: 'memory-overview',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/MemoryOverviewView.vue'),
+    },
+    {
       path: '/apps/:appId/memory-metrics',
       name: 'memory-metrics',
       meta: { requiresAuth: true, appContext: true },
@@ -201,6 +208,11 @@ router.beforeEach(async (to) => {
     }
   }
   return true
+})
+
+// 仅在导航成功离开当前应用后清理，取消跳转仍可返回原排行。
+router.afterEach((to, from, failure) => {
+  if (!failure && from.params.appId !== to.params.appId) clearMemorySources()
 })
 
 export default router

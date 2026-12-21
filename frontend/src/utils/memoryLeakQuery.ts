@@ -1,3 +1,4 @@
+import { cleanDimension } from '../utils/memoryDimensions'
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type {
   MemoryLeakFilterForm,
@@ -15,7 +16,7 @@ export const MEMORY_LEAK_TREND_METRICS: readonly MemoryLeakTrendMetric[] = ['occ
 
 function queryValue(query: LocationQuery, key: string): string {
   const value = query[key]
-  return (Array.isArray(value) ? String(value[0] ?? '') : String(value ?? '')).trim()
+  return cleanDimension(Array.isArray(value) ? String(value[0] ?? '') : String(value ?? ''))
 }
 
 function recentRange(now: Date): { from: string; to: string } {
@@ -80,7 +81,7 @@ export function memoryLeakFiltersToQuery(filters: MemoryLeakFilterForm): Locatio
     trendMetric: filters.trendMetric,
   }
   for (const field of optionalFields) {
-    const value = filters[field].trim()
+    const value = cleanDimension(filters[field])
     if (value) result[field] = value
   }
   return result
@@ -92,7 +93,7 @@ export function toMemoryLeakApiFilters(filters: MemoryLeakFilterForm): MemoryLea
     sort: filters.sort, order: filters.order, interval: filters.interval,
   }
   for (const field of optionalFields) {
-    const value = filters[field].trim()
+    const value = cleanDimension(filters[field])
     if (value) result[field] = value
   }
   return result
@@ -101,7 +102,7 @@ export function toMemoryLeakApiFilters(filters: MemoryLeakFilterForm): MemoryLea
 export function normalizeMemoryLeakFilters(filters: MemoryLeakFilterForm): MemoryLeakFilterForm {
   return {
     ...filters,
-    appVersion: filters.appVersion.trim(), deviceModel: filters.deviceModel.trim(), processName: filters.processName.trim(),
+    appVersion: cleanDimension(filters.appVersion), deviceModel: cleanDimension(filters.deviceModel), processName: cleanDimension(filters.processName),
     scene: filters.scene.trim(), manufacturer: filters.manufacturer.trim(), sdkInt: filters.sdkInt.trim(),
     dumpReason: filters.dumpReason.trim(), anonymousDeviceId: filters.anonymousDeviceId.trim(),
     signature: filters.signature.trim(), keyword: filters.keyword.trim(),

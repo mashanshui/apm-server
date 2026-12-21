@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CopyableValue from '../components/CopyableValue.vue'
+import { memoryReason } from '../utils/memoryLeakReport'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { memoryLeakApi } from '../api/memoryLeakApi'
@@ -81,29 +83,34 @@ onBeforeUnmount(reports.cancel)
 <template>
   <AppLayout :app-id="appId">
     <header class="page-header">
-      <div><h1>内存报告列表</h1><p class="subtitle">按时间与条件查看应用上报的内存报告。</p></div>
+      <div><h1>全部报告</h1><p class="subtitle">按发生时间查看内存报告，包含没有引用链的记录。</p></div>
       <span v-if="reports.data.value" class="badge">数据源 · {{ reports.data.value.dataSource }}</span>
     </header>
 
     <MemoryLeakFilterBar :model-value="filters" :loading="reports.loading.value"
-      description="展示 SDK 上报的内存报告，查询范围按 UTC 计算" @submit="applyFilters" />
+      description="展示 SDK 上报的内存报告，按本地时间筛选" @submit="applyFilters" />
 
     <section class="panel report-list-region" aria-label="内存报告">
-      <div class="panel-header"><div><h2>内存报告</h2><p>按发生时间倒序排列，包含无引用链的报告。</p></div>
+      <div class="panel-header"><div><h2>内存报告</h2><p>按本地发生时间倒序排列，包含无引用链的报告。</p></div>
         <span v-if="reports.data.value" class="badge">{{ formatNumber(reports.data.value.total) }} 份报告</span>
       </div>
       <StatusMessage v-if="reports.error.value" kind="error" :message="reports.error.value" @retry="load" />
       <StatusMessage v-else-if="reports.loading.value" kind="loading" message="正在加载内存报告…" />
       <template v-else>
         <div v-if="reports.data.value?.items.length" class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>发生时间</th><th>版本</th><th>机型</th><th>厂商</th><th>SDK</th><th>页面</th><th>触发原因</th><th>进程名</th><th>设备 ID</th><th>操作</th></tr></thead>
+          <table class="data-table analysis-table report-table">
+            <thead><tr><th>发生时间</th><th>版本</th><th>设备信息</th><th>页面 / 进程名</th><th>触发原因</th><th>操作</th></tr></thead>
             <tbody><tr v-for="report in reports.data.value.items" :key="report.eventId" class="report-row" tabindex="0"
-              @click="openReport(report.eventId)" @keydown.enter="openReport(report.eventId)" @keydown.space.prevent="openReport(report.eventId)">
+              @click="openReport(report.eventId)" @keydown.enter.self="openReport(report.eventId)" @keydown.space.self.prevent="openReport(report.eventId)">
               <td><RouterLink :to="reportTarget(report.eventId)" @click.stop>{{ formatDateTime(report.occurredAt) }}</RouterLink></td>
-              <td>{{ report.appVersion || '—' }}</td><td>{{ report.deviceModel || '—' }}</td><td>{{ report.manufacturer || '—' }}</td>
-              <td>{{ report.sdkInt ?? '—' }}</td><td>{{ report.scene || '—' }}</td><td>{{ report.dumpReason || '—' }}</td>
-              <td>{{ report.processName || '—' }}</td><td>{{ report.anonymousDeviceId || '—' }}</td>
+              <td>{{ report.appVersion || '—' }}</td>
+              <td><strong>{{ report.deviceModel || '—' }}</strong>
+                <small>{{ report.manufacturer || '—' }} · SDK {{ report.sdkInt ?? '—' }}</small>
+                <CopyableValue v-if="report.anonymousDeviceId" label="设备 ID" :value="report.anonymousDeviceId" />
+                <small v-else>设备 ID 缺失</small>
+              </td>
+              <td><details v-if="report.scene" @click.stop><summary>{{ report.scene.split('.').pop() }}</summary>{{ report.scene }}</details><span v-else>—</span><small>{{ report.processName || '—' }}</small></td>
+              <td>{{ memoryReason(report.dumpReason) }}<small v-if="report.dumpReason && report.dumpReason !== memoryReason(report.dumpReason)">{{ report.dumpReason }}</small></td>
               <td><RouterLink class="link-button" :to="reportTarget(report.eventId)" @click.stop>查看详情</RouterLink></td>
             </tr></tbody>
           </table>
@@ -121,4 +128,13 @@ onBeforeUnmount(reports.cancel)
 <style scoped>
 .report-list-region { margin-top: 16px; }
 .report-row { cursor: pointer; }
+.report-table { table-layout:fixed; min-width:0; }
+.report-table th:first-child { width:17%; }
+.report-table th:nth-child(2) { width:12%; }
+.report-table th:nth-child(3) { width:23%; }
+.report-table th:nth-child(4) { width:23%; }
+.report-table th:last-child { width:94px; }
+.report-table td { white-space:normal; overflow-wrap:anywhere; }
+.report-table small { display:block; color:var(--muted-strong); margin:3px 0; font-size:12px; }
+.report-table tr:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
 </style>

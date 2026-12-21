@@ -79,10 +79,10 @@ public final class ClickHouseMemoryMetricsQuerySql {
         java.time.format.DateTimeFormatter month = java.time.format.DateTimeFormatter.ofPattern("yyyyMM").withZone(ZoneOffset.UTC);
         sql.append(" AND toYYYYMM(event_time) >= ").append(month.format(filter.from()))
                 .append(" AND toYYYYMM(event_time) <= ").append(month.format(filter.to().minusNanos(1)));
-        appendFilter(sql, "app_version", filter.appVersion());
+        dimension(sql, "app_version", filter.appVersion(), filter.dimensions().version());
         appendFilter(sql, "os_version", filter.osVersion());
-        appendFilter(sql, "device_model", filter.deviceModel());
-        appendFilter(sql, "process_name", filter.processName());
+        dimension(sql, "device_model", filter.deviceModel(), filter.dimensions().model());
+        appendFilter(sql, MemoryDimensionSql.normalized("process_name"), filter.processName());
 
     }
 
@@ -128,5 +128,29 @@ public final class ClickHouseMemoryMetricsQuerySql {
 
     private static String escape(String value) {
         return value == null ? "" : value.replace("\\", "\\\\").replace("'", "\\'");
+    }
+
+    /** 仅无摘要行可回退到历史可见值。 */
+    private static void dimension(StringBuilder sql, String column, String value, String digest) {
+        if (value == null) return;
+        sql.append(" AND (");
+        if (digest != null) sql.append(column).append("_match = '").append(escape(digest)).append("' OR ");
+        sql.append("(isNull(").append(column).append("_match) AND ").append(MemoryDimensionSql.normalized(column))
+                .append(" = '").append(escape(value)).append("'))");
+    }
+
+    /** 复用单项上下文，数据库完成最终去重和全局排序。 */
+    public static String selectRuns(MemoryQueryFilter filter, String metric) {
+        // 通过白名单后才允许拼接列名前缀。
+        String column = metricColumn(metric);
+        StringBuilder sql = new StringBuilder("SELECT event_id,app_version,device_model,process_name,")
+                .append("anonymous_device_id,process_id,event_time,").append(column).append(",")
+                .append(metric).append("_occurred_at,").append(metric).append("_foreground,")
+                .append(metric).append("_scene FROM apm_memory_peak_summary FINAL WHERE ");
+        appendWhere(sql, filter);
+        sql.append(" AND ").append(valid(column, metric, filter)).append(" ORDER BY ")
+                .append(column).append(" DESC, event_time DESC, event_id ASC LIMIT 20");
+        appendSettings(sql, filter);
+        return sql.toString();
     }
 }

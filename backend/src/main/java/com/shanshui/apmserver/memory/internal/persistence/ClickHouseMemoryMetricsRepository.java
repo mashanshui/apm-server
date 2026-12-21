@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.memory.internal.persistence;
 
+import com.shanshui.apmserver.memory.api.MemoryRunsResponse;
 import com.shanshui.apmserver.memory.api.MemoryMetricStats;
 import com.shanshui.apmserver.memory.api.MemoryPeakSummaryPayload;
 import com.shanshui.apmserver.memory.internal.domain.MemoryEvent;
@@ -80,19 +81,29 @@ public class ClickHouseMemoryMetricsRepository implements MemoryEventRepository,
         return parseEvents(client.execute(sql)).stream().findFirst();
     }
 
+    /** 只发一次数据库请求。 */
     @Override
-    public MemoryMetricStats queryPss(MemoryQueryFilter filter) {
-        return querySummary(filter, "pss");
+    public Summary summary(MemoryQueryFilter filter) {
+        // 空聚合沿用各指标的无数据语义。
+        var row = rows(client.executeQuery(ClickHouseMemoryMetricsQuerySql.selectSummary(filter), budget(filter)))
+                .stream().findFirst().orElse(null);
+        return new Summary(stats(row, "pss"), stats(row, "vss"), stats(row, "java_heap"));
     }
 
+    /** 只解析所选指标与必要关联字段。 */
     @Override
-    public MemoryMetricStats queryVss(MemoryQueryFilter filter) {
-        return querySummary(filter, "vss");
-    }
-
-    @Override
-    public MemoryMetricStats queryJavaHeap(MemoryQueryFilter filter) {
-        return querySummary(filter, "java_heap");
+    public List<MemoryRunsResponse.Item> runs(MemoryQueryFilter filter, String metric) {
+        // 列名由固定白名单确定。
+        String column = ClickHouseMemoryMetricsQuerySql.metricColumn(metric);
+        String sql = ClickHouseMemoryMetricsQuerySql.selectRuns(filter, metric);
+        return rows(client.executeQuery(sql, budget(filter))).stream().map(row -> {
+            var peak = readPeak(row, metric, column);
+            return new MemoryRunsResponse.Item(text(row, "event_id"), text(row, "app_version"),
+                    emptyToNull(text(row, "device_model")), text(row, "process_name"),
+                    emptyToNull(text(row, "anonymous_device_id")), emptyToNull(text(row, "process_id")),
+                    parseTime(row, "event_time"), peak.occurredAt() == null ? null : Instant.ofEpochMilli(peak.occurredAt()),
+                    peak.bytes(), peak.scene(), peak.foreground());
+        }).toList();
     }
 
     @Override
@@ -114,9 +125,8 @@ public class ClickHouseMemoryMetricsRepository implements MemoryEventRepository,
         return "clickhouse";
     }
 
-    private MemoryMetricStats querySummary(MemoryQueryFilter filter, String metric) {
-        JsonNode row = rows(client.executeQuery(ClickHouseMemoryMetricsQuerySql.selectSummary(filter), budget(filter))).stream()
-                .findFirst().orElse(null);
+    /** 分项解码，保留零值。 */
+    private MemoryMetricStats stats(JsonNode row, String metric) {
         if (row == null) {
             return new MemoryMetricStats(0, null, null, null, null, null, "no_data");
         }
@@ -165,6 +175,8 @@ public class ClickHouseMemoryMetricsRepository implements MemoryEventRepository,
             row.put("session_id", event.metadata().sessionId());
             row.put("process_id", valueOrEmpty(event.processId()));
             row.put("anonymous_device_id", event.metadata().anonymousDeviceId());
+            row.put("app_version_match", event.dimensions().version());
+            row.put("device_model_match", event.dimensions().model());
             row.put("app_version", event.appVersion());
             row.put("version_code", event.metadata().versionCode());
             row.put("build_id", event.metadata().buildId());
@@ -226,7 +238,8 @@ public class ClickHouseMemoryMetricsRepository implements MemoryEventRepository,
         // 缺失字节代表整项指标不存在，不能生成虚假上下文。
         Long bytes = nullableLong(row, valueColumn);
         return bytes == null ? null : new com.shanshui.apmserver.memory.api.MemoryPeak(bytes,
-                nullableLong(row, prefix + "_occurred_at"), row.path(prefix + "_foreground").asInt() != 0,
+                nullableLong(row, prefix + "_occurred_at"),
+                nullableLong(row, prefix + "_foreground") == null ? null : row.path(prefix + "_foreground").asInt() != 0,
                 text(row, prefix + "_scene"));
     }
 

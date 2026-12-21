@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLocalRange, localMillis } from '../utils/localRange'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -9,8 +10,13 @@ import { createJankQueryRegion } from '../composables/useJankQuery'
 import { useSessionStore } from '../stores/session'
 import { anrApi } from '../api/anrApi'
 import { anrFiltersToQuery, anrPage, parseAnrFilters } from '../utils/anrQuery'
-import { formatDateTime, fromDateTimeLocal, formatNumber } from '../utils/format'
+import { formatDateTime, formatNumber } from '../utils/format'
 import type { AnrIssues, AnrOverview, AnrTrend, AnrSort, AnrPage } from '../types/anr'
+import CopyableValue from '../components/CopyableValue.vue'
+import AdvancedFilters from '../components/AdvancedFilters.vue'
+
+/** 本页沿用原查询跨度及输入精度。 */
+const { readRange, rangeError } = useLocalRange(30, true)
 
 /** 路由是已提交状态的唯一来源。 */
 const route = useRoute()
@@ -25,9 +31,8 @@ const listing = computed(() => route.name === 'anr-issues')
 /** 已提交的绝对窗口。 */
 const filters = computed(() => parseAnrFilters(route.query))
 /** 草稿独立于 URL。 */
+/** 仅编辑本地副本。 */
 const draft = reactive({ ...filters.value })
-/** 时间提示。 */
-const formError = ref('')
 /** 会话过期标记。 */
 const expired = ref(false)
 /** 概述固定按次数读取第一页。 */
@@ -50,28 +55,13 @@ const jumpError = ref('')
 const numbers = computed(() => Array.from({ length: Math.min(5, pages.value) },
   (_, i) => Math.max(1, Math.min(page.value.page - 2, pages.value - 4)) + i))
 
-/** 以本地时间保留毫秒精度。 */
-function local(iso: string) {
-  /** 按目标时刻的实际偏移换算。 */
-  const date = new Date(iso)
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1)
-}
-
 /** 提交后回到首页。 */
-function applyFilters() {
-  /** 时间转换为 UTC。 */
-  const from = fromDateTimeLocal(draft.from)
-  /** 右端点不包含。 */
-  const to = fromDateTimeLocal(draft.to)
-  /** 最大 30 天。 */
-  const span = Date.parse(to) - Date.parse(from)
-  if (!(span > 0 && span <= 30 * 86400000)) {
-    formError.value = '请选择不超过 30 天且结束时间晚于开始时间的范围。'
-    return
-  }
-  formError.value = ''
+function applyFilters(event: Event) {
+  /** 保留路由未编辑端点。 */
+  const range = readRange(draft, filters.value, event.currentTarget as HTMLFormElement)
+  if (!range) return
   void router.push({ name: route.name!, params: { appId: appId.value }, query: {
-    ...anrFiltersToQuery({ ...draft, from, to }), ...(listing.value ? { ...page.value, page: 1 } : {}),
+    ...anrFiltersToQuery({ ...draft, ...range }), ...(listing.value ? { ...page.value, page: 1 } : {}),
   } })
 }
 
@@ -95,8 +85,8 @@ function refresh() {
     void router.replace({ query: { ...route.query, ...anrFiltersToQuery(filters.value) } })
     return
   }
-  Object.assign(draft, filters.value, { from: local(filters.value.from), to: local(filters.value.to) })
-  formError.value = jumpError.value = jump.value = ''
+  rangeError.value = ''
+  Object.assign(draft, filters.value, { from: localMillis(filters.value.from), to: localMillis(filters.value.to) })
   if (!listing.value) {
     void loadStats()
     void loadTrend()
@@ -148,22 +138,24 @@ function share(count: number, total: number) {
     <header class="page-header"><h1>ANR {{ listing ? '问题列表' : '概述' }}</h1></header>
     <form class="panel filter-panel" @submit.prevent="applyFilters">
       <div class="filter-grid">
-        <div class="field"><label for="anr-from">开始时间</label><input id="anr-from" v-model="draft.from" type="datetime-local" step="0.001" required /></div>
-        <div class="field"><label for="anr-to">结束时间</label><input id="anr-to" v-model="draft.to" type="datetime-local" step="0.001" required /></div>
+        <div class="field"><label for="anr-from">开始时间（本地）</label><input id="anr-from" v-model="draft.from" type="datetime-local" step="0.001" required /></div>
+        <div class="field"><label for="anr-to">结束时间（本地，不含）</label><input id="anr-to" v-model="draft.to" type="datetime-local" step="0.001" required /></div>
         <div class="field"><label for="anr-version">应用版本</label><input id="anr-version" maxlength="128" v-model="draft.appVersion" placeholder="例如 3.2.0" /></div>
         <div class="field"><label for="anr-source">判定来源</label><select id="anr-source" v-model="draft.source"><option value="">全部来源</option><option value="message_timeout">主线程消息超时</option><option value="process_error_state">系统进程错误状态</option></select></div>
+      </div>
+      <AdvancedFilters :applied="{ 系统: filters.osVersion, 机型: filters.deviceModel }">
         <div class="field"><label for="anr-os">Android 版本</label><input id="anr-os" v-model="draft.osVersion" maxlength="128" placeholder="全部版本" /></div>
         <div class="field"><label for="anr-model">机型</label><input id="anr-model" v-model="draft.deviceModel" maxlength="128" placeholder="全部机型" /></div>
-      </div>
+      </AdvancedFilters>
       <div class="filter-actions"><span class="subtitle">默认最近 24 小时，最长 30 天</span><button class="button button-primary" type="submit">应用筛选</button></div>
-      <p v-if="formError" class="notice notice-warning" role="alert">{{ formError }}</p>
+      <p v-if="rangeError" class="notice notice-warning" role="alert">{{ rangeError }}</p>
     </form>
     <p v-if="expired" role="alert">登录状态已失效，请重新登录。</p>
     <template v-else>
       <template v-if="!listing">
         <StatusMessage v-if="stats.error" kind="error" :message="stats.error" @retry="loadStats" />
         <StatusMessage v-else-if="stats.loading" kind="loading" message="正在加载统计…" />
-        <div v-else-if="stats.data" class="stats-grid anr-stats">
+        <div v-else-if="stats.data" class="stats-grid analysis-stats anr-stats">
           <StatCard label="发生次数" :value="formatNumber(stats.data.eventCount)" footnote="窗口内的 ANR 上报" tone="warning" />
           <StatCard label="影响设备" :value="formatNumber(stats.data.deviceCount)" footnote="按设备去重" />
           <StatCard label="问题数" :value="formatNumber(stats.data.issueCount)" footnote="按主线程调用归组" />
@@ -185,7 +177,7 @@ function share(count: number, total: number) {
         <StatusMessage v-else-if="!result.data?.issueCount" kind="empty" message="当前筛选范围没有 ANR 事件" />
         <div v-else-if="page.page > pages" class="notice">结果已变化，当前页已失效。<button class="link-button" @click="go(pages)">返回第 {{ pages }} 页</button></div>
         <template v-else>
-          <div class="table-wrap"><table class="data-table">
+          <div class="table-wrap"><table class="data-table analysis-table">
             <thead><tr><th>问题摘要 / 指纹</th>
               <th v-for="(label, key) in columns" :key="key" :aria-sort="page.sortBy === key ? (page.order === 'asc' ? 'ascending' : 'descending') : 'none'">
                 <button v-if="listing" class="link-button" @click="sort(key)">{{ label }} {{ page.sortBy !== key ? '↕' : page.order === 'asc' ? '↑' : '↓' }}</button>
@@ -197,7 +189,7 @@ function share(count: number, total: number) {
                 query: { ...anrFiltersToQuery(filters), origin: listing ? 'issues' : 'overview', ...(listing ? page : {}) } }">{{ row.group.summary }}</RouterLink>
                 <div><span class="badge">{{ { temporary: '临时', formal: '正式', single: '独立事件' }[row.group.status] }}</span>
                   <small v-if="row.group.status === 'temporary'"> {{ row.appVersion }} ({{ row.versionCode }}) · {{ row.buildId || '—' }}</small></div>
-                <code>{{ row.group.fingerprint }}</code>
+                <code>{{ row.group.fingerprint }}</code> <CopyableValue button-only label="指纹" :value="row.group.fingerprint" />
               </td>
               <td>{{ formatDateTime(row.lastSeenAt) }}</td>
               <td>{{ row.eventCount }}（{{ share(row.eventCount, result.data.eventCount) }}）</td>
@@ -209,7 +201,7 @@ function share(count: number, total: number) {
             <button type="button" class="button" :disabled="page.page === 1" @click="go(page.page - 1)">上一页</button>
             <button v-for="n in numbers" :key="n" class="button" type="button" :aria-current="n === page.page ? 'page' : undefined" @click="go(n)">{{ n }}</button>
             <button type="button" class="button" :disabled="page.page === pages" @click="go(page.page + 1)">下一页</button>
-            <input v-model="jump" aria-label="指定页码" inputmode="numeric" /><button class="button">跳转</button>
+            <input v-model="jump" aria-label="指定页码" inputmode="numeric" pattern="[0-9]+" /><button class="button">跳转</button>
             <span v-if="jumpError" role="alert">{{ jumpError }}</span>
           </form>
         </template>
@@ -219,7 +211,8 @@ function share(count: number, total: number) {
 </template>
 
 <style scoped>
-.anr-stats, .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.anr-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.filter-grid { grid-template-columns: repeat(2, minmax(215px, 1.4fr)) repeat(2, minmax(125px, 1fr)); }
 .panel, .anr-stats { margin-bottom: 18px; }
 td:first-child { width: 46%; white-space: normal; overflow-wrap: anywhere; }
 .summary { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }

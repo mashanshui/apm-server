@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.memory.internal.application;
 
+import com.shanshui.apmserver.memory.internal.domain.MemoryDimensions;
 import com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportConfiguration;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportDetailResponse;
@@ -132,8 +133,8 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
             throw invalid("时间范围必须为正且不超过 31 天");
         }
         Integer sdk = query.get("sdkInt") == null ? null : integer(query.get("sdkInt"), "sdkInt");
-        return new MemoryLeakQueryFilter(appId, from, to, query.get("appVersion"), query.get("deviceModel"),
-                query.get("processName"), query.get("scene"), query.get("manufacturer"), sdk,
+        return new MemoryLeakQueryFilter(appId, from, to, dimension(query.get("appVersion")), dimension(query.get("deviceModel")),
+                dimension(query.get("processName")), query.get("scene"), query.get("manufacturer"), sdk,
                 query.get("dumpReason"), com.shanshui.apmserver.platform.api.AnalysisDeviceKey.normalize(query.get("anonymousDeviceId")), query.get("signature"), query.get("keyword"));
     }
 
@@ -178,5 +179,13 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
     private QueryValidationException invalid(String message) {
         LOGGER.warn("内存泄漏查询参数无效");
         return new QueryValidationException("INVALID_FILTER", message, 400);
+    }
+
+    /** 独立报告允许较长版本，仍按完整值匹配。 */
+    private String dimension(String raw) {
+        String value = MemoryDimensions.normalized(raw);
+        if (value == null) return null;
+        if (value.chars().anyMatch(Character::isISOControl)) throw invalid("维度包含控制字符");
+        return value;
     }
 }

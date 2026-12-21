@@ -41,6 +41,15 @@ function query<T>(path: string, params: URLSearchParams, signal?: AbortSignal): 
 }
 
 export const memoryApi = {
+  /** 运行查询上限固定，显式剔除聚合端点参数。 */
+  runs(appId: string, metric: MemoryMetric, filters: MemoryMetricQueryFilters, signal?: AbortSignal) {
+    const params = buildQuery(filters)
+    params.delete('limit')
+    params.set('metric', metric)
+    return query<import('../types/memory').MemoryRuns>(
+      `/api/v1/apps/${pathSegment(appId)}/memory-metrics/runs`, params, signal)
+  },
+
   summary(appId: string, filters: MemoryMetricQueryFilters = {}, signal?: AbortSignal) {
     return query<MemoryMetricsSummaryResponse>(
       `/api/v1/apps/${pathSegment(appId)}/memory-metrics/summary`, buildQuery(filters), signal,

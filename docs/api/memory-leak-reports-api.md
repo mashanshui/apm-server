@@ -98,6 +98,8 @@ GET /api/v1/apps/{appId}/memory-leaks/issues
 
 列表和详情中的 `anonymousDeviceId` 为设备摘要，可直接用于[用户分析](user-analysis-api.md)的 `deviceId`。报告查询的非空 `anonymousDeviceId` 仅接受 64 位十六进制摘要，忽略大小写，格式错误返回 `400 INVALID_DEVICE_ID`。
 
+版本、机型和进程名沿用[峰值查询的精确匹配规则](memory-metrics-api.md#高峰值运行)。
+
 公共筛选参数：`from`、`to`（ISO-8601，UTC 左闭右开，默认最近 24 小时，最长 31 天）、`appVersion`、`deviceModel`、`processName`、`scene`、`manufacturer`、`sdkInt`、`dumpReason`、`anonymousDeviceId`、`signature` 和 `keyword`。除 `keyword` 对类名、引用、GC Root、原因和 signature 做字面子串匹配外，其余为精确匹配。
 
 `dumpReason` 使用报告 `runningInfo.dumpReason` 的原值精确筛选，不是服务端固定枚举。当前 KOOM 路径中可见的示例包括 `activity_retained`、`reason_thread_oom`、`reason_fd_oom`、`reason_heap_oom`、`reason_lmk_oom`、`reason_fast_huge_high_watermark` 和 `reason_fast_huge_delta`；其他来源或版本仍以实际报告为准。
@@ -154,7 +156,7 @@ GET /api/v1/apps/{appId}/memory-leaks/reports/{eventId}
 
 `anonymousDeviceId`、`sessionId`、`processId` 分别用于展示设备 ID、启动 ID 和进程 ID；进程名由 `processName` 单独提供。`processId` 是 SDK 的进程实例 UUID，而非系统 PID。历史记录缺失 `processId` 时返回 `null`，不会从 `sessionId` 补造。
 
-非法 `eventId` 返回 `400 INVALID_FILTER`；报告不存在、属于其他应用或当前用户无应用查看权限时返回 404，避免泄露其他应用的报告。查询仍受 Session 授权和既有响应预算约束。
+非法 `eventId` 返回 `400 INVALID_FILTER`；报告不存在、属于其他应用或当前用户无应用查看权限时返回 404，避免泄露其他应用的报告。每次授权读取一份完整报告，超时返回 408 QUERY_TIMEOUT，扫描、内存或响应超限返回 422 QUERY_RESOURCE_LIMIT，存储不可用返回 503 EVENT_STORE_UNAVAILABLE。失败时不返回截断正文。
 
 ## 明确未提供
 

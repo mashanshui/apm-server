@@ -9,8 +9,9 @@ describe('MemoryMetricSummary', () => {
       p95Bytes: null, p99Bytes: 3_145_728, status: 'ok',
     } } })
     expect(wrapper.findAll('.metric-stat')).toHaveLength(5)
-    expect(wrapper.text()).toContain('0.00 MiB')
-    expect(wrapper.text()).toContain('1.00 MiB')
+    expect(wrapper.findAll('.metric-stat strong')[1].text()).toBe('0.00')
+    expect(wrapper.findAll('.metric-stat strong')[0].text()).toBe('1.00')
+    expect(wrapper.get('.primary-stat').text()).toContain('P95')
     expect(wrapper.text()).toContain('—')
     expect(wrapper.text()).toContain('4 次有效运行')
   })

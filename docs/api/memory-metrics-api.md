@@ -55,6 +55,14 @@
 
 每轮每项只贡献一个峰值，算术平均与线性插值 `h=(n-1)*p` 不按设备/时长加权。四轮0/100/200/300得到runCount=4、平均/P50=150、P90=270、P95=285、P99=297。空项/空桶为runCount=0、统计null、status=no_data，真实0不变。前端按1048576换算MiB，不重算概览。
 
+## 高峰值运行
+
+应用查看成员使用 Session 请求 `GET /api/v1/apps/{appId}/memory-metrics/runs?metric=pss`。仅接受 metric（默认 pss，另可选 vss、java_heap）、from、to、appVersion、osVersion、deviceModel、processName、scene、foreground、timeoutMs。时间窗与概览一致，按 lastSampledAt 归属。禁止重复参数、limit 和 interval，违规返回 400 INVALID_FILTER。
+
+按应用和事件去重，仅保留所选指标有效且峰值场景和前后台符合条件的运行。按 bytes 降序、lastSampledAt 降序、eventId 字符串升序取前 20 条。响应含 appId、from、to、metric、dataSource、status 和 items。每项含 eventId、appVersion、deviceModel、processName、anonymousDeviceId（设备摘要）、processId、lastSampledAt、peakAt（首次达到该峰值的时间）、bytes、scene、foreground。可选信息缺失为 null。
+
+概览、趋势、运行及报告查询对版本、机型、进程名去除首尾 ASCII 空白后区分大小写精确匹配，保留内部空格与前导零。新峰值记录的版本和机型按脱敏前生成的内部摘要匹配，历史缺少摘要的记录仅按存量展示值匹配，筛选可能遗漏已脱敏的历史运行。
+
 ## 存储与边界
 
 新表 `apm_memory_peak_summary` 使用009迁移，原表保留但不参与新统计；默认TTL为截止时间后90天。持久查询在数据库完成去重、筛选和聚合，并使用平台扫描/内存/时间/响应预算，资源失败明确报错，不伪装no_data。内存验证模式重启丢失数据；十万目标运行混合集及Pixel_6/真实HTTP联合验证见[验收入口](../validation/memory-runtime-peaks/README.md)，不代表生产容量或物理真机覆盖。

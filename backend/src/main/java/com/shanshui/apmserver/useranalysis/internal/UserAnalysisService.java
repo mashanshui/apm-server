@@ -30,11 +30,11 @@ public record UserAnalysisService(ClickHouseHttpClient client, ObjectMapper mapp
         "jank", new Source("apm_jank_event","1","concat(scene,' · ',toString(round(message_duration_ns/1000000,1)),' ms')"),
         // 仅展示已知 KOOM 原因，历史报告中的自由文本也不能进入摘要。
         "memory_leak", new Source("apm_memory_report","1",
-                "if(dump_reason IN ('activity_retained','reason_thread_oom','reason_fd_oom','reason_heap_oom',"
+                "multiIf(dump_reason='reanalysis','历史堆重分析（原进程未知）',dump_reason IN ('activity_retained','reason_thread_oom','reason_fd_oom','reason_heap_oom',"
                 + "'reason_fast_huge_high_watermark','reason_fast_huge_delta','reason_lmk_oom'),dump_reason,'内存泄漏报告')"),
         "fps", new Source("apm_frame_scene_summary","1","concat(scene,' · ',toString(normalized_fps60),' FPS')"),
         "suspension", new Source("apm_device_suspension_segment","1","concat(toString(suspension_duration_ms),' ms')"),
-        "memory_peak", new Source("apm_memory_peak_summary","1","concat('PSS ',ifNull(toString(round(pss_bytes/1048576,1)),'—'),' MiB')"));
+        "memory_peak", new Source("apm_memory_peak_summary","1","concat('PSS ',ifNull(toString(round(pss_bytes/1048576,1)),'—'),' MiB · VSS ',ifNull(toString(round(vss_bytes/1048576,1)),'—'),' MiB · Java 堆 ',ifNull(toString(round(java_heap_used_bytes/1048576,1)),'—'),' MiB（峰值可能不同时）')"));
     /** 单次调用总资源限制。 */
     private static final QueryBudget BUDGET = new QueryBudget(10000,5000000,1073741824,536870912,2097152);
 

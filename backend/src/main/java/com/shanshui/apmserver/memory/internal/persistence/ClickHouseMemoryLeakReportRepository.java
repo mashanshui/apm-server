@@ -97,13 +97,24 @@ public class ClickHouseMemoryLeakReportRepository implements MemoryLeakReportRep
 
     @Override
     public Optional<MemoryLeakReport> findByEventId(UUID appId, UUID eventId) {
+        return rows(client.execute(detailSql(appId, eventId))).stream().map(this::parse).findFirst();
+    }
+
+    /** 用户交互查询必须受时间和响应体上限约束。 */
+    @Override
+    public Optional<MemoryLeakReport> detail(UUID appId, UUID eventId) {
+        return queryRows(detailSql(appId, eventId)).stream().map(this::parse).findFirst();
+    }
+
+    /** 应用和事件双重限定的点查。 */
+    private String detailSql(UUID appId, UUID eventId) {
         String sql = "SELECT app_id, event_id, event_time, received_time, package_name, app_version, version_code, "
                 + "anonymous_device_id, process_id, process_name, session_id, build_id, environment, channel, device_model, scene, "
                 + "manufacturer, sdk_int, dump_reason, report_json, gc_paths_json, payload_hash, attachment_digest, "
                 + "attachment_path, attachment_bytes FROM apm_memory_report FINAL WHERE app_id = '"
                 + escape(appId.toString()) + "' AND event_id = '" + escape(eventId.toString())
                 + "' LIMIT 1 FORMAT JSONEachRow";
-        return rows(client.execute(sql)).stream().map(this::parse).findFirst();
+        return sql;
     }
 
     @Override
@@ -111,9 +122,9 @@ public class ClickHouseMemoryLeakReportRepository implements MemoryLeakReportRep
         StringBuilder where = new StringBuilder("app_id = '").append(escape(filter.appId().toString()))
                 .append("' AND event_time >= '").append(formatTime(filter.from()))
                 .append("' AND event_time < '").append(formatTime(filter.to())).append("'");
-        exact(where, "app_version", filter.appVersion());
-        exact(where, "device_model", filter.deviceModel());
-        exact(where, "process_name", filter.processName());
+        exact(where, MemoryDimensionSql.normalized("app_version"), filter.appVersion());
+        exact(where, MemoryDimensionSql.normalized("device_model"), filter.deviceModel());
+        exact(where, MemoryDimensionSql.normalized("process_name"), filter.processName());
         exact(where, "scene", filter.scene());
         exact(where, "manufacturer", filter.manufacturer());
         exact(where, "dump_reason", filter.dumpReason());

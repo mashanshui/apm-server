@@ -40,6 +40,10 @@ describe('MemoryLeakReportDetailView', () => {
   it('线程触发时展开线程分组并突出线程数，Bitmap 保留 SDK 原值', async () => {
     const wrapper = render()
     await flushPromises()
+    expect(wrapper.get('[aria-selected="true"]').text()).toContain('引用链')
+    await wrapper.get('#memory-tab-metadata').trigger('click')
+    expect(wrapper.get('#memory-panel-metadata').isVisible()).toBe(true)
+    expect(wrapper.get('#memory-panel-path').isVisible()).toBe(false)
     expect(wrapper.get('[aria-label="线程分组"]').attributes('open')).toBeDefined()
     expect(wrapper.get('[data-metric="threadCount"]').classes()).toContain('highlighted')
     expect(wrapper.get('[data-metric="threadCount"]').text()).toContain('721')
@@ -91,6 +95,7 @@ describe('MemoryLeakReportDetailView', () => {
     await flushPromises()
     expect(wrapper.get('[aria-label="线程分组"]').text()).toContain('没有线程列表数据')
     expect(wrapper.get('[aria-label="线程分组"]').text()).not.toContain('0 个线程')
+    expect(wrapper.get('[aria-selected="true"]').text()).toBe('运行快照')
     expect(wrapper.get('[aria-label="疑似问题"]').text()).toContain('该报告没有疑似问题引用链')
     expect(wrapper.get('[data-metric="pss"]').text()).toContain('无法解析')
   })

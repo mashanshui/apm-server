@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { observationStyle, singleIndex, useTrendResize } from '../utils/trendDisplay'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -21,6 +22,39 @@ let chart: echarts.ECharts | null = null
 const mode = ref('次数')
 /** 下钻时间桶。 */
 const emit = defineEmits<{ drill: [point: JankTrendPoint] }>()
+/** 统一键盘和图表下钻的有效桶。 */
+const choices = computed(() => props.points.filter(point => mode.value !== '耗时'
+  || Object.values(point.stats.exactMessageDuration).some(Number.isFinite)))
+/** 逐个分位判断孤立点，同桶的有效读数合并展示。 */
+const readings = computed(() => {
+  if (mode.value !== '耗时') {
+    if (choices.value.length !== 1) return []
+    /** 唯一的计数桶，允许计数为零。 */
+    const point = choices.value[0]
+    return [formatDateTime(point.bucketStart) + ' 本地 · ' + (mode.value === '次数'
+      ? point.stats.jankEvents + ' 次' : point.stats.affectedDevices + ' 台设备')]
+  }
+  /** 明确分位顺序，不依赖 JSON 键顺序。 */
+  const fields = ['p50Ms', 'p90Ms', 'p99Ms'] as const
+  /** 同一时间桶只输出一行。 */
+  const indices = new Set(fields.map(key => singleIndex(props.points.map(point => point.stats.exactMessageDuration[key]))))
+  return props.points.flatMap((point, index) => indices.has(index)
+    ? [formatDateTime(point.bucketStart) + ' 本地 · P50 / P90 / P99（ms） '
+      + fields.map(key => point.stats.exactMessageDuration[key] ?? '—').join(' / ')] : [])
+})
+/** 键盘明确选择后才下钻。 */
+function drill(event: Event) {
+  /** 保留原始桶对象，交给父页面求交集。 */
+  const select = event.target as HTMLSelectElement
+  /** 仅选择列表内的有效桶。 */
+  const point = choices.value[Number(select.value)]
+  if (select.value && point) emit('drill', point)
+  select.value = ''
+}
+/** 各序列独立放大孤立点。 */
+function style(values: (number | null)[]) {
+  return { ...observationStyle(values), cursor: 'pointer' }
+}
 /** 切换趋势保留缺失值。 */
 function render(): void {
   if (!chart) return
@@ -33,7 +67,7 @@ function render(): void {
   chart.setOption(
     {
       animationDuration: 340,
-      grid: { top: 42, right: 24, bottom: 34, left: 48 },
+      grid: { top: 42, right: 62, bottom: 34, left: 62 },
       legend: {
         top: 4,
         right: 16,
@@ -49,12 +83,14 @@ function render(): void {
           ? (['p50Ms', 'p90Ms', 'p99Ms'] as const).map((key) => ({
               type: 'line',
               name: key.slice(0, 3).toUpperCase() + ' (ms)',
+              ...style(props.points.map(p => p.stats.exactMessageDuration[key])),
               data: props.points.map((p) => p.stats.exactMessageDuration[key]),
             }))
           : [
               {
                 type: 'line',
                 name: mode.value,
+                ...style(mode.value === '次数' ? events : devices),
                 data: mode.value === '次数' ? events : devices,
                 areaStyle: { opacity: 0.08 },
               },
@@ -70,6 +106,8 @@ function resize(): void {
   chart?.resize()
 }
 
+useTrendResize(element, resize)
+
 onMounted(async () => {
   await nextTick()
   if (element.value) {
@@ -78,18 +116,18 @@ onMounted(async () => {
       if (props.points[event.dataIndex]) emit('drill', props.points[event.dataIndex])
     })
     render()
-    window.addEventListener('resize', resize)
   }
 })
 watch(() => [props.points, props.interval, mode.value], render, { deep: true })
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', resize)
   chart?.dispose()
   chart = null
 })
 </script>
 
 <template>
+  <p class="subtitle trend-zone">按 UTC 分桶，横轴与提示框显示本地时间</p>
+
   <button
     v-for="m in ['次数', '影响设备', '耗时']"
     :key="m"
@@ -99,7 +137,13 @@ onBeforeUnmount(() => {
   >
     {{ m }}
   </button>
-  <div class="chart-wrap">
+  <select v-if="choices.length" aria-label="下钻卡顿时间桶" @change="drill">
+    <option value="">选择时间桶查看问题</option>
+    <option v-for="(point, index) in choices" :key="point.bucketStart" :value="index">{{ formatDateTime(point.bucketStart) }}</option>
+  </select>
+  <p v-else class="empty-state">当前范围没有有效观测</p>
+  <p v-for="line in readings" :key="line" class="trend-reading">{{ line }}</p>
+  <div v-show="choices.length" class="chart-wrap">
     <div ref="element" class="chart" role="img" aria-label="卡顿事件与受影响设备趋势图" />
   </div>
 </template>

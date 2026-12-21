@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { useLocalRange } from '../utils/localRange'
 import { reactive, watch } from 'vue'
 import type { CrashFilterForm } from '../types/crash'
-import { fromDateTimeLocal, toDateTimeLocal } from '../utils/format'
+import { toDateTimeLocal } from '../utils/format'
+import AdvancedFilters from './AdvancedFilters.vue'
 
+/** 本页沿用原查询跨度及输入精度。 */
+const { readRange, rangeError } = useLocalRange()
+
+/** 当前路由提交的筛选条件。 */
 const props = defineProps<{
   modelValue: CrashFilterForm
   /** 问题详情由路径限定指纹。 */
@@ -12,10 +18,12 @@ const props = defineProps<{
   loading?: boolean
 }>()
 
+/** 向页面提交已校验的草稿。 */
 const emit = defineEmits<{
   submit: [filters: CrashFilterForm]
 }>()
 
+/** 仅编辑本地副本。 */
 const draft = reactive({
   from: toDateTimeLocal(props.modelValue.from),
   to: toDateTimeLocal(props.modelValue.to),
@@ -29,6 +37,7 @@ const draft = reactive({
 })
 
 watch(() => props.modelValue, (next) => {
+  rangeError.value = ''
   draft.from = toDateTimeLocal(next.from)
   draft.to = toDateTimeLocal(next.to)
   draft.appVersion = next.appVersion
@@ -40,10 +49,13 @@ watch(() => props.modelValue, (next) => {
   draft.interval = next.interval
 }, { deep: true })
 
-function submit() {
+/** 校验本地时间后再提交领域筛选。 */
+function submit(event: Event) {
+  /** 绝对时间范围。 */
+  const range = readRange(draft, props.modelValue, event.currentTarget as HTMLFormElement)
+  if (!range || props.loading) return
   emit('submit', {
-    from: draft.from === toDateTimeLocal(props.modelValue.from) ? props.modelValue.from : fromDateTimeLocal(draft.from),
-    to: draft.to === toDateTimeLocal(props.modelValue.to) ? props.modelValue.to : fromDateTimeLocal(draft.to),
+    ...range,
     appVersion: draft.appVersion.trim(),
     channel: draft.channel.trim(),
     environment: draft.environment.trim(),
@@ -59,17 +71,30 @@ function submit() {
   <form class="panel filter-panel" @submit.prevent="submit">
     <div class="filter-grid">
       <div class="field">
-        <label for="from">开始时间</label>
+        <label for="from">开始时间（本地）</label>
         <input id="from" v-model="draft.from" type="datetime-local" required />
       </div>
       <div class="field">
-        <label for="to">结束时间</label>
+        <label for="to">结束时间（本地，不含）</label>
         <input id="to" v-model="draft.to" type="datetime-local" required />
       </div>
       <div class="field">
         <label for="app-version">应用版本</label>
         <input id="app-version" v-model="draft.appVersion" placeholder="例如 3.2.0" />
       </div>
+      <div v-if="!fixedIssue" class="field">
+        <label for="fingerprint">问题指纹</label>
+        <input id="fingerprint" v-model="draft.fingerprint" placeholder="可选" />
+      </div>
+      <div v-if="!hideInterval" class="field">
+        <label for="interval">趋势粒度</label>
+        <select id="interval" v-model="draft.interval">
+          <option value="hour">按小时</option>
+          <option value="day">按天</option>
+        </select>
+      </div>
+    </div>
+    <AdvancedFilters :applied="{ 渠道: modelValue.channel, 环境: modelValue.environment, 系统: modelValue.osVersion, 机型: modelValue.deviceModel }">
       <div class="field">
         <label for="channel">渠道</label>
         <input id="channel" v-model="draft.channel" placeholder="例如 official" />
@@ -86,23 +111,13 @@ function submit() {
         <label for="device-model">设备型号</label>
         <input id="device-model" v-model="draft.deviceModel" placeholder="例如 Pixel-8" />
       </div>
-      <div v-if="!fixedIssue" class="field">
-        <label for="fingerprint">问题指纹</label>
-        <input id="fingerprint" v-model="draft.fingerprint" placeholder="可选" />
-      </div>
-      <div v-if="!hideInterval" class="field">
-        <label for="interval">趋势粒度</label>
-        <select id="interval" v-model="draft.interval">
-          <option value="hour">按小时</option>
-          <option value="day">按天</option>
-        </select>
-      </div>
-    </div>
+    </AdvancedFilters>
     <div class="filter-actions">
       <span class="subtitle">默认查询最近 24 小时，最大范围 31 天</span>
       <button class="button button-primary" type="submit" :disabled="loading">
         {{ loading ? '查询中…' : '应用筛选' }}
       </button>
     </div>
+    <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>
 </template>

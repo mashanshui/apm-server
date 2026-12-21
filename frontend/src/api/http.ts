@@ -99,6 +99,11 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
     if (error.status === 401 && !options.skipAuthExpiry) {
       window.dispatchEvent(new CustomEvent('apm:auth-expired'))
     }
+    // 仅分析读取的应用级失权需要撤销整页。事件缺失、管理操作和已取消的旧查询不影响当前页面。
+    const analysis = path.match(/^\/api\/v1\/apps\/([^/]+)\/(?:crashes|anrs|janks|jank-metrics|memory-metrics|memory-leaks|user-analysis)\//)
+    if (analysis && !options.signal?.aborted && (error.code === 'APP_NOT_FOUND' || error.status === 403 && error.code === 'FORBIDDEN')) {
+      window.dispatchEvent(new CustomEvent('apm:analysis-denied', { detail: analysis[1] }))
+    }
     throw error
   }
   if (response.status === 204) {

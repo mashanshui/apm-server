@@ -28,6 +28,8 @@ function javaReason(reason: string): string {
 <template>
   <section class="panel detail-card native-crash" aria-label="Native 崩溃现场">
     <div class="panel-header" style="padding: 0 0 16px"><div><h2>Native 崩溃现场</h2><p>保留原始地址与采集状态；每帧展示独立还原结果和实际来源。</p></div></div>
+    <h3>崩溃线程回溯 <small>{{ collectionText(crash.backtrace) }}</small></h3>
+    <NativeFrameList :frames="crash.backtrace.frames" :modules="crash.modules" />
     <dl class="native-meta">
       <div><dt>信号</dt><dd>{{ crash.signal.name }}（{{ crash.signal.number }}）</dd></div>
       <div><dt>信号码</dt><dd>{{ crash.signal.code }}<template v-if="crash.signal.codeName"> · {{ crash.signal.codeName }}</template></dd></div>
@@ -39,8 +41,6 @@ function javaReason(reason: string): string {
     <h3>寄存器 <small>{{ collectionText(crash.registers) }}</small></h3>
     <dl v-if="Object.keys(crash.registers.values).length" class="native-registers"><div v-for="(value, name) in crash.registers.values" :key="name"><dt>{{ name }}</dt><dd><code>{{ value }}</code></dd></div></dl>
     <p v-else class="native-empty">没有可取得的寄存器。</p>
-    <h3>崩溃线程回溯 <small>{{ collectionText(crash.backtrace) }}</small></h3>
-    <NativeFrameList :frames="crash.backtrace.frames" :modules="crash.modules" />
     <h3>模块</h3>
     <p v-if="!crash.modules.length" class="native-empty">没有可取得的模块信息。</p>
     <ul v-else class="native-modules"><li v-for="module in crash.modules" :key="module.id"><strong>{{ module.name }}</strong> · {{ module.abi }} · ELF Build ID {{ module.elfBuildId ?? '未知' }}<span v-if="module.path"> · {{ module.path }}</span><RouterLink v-if="canManage && appId && appVersion" class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'NATIVE_SO', appVersion, ...(module.elfBuildId ? { targetAbi: module.abi, targetElfBuildId: module.elfBuildId } : {}) } }">{{ module.elfBuildId ? '上传此模块 SO' : '身份未知 · 管理此版本 SO' }}</RouterLink></li></ul>

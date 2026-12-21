@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.memory.internal.persistence;
 
+import com.shanshui.apmserver.memory.internal.domain.MemoryDimensions;
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakReport;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportItem;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse;
@@ -32,8 +33,8 @@ public class InMemoryMemoryLeakReportRepository implements MemoryLeakReportRepos
         ensure(); List<MemoryLeakReport> result = new ArrayList<>();
         for (MemoryLeakReport report : reports.values()) {
             if (!report.appId().equals(filter.appId()) || report.occurredAt().isBefore(filter.from()) || !report.occurredAt().isBefore(filter.to())) continue;
-            if (!matches(filter.appVersion(), report.appVersion()) || !matches(filter.deviceModel(), report.deviceModel()) ||
-                    !matches(filter.processName(), report.processName()) || !matches(filter.scene(), report.scene()) ||
+            if (!matches(filter.appVersion(), MemoryDimensions.normalized(report.appVersion())) || !matches(filter.deviceModel(), MemoryDimensions.normalized(report.deviceModel())) ||
+                    !matches(filter.processName(), MemoryDimensions.normalized(report.processName())) || !matches(filter.scene(), report.scene()) ||
                     !matches(filter.manufacturer(), report.manufacturer()) || (filter.sdkInt() != null && !filter.sdkInt().equals(report.sdkInt())) ||
                     !matches(filter.dumpReason(), report.dumpReason()) || !matches(filter.anonymousDeviceId(), report.anonymousDeviceId())) continue;
             if (filter.signature() != null && report.paths().stream().noneMatch(p -> filter.signature().equals(p.signature()))) continue;

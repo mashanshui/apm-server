@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AnalysisReturn from '../components/AnalysisReturn.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -13,7 +14,8 @@ import { jankApi } from '../api/jankApi'
 import { createJankQueryRegion } from '../composables/useJankQuery'
 import type { JankEventDetailResponse } from '../types/jank'
 import { formatDateTime } from '../utils/format'
-import { coverage, copyEvidence, formatNanoseconds } from '../utils/jankEvidence'
+import CopyableValue from '../components/CopyableValue.vue'
+import { coverage, formatNanoseconds } from '../utils/jankEvidence'
 import { issueOrder, jankFiltersToQuery, parseJankFilters } from '../utils/jankQuery'
 
 /** 路由与应用作用域。 */
@@ -134,14 +136,8 @@ async function load() {
     if (fingerprint.value) void first()
   }
 }
-/** 同步复制反馈。 */
-function currentUrl() {
-  return window.location.href
-}
-/** 复制当前字段。 */
-async function copy(value: string) {
-  notice.value = await copyEvidence(value)
-}
+/** 复制当前页面的原始地址，不追加身份。 */
+function detailUrl() { return window.location.href }
 /** 定位当前证据中的真实采样。 */
 function locate(ids: string[]) {
   if (!ids.length || !event.value?.analysis.sampleSlices.some(slice => slice.covered && slice.stackId && ids.includes(slice.stackId))) {
@@ -163,7 +159,9 @@ onBeforeUnmount(() => {
   <AppLayout :app-id="appId">
     <header class="page-header">
       <div>
-        <RouterLink :to="back" replace>← 返回{{ back.name === 'jank-overview' ? '概述' : '问题列表' }}</RouterLink>
+        <AnalysisReturn :app-id="appId">
+          <RouterLink :to="back" replace>← 返回{{ back.name === 'jank-overview' ? '概述' : '问题列表' }}</RouterLink>
+        </AnalysisReturn>
         <h1>卡顿详情</h1>
       </div>
     </header>
@@ -217,9 +215,9 @@ onBeforeUnmount(() => {
               {{ coverage(event.analysis.coveredDurationNs, event.analysis.exactMessageDurationNs) }}
             </p>
             <p v-if="event.criticalPath?.length">关键路径　{{ event.criticalPath.join(' → ') }}</p>
-            <button class="link-button" @click="copy(event.fingerprint)">复制指纹</button>
-            <button class="link-button" @click="copy(event.eventId)">复制事件 ID</button>
-            <button class="link-button" @click="copy(currentUrl())">复制详情链接</button>
+            <CopyableValue button-only show-label label="指纹" :value="event.fingerprint" />
+            <CopyableValue button-only show-label label="事件 ID" :value="event.eventId" />
+            <CopyableValue button-only show-label label="详情链接" :value="detailUrl()" />
             <details>
               <summary>运行环境与用户分析</summary>
               <p>{{ event.packageName }} · {{ event.eventId }}</p>
@@ -252,7 +250,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="meta-item">
                   <dt>问题指纹</dt>
-                  <dd class="fingerprint" :title="event.fingerprint">{{ event.fingerprint }}</dd>
+                  <dd>{{ event.fingerprint }}</dd>
                 </div>
                 <div class="meta-item">
                   <dt>指纹版本</dt>
@@ -286,12 +284,13 @@ onBeforeUnmount(() => {
             <div class="evidence-body">
               <p>方法与时间片耗时为采样估算，业务帧按应用包名前缀推断。</p>
               <p role="status">{{ notice }}</p>
+              <div v-if="tab === '调用树'" class="call-tree" tabindex="0" aria-label="采样调用树">
               <JankCallTree
-                v-if="tab === '调用树'"
                 :nodes="event.analysis.callTree"
                 :covered="event.analysis.coveredDurationNs"
                 @locate="locate"
               />
+              </div>
               <JankFlameGraph v-else-if="tab === '火焰图'" :nodes="event.analysis.callTree" @locate="locate" />
               <JankTimeline
                 v-else-if="tab === '时间线'"

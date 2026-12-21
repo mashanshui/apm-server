@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyableValue from './CopyableValue.vue'
 import { computed, ref } from 'vue'
 import type { CrashIssuePage, CrashIssueSummary, IssuePaging, IssueSort } from '../types/crash'
 import { formatDateTime, formatNumber } from '../utils/format'
@@ -53,7 +54,7 @@ function go(page: number) {
     结果已变化，当前页超出范围。<button type="button" class="link-button" @click="go(pages)">返回第 {{ pages }} 页</button>
   </div>
   <div v-else class="table-wrap">
-    <table class="data-table">
+    <table class="data-table analysis-table">
       <thead>
         <tr>
           <th v-if="!paging">排名</th>
@@ -76,6 +77,7 @@ function go(page: number) {
             <button class="link-button fingerprint" type="button" :title="issue.fingerprint" @click="emit('open', issue)">
               {{ issue.fingerprint }}
             </button>
+            <CopyableValue button-only label="指纹" :value="issue.fingerprint" />
             <span v-if="issue.groupingKind === 'temporary'" class="badge badge-warning" :title="issue.buildId ?? ''">临时 · {{ issue.buildId }}</span>
             <span v-else class="badge">正式</span>
             <div>{{ issue.exceptionType || '未知异常' }}</div>
@@ -113,7 +115,7 @@ function go(page: number) {
 [aria-sort="ascending"] .up, [aria-sort="descending"] .down, .sort:hover, tbody tr:nth-child(-n+3) .rank { color: var(--primary); }
 .rank { font-weight: 700; }
 .fingerprint { margin-right: 8px; max-width: 17ch; white-space: nowrap; }
-.issue-exception-cell .badge { display: inline-block; max-width: 16ch; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.issue-exception-cell .badge { display: inline-block; max-width: 100%; white-space: normal; }
 .issue-exception-cell div { margin-top: 4px; }
 td span:not(.badge) { color: var(--muted); }
 .pagination-bar, .pagination-actions { flex-wrap: wrap; }

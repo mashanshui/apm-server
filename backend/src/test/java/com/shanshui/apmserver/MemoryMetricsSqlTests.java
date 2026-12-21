@@ -24,7 +24,7 @@ class MemoryMetricsSqlTests {
         assertThat(sql).contains("FROM apm_memory_peak_summary FINAL")
                 .contains("event_time >= '2026-09-08 00:30:00.000'")
                 .contains("event_time < '2026-09-08 03:15:00.000'")
-                .contains("app_version = '3.2.0'")
+                .contains("trimBoth(app_version, ' \\t\\n\\r\\x0B\\x0C') = '3.2.0'")
                 .contains("foreground = 0")
                 .contains("quantileExactInclusiveIf(0.95)")
                 .contains("java_heap_used_bytes");
@@ -45,5 +45,13 @@ class MemoryMetricsSqlTests {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ClickHouseMemoryMetricsQuerySql.selectTrend(FILTER, "pss", "week"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** 高值运行不读取其他指标及正文。 */
+    @Test void runsUseOnlySelectedContextAndStableOrder() {
+        assertThat(ClickHouseMemoryMetricsQuerySql.selectRuns(FILTER, "java_heap"))
+                .contains("FINAL", "toYYYYMM", "java_heap_scene", "java_heap_foreground = 0",
+                        "ORDER BY java_heap_used_bytes DESC, event_time DESC, event_id ASC LIMIT 20")
+                .doesNotContain("pss_", "report_json", "SELECT *");
     }
 }

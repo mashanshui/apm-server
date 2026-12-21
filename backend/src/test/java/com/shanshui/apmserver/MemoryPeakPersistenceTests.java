@@ -36,8 +36,13 @@ class MemoryPeakPersistenceTests {
         ClickHouseHttpClient client = new ClickHouseHttpClient(connection);
         client.execute("CREATE DATABASE IF NOT EXISTS apm");
         String ddl = new String(getClass().getResourceAsStream("/db/clickhouse/009_memory_runtime_peaks.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        client.execute(ddl);
-        client.execute(ddl);
+        // 重复执行峰值建表和升级脚本，模拟初始化重试。
+        String migration = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "src/main/resources/db/clickhouse/021_memory_dimension_match.sql"));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            client.execute(ddl);
+            client.execute(migration);
+        }
         connection.setDatabase("apm");
         ObjectMapper mapper = new ObjectMapper();
         QueryProperties budget = new QueryProperties();
@@ -67,9 +72,15 @@ class MemoryPeakPersistenceTests {
         assertThat(stored.metadata().buildId()).isEqualTo("old-build");
         MemoryQueryFilter filter = new MemoryQueryFilter(appId, Instant.ofEpochMilli(end - 1), Instant.ofEpochMilli(end + 1),
                 null, null, null, null, "A", true, 500, 2000);
-        assertThat(restarted.queryPss(filter).runCount()).isEqualTo(1);
-        assertThat(restarted.queryVss(filter).runCount()).isZero();
-        assertThat(restarted.queryJavaHeap(filter).runCount()).isZero();
+        // 一次快照内校验独立分母，同时核对两类时间和幂等。
+        var summary = restarted.summary(filter);
+        assertThat(summary.pss().runCount()).isEqualTo(1);
+        assertThat(summary.vss().runCount()).isZero();
+        assertThat(summary.javaHeap().runCount()).isZero();
+        var runs = restarted.runs(filter, "pss");
+        assertThat(runs).hasSize(1);
+        assertThat(runs.getFirst().lastSampledAt()).isEqualTo(Instant.ofEpochMilli(end));
+        assertThat(runs.getFirst().peakAt()).isEqualTo(Instant.ofEpochMilli(end - 9000));
         assertThat(restarted.queryTrend(filter, "pss", "hour")).hasSize(1);
         // 同一事件并发重试不会覆盖旧版本或增加有效运行数。
         try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
@@ -78,7 +89,7 @@ class MemoryPeakPersistenceTests {
             for (var job : jobs) assertThat(((com.shanshui.apmserver.telemetry.api.SignalIngestResult) job.get())
                     .appendResult().duplicate()).isEqualTo(1);
         }
-        assertThat(restarted.queryPss(filter).runCount()).isEqualTo(1);
+        assertThat(restarted.summary(filter).pss().runCount()).isEqualTo(1);
     }
 
     /** 首次并发、批内重复与跨应用同ID都保持原始内容和正确数量。 */
@@ -153,6 +164,7 @@ class MemoryPeakPersistenceTests {
         client.execute("CREATE DATABASE IF NOT EXISTS apm");
         properties.setDatabase("apm");
         client.execute(new String(getClass().getResourceAsStream("/db/clickhouse/009_memory_runtime_peaks.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        client.execute(new String(getClass().getResourceAsStream("/db/clickhouse/021_memory_dimension_match.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
         return client;
     }
 
@@ -169,6 +181,28 @@ class MemoryPeakPersistenceTests {
     private MemoryEventProcessor processor(ClickHouseMemoryMetricsRepository repository, ObjectMapper mapper) {
         var configuration = CrashTestSupport.ingestProperties();
         return new MemoryEventProcessor(new MemoryEventValidator(configuration, mapper),
-                new MemorySanitizer(configuration), new MemoryWriteCoordinator(repository));
+                new MemorySanitizer(configuration), new MemoryWriteCoordinator(repository), new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test"));
+    }
+
+    /** 新旧混合时旧占位符不误命中，旧写入仍可按可见值精确查找。 */
+    @Test void comparesLegacyAndNewDimensions() throws Exception {
+        var client = databaseClient();
+        var app = UUID.randomUUID();
+        var repository = new ClickHouseMemoryMetricsRepository(client, new ObjectMapper(), new QueryProperties());
+        var event = command(UUID.randomUUID().toString());
+        processor(repository, new ObjectMapper()).ingest(app, event, Instant.now());
+        // 模拟旧写入端省略新增列，并让部分旧机型缺失。
+        client.execute("INSERT INTO apm_memory_peak_summary (app_id,event_id,event_time,received_time,"
+                + "app_version,device_model,pss_bytes,pss_occurred_at,pss_foreground) SELECT toUUID('" + app
+                + "'),toString(number),now64(3),now64(3),if(number=0,'[phone]','\\told-version '),"
+                + "if(number=1,'','test-device'),0,1000,1 FROM numbers(3)");
+        var key = new com.shanshui.apmserver.platform.api.AnalysisDeviceKey("test");
+        var match = com.shanshui.apmserver.memory.internal.domain.MemoryDimensions.of(key, app, "old-version", "test-device");
+        var filters = new MemoryQueryFilter(app, Instant.now().minusSeconds(172800), Instant.now().plusSeconds(60),
+                "old-version", null, "test-device", null, null, null, 500, 2000, match);
+        assertThat(repository.runs(filters, "pss")).extracting(item -> item.eventId()).containsExactly(event.eventId(), "2");
+        assertThat(repository.summary(filters).pss().runCount()).isEqualTo(2);
+        assertThat(repository.summary(new MemoryQueryFilter(app, filters.from(), filters.to(), null, null,
+                null, null, null, null, 500, 2000)).pss().runCount()).isEqualTo(4);
     }
 }

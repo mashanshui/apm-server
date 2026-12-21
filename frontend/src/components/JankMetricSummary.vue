@@ -18,7 +18,7 @@ function statusText(status: string): string {
   <div v-else class="metric-algorithm-list">
     <section v-for="item in response.metrics" :key="item.algorithmVersion" class="metric-algorithm-block">
       <div class="metric-algorithm-heading"><div><h3>算法 {{ item.algorithmVersion }}</h3><p>{{ statusText(item.status) }}</p></div><span class="badge">{{ item.totalRecords }} 条原始记录</span></div>
-      <div v-if="metric === 'fps' && 'averageFps' in item" class="stats-grid metric-stats-grid">
+      <div v-if="metric === 'fps' && 'averageFps' in item" class="stats-grid analysis-stats metric-stats-grid">
         <div class="metric-stat"><span>平均值</span><strong>{{ value(item.averageFps, '帧/秒') }}</strong></div>
         <div class="metric-stat"><span>P50</span><strong>{{ value(item.p50Fps, '帧/秒') }}</strong></div>
         <div class="metric-stat"><span>P90</span><strong>{{ value(item.p90Fps, '帧/秒') }}</strong></div>
@@ -26,7 +26,7 @@ function statusText(status: string): string {
         <div class="metric-stat"><span>总记录</span><strong>{{ formatNumber(item.totalRecords) }}</strong></div>
         <div class="metric-stat"><span>有效 FPS 记录</span><strong>{{ formatNumber(item.validRecords) }}</strong></div>
       </div>
-      <div v-else-if="metric === 'suspension_rate' && 'averageSecondsPerHour' in item" class="stats-grid metric-stats-grid">
+      <div v-else-if="metric === 'suspension_rate' && 'averageSecondsPerHour' in item" class="stats-grid analysis-stats metric-stats-grid">
         <div class="metric-stat"><span>平均值</span><strong>{{ value(item.averageSecondsPerHour, '秒/小时前台时长') }}</strong></div>
         <div class="metric-stat"><span>P50</span><strong>{{ value(item.p50SecondsPerHour, '秒/小时前台时长') }}</strong></div>
         <div class="metric-stat"><span>P90</span><strong>{{ value(item.p90SecondsPerHour, '秒/小时前台时长') }}</strong></div>

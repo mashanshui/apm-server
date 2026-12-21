@@ -1,5 +1,8 @@
 package com.shanshui.apmserver.memory.internal.application;
 
+import com.shanshui.apmserver.memory.api.MemoryRunsResponse;
+import com.shanshui.apmserver.memory.internal.domain.MemoryDimensions;
+import com.shanshui.apmserver.platform.api.AnalysisDeviceKey;
 import com.shanshui.apmserver.memory.api.MemoryMetricStats;
 import com.shanshui.apmserver.memory.api.MemoryMetricQuery;
 import com.shanshui.apmserver.memory.api.MemoryMetricQueries;
@@ -30,31 +33,47 @@ public class MemoryMetricsQueryService implements MemoryMetricQueries {
 
     private static final int MAX_MEMORY_RANGE_DAYS = 31;
 
+    /** 复用部署盐，独立于设备标识计算。 */
+    private final AnalysisDeviceKey key;
     private final MemoryMetricsRepository repository;
     private final QueryProperties properties;
     private final Clock clock;
 
+    /** 生产入口复用平台盐和 UTC 时钟。 */
     @Autowired
-    public MemoryMetricsQueryService(MemoryMetricsRepository repository, QueryProperties properties) {
-        this(repository, properties, Clock.systemUTC());
+    public MemoryMetricsQueryService(MemoryMetricsRepository repository, QueryProperties properties, AnalysisDeviceKey key) {
+        this(repository, properties, Clock.systemUTC(), key);
     }
 
-    public MemoryMetricsQueryService(MemoryMetricsRepository repository, QueryProperties properties, Clock clock) {
+    /** 测试可固定时钟验证时间窗边界。 */
+    public MemoryMetricsQueryService(MemoryMetricsRepository repository, QueryProperties properties, Clock clock, AnalysisDeviceKey key) {
+        this.key = key;
         this.repository = repository;
         this.properties = properties;
         this.clock = clock;
     }
 
+    /** 以单个仓储快照返回三个独立统计。 */
     public MemoryMetricsSummaryResponse summary(UUID appId, String from, String to, MemoryQueryCommand params) {
         MemoryQueryFilter filter = filter(appId, from, to, params);
-        MemoryMetricStats pss = repository.queryPss(filter);
-        MemoryMetricStats vss = repository.queryVss(filter);
-        MemoryMetricStats javaHeap = repository.queryJavaHeap(filter);
-        return new MemoryMetricsSummaryResponse(appId, filter.from(), filter.to(), pss, vss, javaHeap,
-                overallStatus(List.of(pss, vss, javaHeap)), repository.dataSource());
+        // 同一次聚合返回三项，避免在并发写入时读取不同快照。
+        var stats = repository.summary(filter);
+        return new MemoryMetricsSummaryResponse(appId, filter.from(), filter.to(), stats.pss(), stats.vss(),
+                stats.javaHeap(), overallStatus(List.of(stats.pss(), stats.vss(), stats.javaHeap())), repository.dataSource());
     }
 
-    /** 公共契约在域内转为已有查询命令。 */
+    /** 返回固定上限的高峰值运行，不影响趋势和概览分母。 */
+    @Override
+    public MemoryRunsResponse runs(UUID appId, String metric, String from, String to, MemoryMetricQuery params) {
+        // 必须先校验列名再进入仓储。
+        String selected = normalizeMetric(metric);
+        var criteria = filter(appId, from, to, command(params));
+        var items = repository.runs(criteria, selected);
+        return new MemoryRunsResponse(appId, criteria.from(), criteria.to(), selected, repository.dataSource(),
+                items.isEmpty() ? "no_data" : "ok", items);
+    }
+
+    /** 公共契约在域内转为查询命令。 */
     @Override
     public MemoryMetricsSummaryResponse summary(UUID appId, String from, String to, MemoryMetricQuery params) {
         return summary(appId, from, to, command(params));
@@ -117,7 +136,7 @@ public class MemoryMetricsQueryService implements MemoryMetricQueries {
         return new MemoryQueryFilter(appId, from, to, clean(values.appVersion(), 256, "appVersion"),
                 clean(values.osVersion(), 256, "osVersion"), clean(values.deviceModel(), 256, "deviceModel"),
                 clean(values.processName(), 256, "processName"), clean(values.scene(), 128, "scene"),
-                values.foreground(), limit, timeout);
+                values.foreground(), limit, timeout, MemoryDimensions.of(key, appId, values.appVersion(), values.deviceModel()));
     }
 
     private String normalizeMetric(String metric) {
@@ -160,11 +179,15 @@ public class MemoryMetricsQueryService implements MemoryMetricQueries {
         }
     }
 
+    /** 公共维度禁止使用脱敏标记反推原值。 */
     private String clean(String value, int maxLength, String field) {
-        if (value == null || value.isBlank()) {
-            return null;
+        String result = MemoryDimensions.normalized(value);
+        if (result == null) return null;
+        if (List.of("appVersion", "deviceModel", "processName").contains(field)
+                && (result.chars().anyMatch(Character::isISOControl)
+                || List.of("[phone]", "[url]", "[email]", "[path]", "[id]").stream().anyMatch(result::contains))) {
+            throw new QueryValidationException("INVALID_FILTER", "筛选值含控制字符或脱敏占位符", 400);
         }
-        String result = value.trim();
         if (result.length() > maxLength) {
             throw new QueryValidationException("FILTER_TOO_LONG", field + " 超过长度上限", 400);
         }

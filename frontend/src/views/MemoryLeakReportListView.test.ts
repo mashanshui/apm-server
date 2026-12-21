@@ -55,12 +55,46 @@ describe('MemoryLeakReportListView', () => {
     expect(wrapper.findAll('tbody tr')[0].text()).toContain('Pixel')
     expect(wrapper.findAll('tbody tr')[1].text()).toContain('—')
     expect(wrapper.findAll('tbody tr')[0].text()).toContain('0')
-    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(expect.arrayContaining(['进程名', '设备 ID']))
+    expect(wrapper.findAll('th').map((header) => header.text())).toEqual(['发生时间', '版本', '设备信息', '页面 / 进程名', '触发原因', '操作'])
     expect(wrapper.get('label[for="memory-leak-device-id"]').text()).toBe('设备 ID')
     expect(wrapper.text()).toContain('第 3 / 3 页，共 60 份报告')
     await wrapper.findAll('tbody tr')[1].trigger('click')
     expect(router.push).toHaveBeenCalledWith(expect.objectContaining({ name: 'memory-leak-report-detail',
       params: { appId: 'app-1', eventId: 'without-path' }, query: expect.objectContaining({ page: '3', dumpReason: 'manual', fromReportList: '1' }) }))
+  })
+
+  it('复制完整设备摘要时不触发整行导航', async () => {
+    /** 模拟剪贴板，避免实际写入用户环境。 */
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    try {
+      /** 长摘要应缩略显示，但复制保留原值。 */
+      const device = 'abc12345'.repeat(8)
+      api.allReports.mockResolvedValueOnce(page([{ ...report('test', 'Pixel'), anonymousDeviceId: device }]))
+      const view = render()
+      await flushPromises()
+      const copy = view.get('[aria-label="复制设备 ID"]')
+      expect(copy.text()).not.toContain(device)
+      await copy.trigger('click')
+      expect(writeText).toHaveBeenCalledWith(device)
+      expect(router.push).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('仅修改版本时不截断原窗口的秒和毫秒', async () => {
+    /** 跨分钟边界的真实精度。 */
+    const windowRange = { from: '2026-01-01T00:00:59.500Z', to: '2026-01-02T00:00:01.100Z' }
+    Object.assign(route.query, windowRange)
+    /** 复用列表实际表单和提交逻辑。 */
+    const view = render()
+    await flushPromises()
+    await view.get('#memory-leak-version').setValue('1.2-demo')
+    await view.get('form').trigger('submit')
+    expect(router.push).toHaveBeenCalledWith(expect.objectContaining({
+      query: expect.objectContaining({ ...windowRange, appVersion: '1.2-demo' }),
+    }))
   })
 
   /** 修改筛选后更新 URL 并重置页码。 */

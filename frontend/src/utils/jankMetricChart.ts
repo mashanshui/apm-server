@@ -12,13 +12,13 @@ export function buildMetricChartData(metric: JankMetric, points: MetricTrendPoin
   buckets: string[]
   series: JankMetricChartSeries[]
 } {
-  const buckets = [...new Set(points.map((point) => point.bucketStart))].sort()
+  const buckets = [...new Set(points.map((point) => point.bucketStart))]
   const versions = [...new Set(points.map((point) => point.algorithmVersion))].sort()
   const series = versions.flatMap((version) => fields.map((field) => ({
     name: `${version} · ${labels[field]}`,
     data: buckets.map((bucket) => {
       const point = points.find((item) => item.bucketStart === bucket && item.algorithmVersion === version)
-      if (!point) return null
+      if (!point || !point.validRecords) return null
       if (metric === 'fps') return field === 'average' ? point.averageFps : point[`${field}Fps`]
       return field === 'average' ? point.averageSecondsPerHour : point[`${field}SecondsPerHour`]
     }),

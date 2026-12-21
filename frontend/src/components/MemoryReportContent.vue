@@ -1,0 +1,171 @@
+<script setup lang="ts">
+import CopyableValue from './CopyableValue.vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import EventIdentityFields from './EventIdentityFields.vue'
+import MemoryTimelineButton from './MemoryTimelineButton.vue'
+import MemoryLeakPathChain from './MemoryLeakPathChain.vue'
+import DetailTabs from './DetailTabs.vue'
+import StatusMessage from './StatusMessage.vue'
+import type { MemoryLeakReportDetail } from '../types/memoryLeak'
+import { formatDateTime, formatNumber } from '../utils/format'
+import { memoryReason, groupMemoryLeakThreads, highlightedMemoryLeakMetrics, parseMemoryLeakNumber } from '../utils/memoryLeakReport'
+import { saveMemorySource } from '../utils/memorySource'
+
+/** 父页面负责授权读取和取消请求。 */
+const props = defineProps<{ appId: string; report: MemoryLeakReportDetail; sourceSignature?: string | null; embedded?: boolean }>()
+/** 仅用于生成独立页面的返回参数。 */
+const route = useRoute()
+/** 切换事件时父级按事件重新挂载。 */
+const tab = ref(props.report.paths.length ? 'path' : 'snapshot')
+/** 独立报告按原始顺序展示，默认展开来源路径或首条可用路径。 */
+const initialPath = computed(() => props.report.paths.find(path => path.signature === props.sourceSignature)
+  ?? (props.embedded ? undefined : props.report.paths[0]))
+/** 共享证据分区。 */
+const tabs = [{ key: 'path', label: '疑似对象与引用链' }, { key: 'snapshot', label: '运行快照' },
+  { key: 'objects', label: '对象与类' }, { key: 'threads', label: '线程' }, { key: 'metadata', label: '事件信息' }, { key: 'raw', label: '原文' }]
+/** 路径入口只携带时间窗，原列表状态隔离保存。 */
+function issueTarget(signature: string) {
+  return { name: 'memory-leak-issue-detail', params: { appId: props.appId, signature },
+    query: { source: 'report', originEventId: props.report.eventId, from: route.query.from, to: route.query.to,
+      entry: saveMemorySource(route.query, props.appId, ''), reportPage: '1' } }
+}
+/** 右栏优先展示目标签名，独立报告保持原始顺序。 */
+const orderedPaths = computed(() => props.embedded
+  ? [...props.report.paths].sort((a,b) => Number(b.signature === props.sourceSignature) - Number(a.signature === props.sourceSignature))
+  : props.report.paths)
+/** 原始 JSON 展开状态。 */
+const rawExpanded = ref(false)
+/** 线程区域展开状态。 */
+const threadsExpanded = ref(false)
+/** 是否显示数量较少的其他线程组。 */
+const showAllGroups = ref(false)
+
+/** 安全读取未知 SDK 字段中的对象。 */
+function objectValue(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+/** 安全读取 SDK 的对象数组，忽略不可识别的元素。 */
+function objectList(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((item) => item !== null && typeof item === 'object' && !Array.isArray(item)) : []
+}
+/** 将未知字段安全转换成文本，缺失值使用占位符。 */
+function textValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return JSON.stringify(value) ?? '—'
+}
+/** 能解析的运行时数值按已确认单位展示，异常值保持原文。 */
+function metricValue(value: unknown, unit = ''): string {
+  /** 宽松解析结果或原始文本。 */
+  const parsed = parseMemoryLeakNumber(value)
+  return parsed === null ? '—' : typeof parsed === 'number' ? `${formatNumber(parsed)}${unit ? ` ${unit}` : ''}` : parsed
+}
+
+/** SDK 运行时快照。 */
+const running = computed(() => objectValue(props.report?.report?.runningInfo))
+/** 当前报告的转储触发原因。 */
+const dumpReason = computed(() => props.report?.dumpReason || textValue(running.value.dumpReason))
+/** 应突出的运行时字段。 */
+const highlights = computed(() => highlightedMemoryLeakMetrics(dumpReason.value))
+/** SDK 上报的大对象集合。 */
+const objects = computed(() => objectList(props.report?.report?.leakObjects))
+/** SDK 上报的类实例统计。 */
+const classes = computed(() => objectList(props.report?.report?.classInfos))
+/** 所有线程名称分组。 */
+const groups = computed(() => groupMemoryLeakThreads(running.value.threadList))
+/** 当前可见的线程名称分组。 */
+const visibleGroups = computed(() => showAllGroups.value ? groups.value : groups.value.slice(0, 8))
+/** 仅展开原文时执行 JSON 格式化。 */
+const rawJson = computed(() => rawExpanded.value && props.report ? JSON.stringify(props.report.report, null, 2) : '')
+/** 从 SDK 快照生成已确认单位的指标卡定义。 */
+const metrics = computed(() => [
+  { key: 'jvmUsed', label: 'JVM 已用', unit: 'MB' }, { key: 'jvmMax', label: 'JVM 上限', unit: 'MB' },
+  { key: 'pss', label: 'PSS', unit: 'MB' }, { key: 'rss', label: 'RSS', unit: 'MB' }, { key: 'vss', label: 'VSS', unit: 'MB' },
+  { key: 'threadCount', label: '线程数', unit: '' }, { key: 'fdCount', label: '文件描述符', unit: '' },
+  { key: 'deviceMemAvaliable', label: '设备可用内存', unit: 'MB' }, { key: 'deviceMemTotal', label: '设备总内存', unit: 'MB' },
+  { key: 'usageSeconds', label: '启动时长', unit: '秒' }, { key: 'filterInstanceTime', label: '实例筛选耗时', unit: '秒' },
+  { key: 'findGCPathTime', label: '引用链分析耗时', unit: '秒' },
+])
+/** 公开元数据完整列出，发生时间来自 occurredAt。 */
+const metadata = computed(() => {
+  /** 当前报告公开元数据。 */
+  const value = props.report
+  return value ? [
+    ['包名', value.packageName], ['应用版本', value.appVersion], ['versionCode', value.versionCode],
+    ['进程名', value.processName],
+    ['环境', value.environment], ['渠道', value.channel], ['buildId', value.buildId],
+    ['机型', value.deviceModel], ['厂商', value.manufacturer], ['SDK 版本', value.sdkInt],
+    ['发生时间', formatDateTime(value.occurredAt)], ['接收时间', formatDateTime(value.receivedAt)],
+  ] : []
+})
+
+/** 跟踪线程区的原生折叠状态。 */
+function toggleThreads(event: Event): void { threadsExpanded.value = (event.target as HTMLDetailsElement).open }
+/** 跟踪原文折叠状态，避免关闭时格式化大对象。 */
+function toggleRaw(event: Event): void { rawExpanded.value = (event.target as HTMLDetailsElement).open }
+watch(() => props.report, (value) => {
+  /** 兼容转储原因只存在于原始报告中的情况。 */
+  const info = objectValue(value?.report?.runningInfo)
+  threadsExpanded.value = value?.dumpReason === 'reason_thread_oom' || info.dumpReason === 'reason_thread_oom' || (Boolean(value) && groupMemoryLeakThreads(info.threadList).length === 0)
+}, { immediate: true })
+</script>
+<template>
+  <div :class="{ embedded }">
+    <p v-if="dumpReason === 'reanalysis'" class="warning-state">历史堆重分析 · 原转储进程未知，仅能关联报告接收进程。</p>
+    <MemoryTimelineButton v-if="!embedded" :app-id="appId" :anchor="report.occurredAt" :device="report.anonymousDeviceId" :process="report.processId" :historical="dumpReason === 'reanalysis'" />
+    <DetailTabs id-prefix="memory" v-model="tab" :tabs="tabs" />
+      <div class="report-headline"><span class="badge badge-warning" :title="dumpReason">{{ memoryReason(dumpReason) }}</span><span>页面：{{ props.report.scene || textValue(running.currentPage) }}</span></div>
+    <div v-show="tab === 'snapshot'" id="memory-panel-snapshot" role="tabpanel" aria-labelledby="memory-tab-snapshot">
+
+        <section class="panel report-panel"><div class="panel-header"><div><h2>运行时快照</h2><p>SDK 报告的现场状态</p></div></div><div class="snapshot-grid"><div v-for="metric in metrics" :key="metric.key" class="snapshot-card" :class="{ highlighted: highlights.includes(metric.key) }" :data-metric="metric.key"><span>{{ metric.label }}</span><strong>{{ metricValue(running[metric.key], metric.unit) }}</strong></div></div></section>
+    </div>
+    <div v-show="tab === 'metadata'" id="memory-panel-metadata" role="tabpanel" aria-labelledby="memory-tab-metadata">
+        <section class="panel report-panel"><div class="panel-header"><div><h2>事件元数据</h2><p>标识、版本与设备信息</p></div></div><dl class="metadata-list"><div v-for="entry in metadata" :key="String(entry[0])"><dt>{{ entry[0] }}</dt><dd>{{ textValue(entry[1]) }}</dd></div></dl><EventIdentityFields :app-id="appId" :occurred-at="props.report.occurredAt" :key="props.report.eventId" :anonymous-device-id="props.report.anonymousDeviceId" :session-id="props.report.sessionId" :process-id="props.report.processId ?? null" /></section>
+    </div>
+    <div v-show="tab === 'path'" id="memory-panel-path" role="tabpanel" aria-labelledby="memory-tab-path">
+      <section class="panel report-panel report-section" aria-label="疑似问题"><div class="panel-header"><div><h2>疑似问题</h2><p>{{ embedded ? '优先展示当前问题的路径，节点保留 SDK 顺序' : '报告中的引用链按 SDK 原始顺序展示' }}</p></div><span class="badge">{{ props.report.paths.length }} 条</span></div>
+        <StatusMessage v-if="!props.report.paths.length" kind="empty" message="该报告没有疑似问题引用链" />
+        <details v-for="path in orderedPaths" :key="path.signature" class="report-path" :open="path === initialPath" :class="{ selected: path.signature === sourceSignature }"><summary><strong>{{ path.path[path.path.length - 1]?.reference || '未知类名' }}</strong><span>{{ path.leakReason || '未知原因' }} · {{ path.path.length }} 个节点</span></summary><div class="report-path-body"><p>GC Root：{{ path.gcRoot || '—' }} · Signature：<code>{{ path.signature }}</code></p><MemoryLeakPathChain :path="path.path" :package-name="props.report.packageName" /><RouterLink v-if="!embedded" class="link-button issue-link" :to="issueTarget(path.signature)">查看问题详情</RouterLink></div></details>
+      </section>
+
+    </div>
+    <div v-show="tab === 'objects'" id="memory-panel-objects" role="tabpanel" aria-labelledby="memory-tab-objects">
+      <div class="report-columns report-section"><section class="panel report-panel" aria-label="大对象"><div class="panel-header"><div><h2>大对象</h2><p>size 为 SDK 原值，不换算为内存字节</p></div></div><div v-if="objects.length" class="table-wrap"><table class="data-table analysis-table"><thead><tr><th>类名</th><th>objectId</th><th>size（SDK 原值）</th><th>说明</th></tr></thead><tbody><tr v-for="(item, index) in objects" :key="index"><td>{{ textValue(item.className) }}</td><td>{{ textValue(item.objectId) }}</td><td>{{ textValue(item.size) }}</td><td>{{ textValue(item.extDetail) }}</td></tr></tbody></table></div><StatusMessage v-else kind="empty" message="没有大对象数据" /></section>
+        <section class="panel report-panel" aria-label="类实例统计"><div class="panel-header"><div><h2>类实例统计</h2><p>SDK 提供的类名及实例数</p></div></div><div v-if="classes.length" class="table-wrap"><table class="data-table analysis-table"><thead><tr><th>类名</th><th>实例数</th></tr></thead><tbody><tr v-for="(item, index) in classes" :key="index"><td>{{ textValue(item.className) }}</td><td>{{ textValue(item.instanceCount) }}</td></tr></tbody></table></div><StatusMessage v-else kind="empty" message="没有类实例统计" /></section></div>
+
+    </div>
+    <div v-show="tab === 'threads'" id="memory-panel-threads" role="tabpanel" aria-labelledby="memory-tab-threads">
+      <details class="panel report-panel report-section" aria-label="线程分组" :open="threadsExpanded" @toggle="toggleThreads"><summary class="section-summary"><span><strong>线程分组</strong><small>按名称前缀归组，保留完整线程名</small></span><span class="badge">{{ groups.length ? `${groups.reduce((total, group) => total + group.threads.length, 0)} 个线程` : '无数据' }}</span></summary><div class="threads-body"><StatusMessage v-if="!groups.length" kind="empty" message="没有线程列表数据" /><template v-else><details v-for="group in visibleGroups" :key="group.name" class="thread-group"><summary>{{ group.name }}-* ×{{ group.threads.length }}</summary><ul><li v-for="(thread, index) in group.threads" :key="index"><code>{{ thread }}</code></li></ul></details><button v-if="groups.length > 8" class="link-button" type="button" @click="showAllGroups = !showAllGroups">{{ showAllGroups ? '收起其他分组' : `展开其他 ${groups.length - 8} 组` }}</button></template></div></details>
+    </div>
+    <div v-show="tab === 'raw'" id="memory-panel-raw" role="tabpanel" aria-labelledby="memory-tab-raw">
+      <details class="panel report-panel report-section" aria-label="原始报告" @toggle="toggleRaw"><summary class="section-summary"><span><strong>原始报告 JSON</strong><small>查看 SDK 接收原文</small></span></summary><div v-if="rawExpanded" class="raw-report"><CopyableValue button-only show-label label=" JSON" :value="rawJson" /><pre>{{ rawJson }}</pre></div></details>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.report-headline { display: flex; align-items: center; gap: 12px; margin: 12px 0 16px; color: #53677e; font-size: 13px; }
+.report-columns { align-items:start; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 16px; }
+.report-panel { min-width: 0; padding: 18px; }
+.report-section { margin-top: 16px; }
+.snapshot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.snapshot-card { display: grid; gap: 8px; min-height: 76px; padding: 11px; border: 1px solid #e2e9f1; border-radius: 8px; background: #f8fafc; overflow-wrap: anywhere; }
+.snapshot-card span { font-size: 12px; color: #64748b; }.snapshot-card strong { font-size: 16px; color: #203954; }
+.snapshot-card.highlighted { border-color: #e7b660; background: #fff8e9; box-shadow: inset 0 0 0 1px #e7b660; }
+.metadata-list { display: grid; gap: 0; margin: 0; }.metadata-list div { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; }.metadata-list dt { color: #718096; }.metadata-list dd { margin: 0; overflow-wrap: anywhere; color: #283d54; }
+:deep(.identity-fields) { grid-template-columns: minmax(0, 1fr); }
+.report-path { border: 1px solid #e2e9f1; border-radius: 8px; margin-top: 8px; }.report-path.selected { border-color: #82afd9; }.report-path summary { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; cursor: pointer; padding: 12px; overflow-wrap: anywhere; }.report-path summary span { color: #718096; font-size: 12px; }.report-path-body { padding: 0 12px 12px; overflow-wrap: anywhere; }.issue-link { display: inline-block; margin-top: 12px; }
+.section-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; }.section-summary span:first-child { display: grid; gap: 4px; }.section-summary small { color: #718096; }.threads-body { margin-top: 14px; }.thread-group { padding: 8px 0; border-bottom: 1px solid #edf1f5; }.thread-group summary { cursor: pointer; }.thread-group ul { max-height: 300px; overflow: auto; }.thread-group li { overflow-wrap: anywhere; }
+.raw-report { margin-top: 14px; }.raw-report pre { max-height: 560px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f8fb; padding: 12px; border-radius: 8px; }
+@media (max-width: 900px) { .report-columns { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .snapshot-grid { grid-template-columns: 1fr; } }
+.embedded .report-columns { grid-template-columns: minmax(0,1fr); }
+.report-columns table { min-width:0; table-layout:fixed; }
+.report-columns td,.report-columns th { overflow-wrap:anywhere; white-space:normal; }
+.report-columns table th:last-child:nth-child(2) { width:90px; }
+.embedded { min-width:0; overflow-wrap:anywhere; }
+.report-headline { flex-wrap:wrap; overflow-wrap:anywhere; }
+.embedded :deep(.detail-tabs button) { padding:0 10px; }
+.report-panel > .panel-header { padding:0 0 12px; }
+</style>

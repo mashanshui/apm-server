@@ -20,13 +20,13 @@ const router = useRouter()
 const appId = computed(() => String(route.params.appId))
 /** 已提交筛选。 */
 const filters = ref<CrashFilterForm>(parseFilters(route.query))
-/** 统计与趋势共享一次加载状态。 */
+/** 统计与趋势共享筛选，分别处理失败。 */
 const {
   overview,
   trend,
   loading,
   error,
-  load,
+  load, loadSummary, loadTrend, trendError, summaryLoading, trendLoading, reset,
 } = useCrashOverview(appId, filters)
 
 watch(() => route.fullPath, () => {
@@ -34,6 +34,7 @@ watch(() => route.fullPath, () => {
   filters.value = parseFilters(route.query)
   // 首次访问先固定默认窗口，浏览器后退或刷新时恢复同一批次的筛选。
   if (!route.query.from || !route.query.to) {
+    reset()
     void router.replace({ query: filtersToQuery(filters.value) })
     return
   }
@@ -92,14 +93,7 @@ function statusFootnote(): string {
 
     <FilterBar :model-value="filters" :loading="loading" @submit="applyFilters" />
 
-    <StatusMessage
-      v-if="error"
-      kind="error"
-      :message="error"
-      @retry="load"
-    />
-
-    <div v-if="!error" class="stats-grid">
+    <div v-if="!error" class="stats-grid analysis-stats">
       <StatCard
         label="启动会话"
         :value="metricValue(stats?.startedSessions, currentStatus, 'number')"
@@ -135,7 +129,7 @@ function statusFootnote(): string {
       />
     </div>
 
-    <div v-if="!error" class="content-grid">
+    <div class="content-grid">
       <section class="panel">
         <div class="panel-header">
           <div>
@@ -144,13 +138,14 @@ function statusFootnote(): string {
           </div>
           <span v-if="trend" class="badge">{{ trend.points.length }} 个时间点</span>
         </div>
-        <div v-if="loading" class="loading-state"><p>正在加载趋势…</p></div>
+        <StatusMessage v-if="trendError" kind="error" :message="trendError" @retry="loadTrend" />
+        <div v-else-if="trendLoading" class="loading-state"><p>正在加载趋势…</p></div>
         <TrendChart
           v-else-if="trend && trend.points.length > 0"
           :points="trend.points"
           :interval="trend.interval"
         />
-        <div v-else class="empty-state"><p>当前范围没有趋势数据</p></div>
+        <div v-else-if="!error" class="empty-state"><p>当前范围没有趋势数据</p></div>
       </section>
 
       <section class="panel">
@@ -159,10 +154,11 @@ function statusFootnote(): string {
             <h2>统计状态</h2>
             <p>服务端返回的统计口径说明</p>
           </div>
-          <span class="badge" :class="`badge-${statusTone(currentStatus)}`">{{ statusLabel(currentStatus) }}</span>
+          <span v-if="stats" class="badge" :class="`badge-${statusTone(currentStatus)}`">{{ statusLabel(currentStatus) }}</span>
         </div>
         <div class="status-summary-body">
-          <div v-if="loading" class="loading-state" style="min-height: 150px"><p>正在计算统计…</p></div>
+          <StatusMessage v-if="error" kind="error" :message="error" @retry="loadSummary" />
+          <div v-else-if="summaryLoading" class="loading-state" style="min-height: 150px"><p>正在计算统计…</p></div>
           <div v-else-if="currentStatus === 'no_data'" class="empty-state" style="min-height: 150px"><p>当前时间范围没有可用事件</p></div>
           <template v-else>
             <div v-if="currentStatus === 'denominator_insufficient'" class="notice" style="margin-bottom: 0">

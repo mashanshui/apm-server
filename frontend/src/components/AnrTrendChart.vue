@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observationStyle, singleIndex, useTrendResize } from '../utils/trendDisplay'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
@@ -29,10 +30,12 @@ function renderChart(): void {
   const labels = props.points.map((point) => new Date(point.start).toISOString().slice(5, props.interval === 'day' ? 10 : 16).replace('T', ' '))
   /** 各时间桶对应的唯一 ANR 事件数。 */
   const values = props.points.map((point) => point.eventCount)
+  /** 单点标注保留顶部空间。 */
+  const index = singleIndex(values)
   chart.setOption({
     animationDuration: 360,
     legend: { right: 18, top: 4 },
-    grid: { top: 42, right: 56, bottom: 34, left: 48 },
+    grid: { top: index >= 0 ? 94 : 42, right: 56, bottom: 34, left: 62 },
     tooltip: buildAxisTooltip({
       formatter: (params: unknown) => {
         /** 当前时间桶对应的提示项。 */
@@ -46,15 +49,13 @@ function renderChart(): void {
       name: 'ANR 事件',
       type: 'line',
       smooth: 0.25,
-      symbol: 'circle',
-      symbolSize: 6,
-      showSymbol: values.length <= 24,
+      ...observationStyle(values, index >= 0 ? `${labels[index]} UTC\nANR ${values[index]} 次 · ${props.points[index].deviceCount} 台设备` : undefined),
       data: values,
       lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
       itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 2 },
       areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.16)', 'rgba(14, 98, 208, 0.01)') },
     }, {
-      name: '影响设备', type: 'line', symbol: 'circle', symbolSize: 5, lineStyle: { type: 'dashed', width: 2 },
+      name: '影响设备', type: 'line', ...observationStyle(props.points.map(point => point.deviceCount)), lineStyle: { type: 'dashed', width: 2 },
       itemStyle: { color: '#008575' }, data: props.points.map(point => point.deviceCount),
     }],
   }, true)
@@ -66,25 +67,27 @@ function resize(): void {
   chart?.resize()
 }
 
+useTrendResize(element, resize)
+
 onMounted(async () => {
   await nextTick()
   if (element.value) {
     chart = echarts.init(element.value)
     renderChart()
-    window.addEventListener('resize', resize)
   }
 })
 
 watch(() => [props.points, props.interval], renderChart, { deep: true })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', resize)
   chart?.dispose()
   chart = null
 })
 </script>
 
 <template>
+  <p class="subtitle trend-zone">按 UTC 分桶，横轴与提示框均显示 UTC 时间</p>
+
   <div class="chart-wrap">
     <div ref="element" class="chart" aria-label="ANR 趋势图" />
   </div>

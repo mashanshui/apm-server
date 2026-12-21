@@ -30,7 +30,7 @@ public class MemoryLeakQueryService {
     /** 精确读取当前应用报告，仅映射公开字段。 */
     public MemoryLeakReportDetailResponse report(UUID appId, UUID eventId) {
         // 存储查询同时限定应用与事件，避免跨应用泄露。
-        var value = repository.findByEventId(appId, eventId).orElseThrow(() -> {
+        var value = repository.detail(appId, eventId).orElseThrow(() -> {
             LOGGER.debug("内存泄漏报告不存在，应用={}，事件={}", appId, eventId);
             return new com.shanshui.apmserver.platform.api.QueryValidationException("EVENT_NOT_FOUND", "内存泄漏报告不存在", 404);
         });

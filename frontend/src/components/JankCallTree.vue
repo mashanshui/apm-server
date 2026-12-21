@@ -171,6 +171,8 @@ function collapse() {
   text-align: left;
   cursor: pointer;
 }
+.method:is(:hover, :focus-visible) { white-space: normal; overflow-wrap: anywhere; }
+.branch { min-width: 660px; }
 .business {
   color: #08795f;
   font-weight: bold;

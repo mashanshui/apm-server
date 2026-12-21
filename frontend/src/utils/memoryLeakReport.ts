@@ -53,3 +53,17 @@ export function highlightedMemoryLeakMetrics(reason: unknown): string[] {
     default: return []
   }
 }
+
+/** 已知的 KOOM 触发原因。未识别值沿用报告原文。 */
+const reasonLabels = new Map([
+  ['activity_retained', 'Activity 滞留'], ['reanalysis', '历史堆重分析'],
+  ['reason_thread_oom', '线程数过高'], ['reason_fd_oom', '文件描述符过多'],
+  ['reason_heap_oom', '堆内存压力'], ['reason_fast_huge_delta', '内存快速增长'],
+  ['reason_lmk_oom', '系统内存不足'], ['reason_fast_huge_high_watermark', '内存达到高水位'],
+  ['manual', '手动触发'],
+])
+
+/** 页面显示中文说明，原始枚举供悬停核对。 */
+export function memoryReason(reason?: string | null) {
+  return reason ? reasonLabels.get(reason) ?? reason : '—'
+}

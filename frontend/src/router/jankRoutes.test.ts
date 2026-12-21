@@ -8,6 +8,10 @@ describe('卡顿路由', () => {
     expect(routes.get('jank-issues')?.path).toBe('/apps/:appId/janks')
     expect(routes.get('jank-issue-events')?.path).toContain(':fingerprint')
     expect(routes.get('jank-event-detail')?.path).toContain(':eventId')
+    expect(routes.get('memory-overview')?.path).toBe('/apps/:appId/memory/overview')
+    for (const name of ['memory-overview','memory-leaks','memory-leak-issue-detail','memory-leak-reports','memory-leak-report-detail']) {
+      expect(routes.get(name)?.meta).toMatchObject({requiresAuth:true,appContext:true})
+    }
     expect(routes.get('memory-metrics')?.path).toBe('/apps/:appId/memory-metrics')
     expect(routes.get('memory-metrics')?.meta).toMatchObject({ requiresAuth: true, appContext: true })
     for (const name of ['jank-overview','jank-fps','jank-suspension','jank-metrics', 'jank-issues', 'jank-issue-events', 'jank-event-detail']) {

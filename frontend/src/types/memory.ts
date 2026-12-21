@@ -73,3 +73,13 @@ export interface MemoryMetricFilterForm {
   interval: MemoryInterval
   percentile: MemoryPercentile
 }
+
+/** 单指标的有限运行样本，两个时刻不可混用。 */
+export interface MemoryRuns {
+  appId: string; from: string; to: string; metric: MemoryMetric; dataSource: string; status: MemoryStatus
+  items: Array<{
+    eventId: string; appVersion: string; deviceModel: string | null; processName: string
+    anonymousDeviceId: string | null; processId: string | null; lastSampledAt: string; peakAt: string
+    bytes: number; scene: string | null; foreground: boolean | null
+  }>
+}

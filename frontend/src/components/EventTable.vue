@@ -58,6 +58,9 @@ const emit = defineEmits<{
 .report-line { display: flex; justify-content: space-between; gap: 8px; }
 .report-line > :last-child { flex-shrink: 0; }
 .report-row > span:last-child { font-size: 12px; color: var(--muted); }
+.report-row:is(:focus-visible, :hover) > span, .report-row:is(:focus-visible, :hover) .report-line > :first-child {
+  white-space: normal; overflow-wrap: anywhere;
+}
 .report-row:hover { background: var(--surface-soft); }
 .report-row[aria-pressed=true] { color: #085fd7; background: #e6f3ff; box-shadow: inset -4px 0 #176cff; }
 .report-row[aria-pressed=true] > span { color: inherit; }

@@ -87,8 +87,10 @@ public final class ClickHouseMemoryLeakQuerySql {
         // 固定列名与转义后的字面值共同构造数据库过滤条件。
         StringBuilder where = new StringBuilder("app_id='").append(filter.appId()).append("' AND event_time>=")
                 .append(time(filter.from())).append(" AND event_time<").append(time(filter.to()));
-        exact(where,"app_version",filter.appVersion()); exact(where,"device_model",filter.deviceModel());
-        exact(where,"process_name",filter.processName()); exact(where,"scene",filter.scene());
+        exact(where,MemoryDimensionSql.normalized("app_version"),filter.appVersion());
+        exact(where,MemoryDimensionSql.normalized("device_model"),filter.deviceModel());
+        exact(where,MemoryDimensionSql.normalized("process_name"),filter.processName());
+        exact(where,"scene",filter.scene());
         exact(where,"manufacturer",filter.manufacturer()); exact(where,"dump_reason",filter.dumpReason());
         exact(where,"anonymous_device_id",filter.anonymousDeviceId());
         if (filter.sdkInt()!=null) where.append(" AND sdk_int=").append(filter.sdkInt());

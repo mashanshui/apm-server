@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { JankIssueSummary } from '../types/jank'
 import { formatDateTime, formatNumber } from '../utils/format'
-import { ref } from 'vue'
+import CopyableValue from './CopyableValue.vue'
 
 /** 顺序完全由服务端决定。 */
 defineProps<{
@@ -20,28 +20,16 @@ const columns = {
   affectedDeviceCount: '影响设备',
   p90DurationMs: '精确消息 P90',
 }
-/** 复制反馈。 */
-const notice = ref('')
 /** 保留合法零。 */
 function ms(n: number | null) {
   return n == null ? '—' : formatNumber(n) + ' ms'
-}
-/** 复制完整指纹。 */
-async function copy(id: string) {
-  try {
-    await navigator.clipboard.writeText(id)
-    notice.value = '已复制指纹'
-  } catch {
-    notice.value = '复制失败，请手动选择指纹'
-  }
 }
 </script>
 <template>
   <div v-if="loading" class="loading-state">正在加载卡顿问题…</div>
   <div v-else-if="!issues.length" class="empty-state">当前筛选范围没有卡顿问题</div>
   <div v-else class="table-wrap">
-    <span role="status">{{ notice }}</span>
-    <table class="data-table">
+    <table class="data-table analysis-table">
       <thead>
         <tr>
           <th>场景 / 关键方法 / 指纹</th>
@@ -61,7 +49,7 @@ async function copy(id: string) {
               <small v-if="item.summarySource === 'application'">业务帧（推断）</small>
             </div>
             <button class="link-button fingerprint" :title="item.fingerprint">{{ item.fingerprint }}</button>
-            <button class="link-button" @click.stop="copy(item.fingerprint)">复制</button>
+            <CopyableValue button-only label="指纹" :value="item.fingerprint" />
           </td>
           <td>{{ formatDateTime(item.lastSeenAt) }}</td>
           <td>{{ item.eventCount }}</td>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import MemoryRunsPanel from '../components/MemoryRunsPanel.vue'
 import AppLayout from '../components/AppLayout.vue'
 import MemoryMetricFilterBar from '../components/MemoryMetricFilterBar.vue'
 import MemoryMetricSummary from '../components/MemoryMetricSummary.vue'
@@ -24,7 +25,11 @@ const metrics: { value: MemoryMetric; label: string; description: string }[] = [
 let previousDataQueryKey: string | null = null
 watch(() => route.fullPath, () => {
   const next = parseMemoryMetricFilters(route.query)
-  const dataQueryKey = JSON.stringify({ ...next, percentile: undefined })
+  // 首次从导航进入时固化实际时间，选桶与浏览器返回不重新计算默认窗口。
+  if (!route.query.from || !route.query.to) {
+    void router.replace({ query: { ...route.query, from: next.from, to: next.to } })
+  }
+  const dataQueryKey = JSON.stringify({ appId: appId.value, ...next, percentile: undefined })
   filters.value = next
   if (previousDataQueryKey !== dataQueryKey) {
     previousDataQueryKey = dataQueryKey
@@ -34,7 +39,7 @@ watch(() => route.fullPath, () => {
 onBeforeUnmount(query.cancel)
 
 const selectedStats = computed(() => query.summary.value?.[filters.value.metric === 'java_heap' ? 'javaHeap' : filters.value.metric])
-const hasTrendSamples = computed(() => query.trend.value?.points.some((point) => point.runCount > 0) ?? false)
+const hasTrendSamples = computed(() => query.trend.value?.points.some((point) => point.runCount > 0 && point[`${filters.value.percentile}Bytes`] != null) ?? false)
 const queryWarning = computed(() => memoryMetricQueryWarning(route.query))
 
 function navigate(next: MemoryMetricFilterForm): void {
@@ -44,7 +49,7 @@ function navigate(next: MemoryMetricFilterForm): void {
 
 function switchMetric(metric: MemoryMetric): void { navigate({ ...filters.value, metric }) }
 function switchPercentile(percentile: MemoryPercentile): void {
-  navigate({ ...filters.value, percentile })
+  void router.push({ query: { ...memoryMetricFiltersToQuery(filters.value), percentile, bucketStart: route.query.bucketStart } })
 }
 
 function correctQuery(): void {
@@ -58,7 +63,7 @@ function statusMessage(status: string | undefined): string {
 
 <template>
   <AppLayout :app-id="appId">
-    <header class="page-header"><div><h1>内存指标分析</h1><p class="subtitle">观察 PSS、VSS 与 Java 堆的运行期观测峰值分布和 UTC 趋势。下一次进程启动后补报；时间按最后持久化采样归属，各项筛选分别匹配其峰值上下文。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ query.summary.value.dataSource }}</span></header>
+    <header class="page-header"><div><h1>运行峰值</h1><p class="subtitle">按最后采样时间统计有效运行，下一次启动补报。场景和前后台条件按各指标达到峰值时的状态筛选。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ query.summary.value.dataSource }}</span></header>
 
     <div class="metric-tabs memory-tabs" role="tablist" aria-label="内存指标类型">
       <button v-for="item in metrics" :key="item.value" type="button" role="tab" :aria-selected="filters.metric === item.value" :class="{ active: filters.metric === item.value }" @click="switchMetric(item.value)"><strong>{{ item.label }}</strong><span>{{ item.description }}</span></button>
@@ -66,6 +71,7 @@ function statusMessage(status: string | undefined): string {
 
     <div v-if="queryWarning" class="warning-state" role="alert"><p>{{ queryWarning }}</p><button class="button" type="button" @click="correctQuery">修正地址参数</button></div>
 
+    <p v-if="filters.appVersion || filters.deviceModel" class="memory-note">历史已脱敏记录可能无法精确匹配，空结果不能排除该版本存在运行。</p>
     <MemoryMetricFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate" />
 
     <section class="panel jank-region">
@@ -77,11 +83,13 @@ function statusMessage(status: string | undefined): string {
     </section>
 
     <section class="panel jank-region">
-      <div class="panel-header memory-trend-header"><div><h2>指标趋势</h2><p>按 UTC {{ filters.interval === 'hour' ? '小时' : '天' }}分桶，空桶断线</p></div><div class="segmented-control" role="group" aria-label="趋势分位数"><button v-for="value in ['p50', 'p90', 'p95', 'p99']" :key="value" type="button" :class="{ active: filters.percentile === value }" @click="switchPercentile(value as MemoryPercentile)">{{ value.toUpperCase() }}</button></div></div>
+      <div class="panel-header memory-trend-header"><div><h2>指标趋势</h2><p>按 UTC {{ filters.interval === 'hour' ? '小时' : '天' }}分桶，空桶断线，点击有数据的时间桶查看运行</p></div><div class="segmented-control" role="group" aria-label="趋势分位数"><button v-for="value in ['p50', 'p90', 'p95', 'p99']" :key="value" type="button" :class="{ active: filters.percentile === value }" @click="switchPercentile(value as MemoryPercentile)">{{ value.toUpperCase() }}</button></div></div>
       <StatusMessage v-if="query.trendError.value" kind="error" :message="query.trendError.value" @retry="query.loadTrend" />
       <StatusMessage v-else-if="query.trendLoading.value" kind="loading" message="正在加载内存趋势…" />
-      <MemoryMetricTrendChart v-else-if="query.trend.value && hasTrendSamples" :metric="filters.metric" :percentile="filters.percentile" :points="query.trend.value.points" />
+      <MemoryMetricTrendChart selectable v-else-if="query.trend.value && hasTrendSamples" :metric="filters.metric" :percentile="filters.percentile" :points="query.trend.value.points"
+        @bucket="point => router.push({ query: { ...memoryMetricFiltersToQuery(filters), bucketStart: point.bucketStart } })" />
       <StatusMessage v-else kind="empty" :message="statusMessage(query.trend.value?.status)" />
     </section>
+    <MemoryRunsPanel :app-id="appId" :filters="filters" :trend="query.trend.value" :trend-error="query.trendError.value" />
   </AppLayout>
 </template>

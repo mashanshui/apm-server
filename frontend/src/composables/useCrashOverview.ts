@@ -1,69 +1,45 @@
-import { onScopeDispose, ref, type Ref } from 'vue'
-import { crashApi, errorMessage, isAbortError } from '../api/crashApi'
-import type {
-  CrashFilterForm,
-  CrashOverviewResponse,
-  CrashTrendResponse,
-} from '../types/crash'
+import { computed, onScopeDispose, type Ref } from 'vue'
+import { crashApi } from '../api/crashApi'
+import type { CrashFilterForm, CrashOverviewResponse, CrashTrendResponse } from '../types/crash'
 import { toApiFilters } from '../utils/query'
+import { createJankQueryRegion } from './useJankQuery'
 
-/** 并发获取崩溃统计和趋势。 */
+/** 统计与趋势独立取消、重试和清空，榜单仍由自己的组件负责。 */
 export function useCrashOverview(appId: Ref<string>, filters: Ref<CrashFilterForm>) {
-  /** 统计结果。 */
-  const overview = ref<CrashOverviewResponse | null>(null)
-  /** 趋势结果。 */
-  const trend = ref<CrashTrendResponse | null>(null)
-  /** 加载状态。 */
-  const loading = ref(false)
-  /** 错误提示。 */
-  const error = ref<string | null>(null)
+  /** 当前窗口统计。 */
+  const summary = createJankQueryRegion<CrashOverviewResponse>()
+  /** 当前窗口趋势。 */
+  const trend = createJankQueryRegion<CrashTrendResponse>()
 
-  /** 请求序号。 */
-  let requestToken = 0
-  /** 请求控制器。 */
-  let controller: AbortController | null = null
-
-  /** 切换条件时取消上一轮概述查询。 */
-  async function load() {
-    /** 当前序号。 */
-    const token = ++requestToken
-    controller?.abort()
-    controller = new AbortController()
-    overview.value = null
-    trend.value = null
-    error.value = null
-    loading.value = true
-
-    try {
-      /** 查询参数。 */
-      const requestFilters = toApiFilters(filters.value)
-      /** 本轮统计与趋势。 */
-      const [overviewResult, trendResult] = await Promise.all([
-        crashApi.overview(appId.value, requestFilters, controller.signal),
-        crashApi.trend(appId.value, requestFilters, filters.value.interval, controller.signal),
-      ])
-      if (token !== requestToken) {
-        return
-      }
-      overview.value = overviewResult
-      trend.value = trendResult
-      console.debug('[CrashOverview] 统计和趋势加载完成')
-    } catch (requestError) {
-      if (token === requestToken && !isAbortError(requestError)) {
-        console.warn('[CrashOverview] 统计或趋势加载失败')
-        error.value = errorMessage(requestError)
-      }
-    } finally {
-      if (token === requestToken) {
-        loading.value = false
-      }
-    }
+  /** 只重试当前统计。 */
+  function loadSummary() {
+    return summary.run(signal => crashApi.overview(appId.value, toApiFilters(filters.value), signal))
   }
 
-  onScopeDispose(() => {
-    requestToken++
-    controller?.abort()
-  })
+  /** 使用已提交粒度重试趋势。 */
+  function loadTrend() {
+    return trend.run(signal => crashApi.trend(appId.value, toApiFilters(filters.value), filters.value.interval, signal))
+  }
 
-  return { overview, trend, loading, error, load }
+  /** 切换窗口或离开时使旧结果失效。 */
+  function reset() {
+    summary.reset()
+    trend.reset()
+  }
+
+  /** 新窗口仅并发读取两区一次。 */
+  async function load() {
+    reset()
+    await Promise.all([loadSummary(), loadTrend()])
+    if (summary.error.value || trend.error.value) console.warn('[崩溃概述] 部分区域加载失败')
+    else if (summary.data.value && trend.data.value) console.debug('[崩溃概述] 统计和趋势加载完成')
+  }
+
+  onScopeDispose(reset)
+  return {
+    overview: summary.data, trend: trend.data, error: summary.error, trendError: trend.error,
+    summaryLoading: summary.loading, trendLoading: trend.loading,
+    loading: computed(() => summary.loading.value || trend.loading.value),
+    load, loadSummary, loadTrend, reset,
+  }
 }

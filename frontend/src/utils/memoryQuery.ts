@@ -1,3 +1,4 @@
+import { cleanDimension } from '../utils/memoryDimensions'
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type {
   MemoryInterval,
@@ -11,12 +12,12 @@ export const MEMORY_METRICS: readonly MemoryMetric[] = ['pss', 'vss', 'java_heap
 export const MEMORY_INTERVALS: readonly MemoryInterval[] = ['hour', 'day']
 export const MEMORY_PERCENTILES: readonly MemoryPercentile[] = ['p50', 'p90', 'p95', 'p99']
 const MEMORY_QUERY_KEYS = new Set([
-  'from', 'to', 'metric', 'interval', 'percentile', 'appVersion', 'osVersion', 'deviceModel', 'processName', 'scene', 'foreground',
+  'from', 'to', 'bucketStart', 'metric', 'interval', 'percentile', 'appVersion', 'osVersion', 'deviceModel', 'processName', 'scene', 'foreground',
 ])
 
 function queryValue(query: LocationQuery, key: string): string {
   const value = query[key]
-  return (Array.isArray(value) ? String(value[0] ?? '') : String(value ?? '')).trim()
+  return cleanDimension(Array.isArray(value) ? String(value[0] ?? '') : String(value ?? ''))
 }
 
 function recentRange(now: Date): { from: string; to: string } {
@@ -100,7 +101,8 @@ export function toMemoryApiFilters(filters: MemoryMetricFilterForm): MemoryMetri
     from: normalized.from, to: normalized.to, limit: 500, timeoutMs: 2_000,
   }
   for (const field of ['appVersion', 'osVersion', 'deviceModel', 'processName', 'scene'] as const) {
-    if (normalized[field].trim()) result[field] = normalized[field].trim()
+    // 各字段已经按各自规则规范化，再次 trim 会丢失 Unicode 空格。
+    if (normalized[field]) result[field] = normalized[field]
   }
   if (normalized.foreground) result.foreground = normalized.foreground === 'true'
   return result
@@ -109,8 +111,8 @@ export function toMemoryApiFilters(filters: MemoryMetricFilterForm): MemoryMetri
 export function normalizeMemoryMetricFilters(filters: MemoryMetricFilterForm): MemoryMetricFilterForm {
   return {
     ...filters,
-    appVersion: filters.appVersion.trim(), osVersion: filters.osVersion.trim(), deviceModel: filters.deviceModel.trim(),
-    processName: filters.processName.trim(), scene: filters.scene.trim(),
+    appVersion: cleanDimension(filters.appVersion), osVersion: filters.osVersion.trim(), deviceModel: cleanDimension(filters.deviceModel),
+    processName: cleanDimension(filters.processName), scene: filters.scene.trim(),
     foreground: filters.foreground === 'true' || filters.foreground === 'false' ? filters.foreground : '',
     metric: MEMORY_METRICS.includes(filters.metric) ? filters.metric : 'pss',
     interval: filters.interval === 'day' ? 'day' : 'hour',

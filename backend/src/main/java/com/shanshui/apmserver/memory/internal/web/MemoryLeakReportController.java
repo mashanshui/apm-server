@@ -5,7 +5,6 @@ import com.shanshui.apmserver.identity.api.AppKeyAuthentication;
 import com.shanshui.apmserver.identity.api.AuthenticatedApp;
 import com.shanshui.apmserver.memory.api.MemoryLeakIssuesResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportResponse;
-import com.shanshui.apmserver.memory.api.MemoryLeakReportDetailResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakReportsResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakTrendResponse;
 import com.shanshui.apmserver.memory.api.MemoryLeakQueries;
@@ -46,6 +45,8 @@ import java.util.UUID;
 @RestController
 @RequestMapping
 public class MemoryLeakReportController {
+    /** 最终 JSON 与数据库响应使用相同预算。 */
+    private final com.shanshui.apmserver.platform.api.QueryProperties budgets;
     private final AppKeyAuthentication authenticator;
     private final AppAccessControl accessControl;
     private final MemoryLeakReportIngestService ingestService;
@@ -53,9 +54,12 @@ public class MemoryLeakReportController {
     private final ObjectMapper objectMapper;
     private final com.shanshui.apmserver.memory.api.MemoryLeakReportConfiguration config;
 
+    /** 分别注入上传配置和查询预算。 */
     public MemoryLeakReportController(AppKeyAuthentication authenticator, AppAccessControl accessControl,
                                       MemoryLeakReportIngestService ingestService, MemoryLeakQueries queryService,
-                                      ObjectMapper objectMapper, com.shanshui.apmserver.memory.api.MemoryLeakReportConfiguration config) {
+                                      ObjectMapper objectMapper, com.shanshui.apmserver.memory.api.MemoryLeakReportConfiguration config,
+                                      com.shanshui.apmserver.platform.api.QueryProperties budgets) {
+        this.budgets = budgets;
         this.authenticator = authenticator; this.accessControl = accessControl; this.ingestService = ingestService; this.queryService = queryService; this.objectMapper = objectMapper; this.config = config;
     }
 
@@ -124,10 +128,21 @@ public class MemoryLeakReportController {
 
     /** 按应用和事件标识读取报告公开详情。 */
     @GetMapping("/api/v1/apps/{appId}/memory-leaks/reports/{eventId}")
-    public MemoryLeakReportDetailResponse report(@PathVariable UUID appId, @PathVariable String eventId,
-                                                 Authentication authentication) {
+    public ResponseEntity<byte[]> report(@PathVariable UUID appId, @PathVariable String eventId,
+                                         Authentication authentication) {
         accessControl.requireView(appId, authentication);
-        return queryService.report(appId, eventId);
+        // 在提交响应前完成序列化，避免超限时客户端收到半份正文。
+        var detail = queryService.report(appId, eventId);
+        var output = new LimitedJson(budgets.getMaxResponseBytes());
+        try {
+            objectMapper.writeValue(output, detail);
+        } catch (RuntimeException failure) {
+            if (!output.exceeded) throw failure;
+            throw new com.shanshui.apmserver.platform.api.QueryValidationException(
+                    "QUERY_RESOURCE_LIMIT", "报告详情超过响应上限", 422);
+        }
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .cacheControl(org.springframework.http.CacheControl.noStore()).body(output.toByteArray());
     }
 
     private void rejectEncoding(HttpServletRequest request) { if (request.getHeader("Content-Encoding") != null) throw new UnsupportedMediaTypeException("不支持压缩请求"); }
@@ -161,6 +176,37 @@ public class MemoryLeakReportController {
             throw ex;
         } catch (Exception ex) {
             throw new MemoryLeakReportValidationException(name + " JSON 无法解析", ex);
+        }
+    }
+
+    /** 写入前检查 UTF-8 编码后的实际字节数。 */
+    private static final class LimitedJson extends java.io.ByteArrayOutputStream {
+        /** 配置上限。 */
+        private final int maximum;
+        /** 区分编码异常与超限。 */
+        private boolean exceeded;
+
+        /** 使用本次请求的资源上限。 */
+        LimitedJson(int maximum) { this.maximum = maximum; }
+
+        /** 追加一段编码后的内容。 */
+        @Override public void write(byte[] bytes, int offset, int length) {
+            check(length);
+            super.write(bytes, offset, length);
+        }
+
+        /** 追加单个字节。 */
+        @Override public void write(int value) {
+            check(1);
+            super.write(value);
+        }
+
+        /** 通过剩余空间比较避免整数溢出。 */
+        private void check(int length) {
+            if (length > maximum - count) {
+                exceeded = true;
+                throw new IllegalStateException("报告响应超限");
+            }
         }
     }
 }

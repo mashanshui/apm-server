@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observationStyle, singleIndex, useTrendResize } from '../utils/trendDisplay'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
@@ -10,7 +11,9 @@ import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxi
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 /** 内存指标趋势图入参：指标类型、分位数与 UTC 分桶点位。 */
-const props = defineProps<{ metric: MemoryMetric; percentile: MemoryPercentile; points: MemoryTrendPoint[] }>()
+const emit = defineEmits<{ bucket: [point: MemoryTrendPoint] }>()
+/** 由父视图持有时间窗。 */
+const props = defineProps<{ metric: MemoryMetric; percentile: MemoryPercentile; points: MemoryTrendPoint[]; selectable?: boolean }>()
 /** ECharts 挂载容器引用。 */
 const element = ref<HTMLDivElement | null>(null)
 /** 当前图表实例。 */
@@ -19,7 +22,7 @@ let chart: echarts.ECharts | null = null
 /** 内存指标展示名称映射。 */
 const names: Record<MemoryMetric, string> = { pss: 'PSS', vss: 'VSS', java_heap: 'Java 堆' }
 /** 分位数对应的字节字段映射。 */
-const fields: Record<MemoryPercentile, keyof MemoryTrendPoint> = {
+const fields: Record<MemoryPercentile, `${MemoryPercentile}Bytes`> = {
   p50: 'p50Bytes', p90: 'p90Bytes', p95: 'p95Bytes', p99: 'p99Bytes',
 }
 
@@ -37,13 +40,17 @@ function render(): void {
   if (!chart) return
   /** 当前展示分位数对应的字段名。 */
   const field = fields[props.percentile]
+  /** 缺样时不使用占位值。 */
+  const values = props.points.map(point => point.runCount ? point[field] ?? null : null)
+  /** 唯一有效桶。 */
+  const single = props.points[singleIndex(values)]
   chart.setOption({
     animationDuration: 300,
-    grid: { top: 32, right: 24, bottom: 36, left: 64 },
+    grid: { top: single ? 80 : 32, right: 62, bottom: 36, left: 64 },
     tooltip: buildAxisTooltip({
       valueFormatter: (value: unknown) => value === null || value === undefined ? '—' : `${(Number(value) / 1_048_576).toFixed(2)} MiB`,
     }),
-    xAxis: buildCategoryXAxis(props.points.map((point) => formatUtcDate(point.bucketStart))),
+    xAxis: { ...buildCategoryXAxis(props.points.map((point) => formatUtcDate(point.bucketStart))), boundaryGap: true },
     yAxis: buildValueYAxis({
       name: 'MiB',
       axisLabel: {
@@ -55,14 +62,13 @@ function render(): void {
     series: [{
       name: `${names[props.metric]} ${props.percentile.toUpperCase()}`,
       type: 'line',
-      connectNulls: false,
+      ...observationStyle(values, single ? `${formatUtcDate(single.bucketStart)} UTC\n${(Number(single[field]) / 1048576).toFixed(2)} MiB · ${single.runCount} 次运行` : undefined),
       showSymbol: true,
-      symbol: 'circle',
-      symbolSize: 5,
+      cursor: props.selectable ? 'pointer' : 'default',
       lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
       itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 1.5 },
       areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.14)', 'rgba(14, 98, 208, 0.01)') },
-      data: props.points.map((point) => point[field] ?? null),
+      data: values,
     }],
   }, true)
   console.debug('[MemoryMetricTrendChart] 内存指标趋势图已渲染', { metric: props.metric, percentile: props.percentile, points: props.points.length })
@@ -71,16 +77,34 @@ function render(): void {
 /** 视口变化时同步调整图表尺寸。 */
 function resize(): void { chart?.resize() }
 
+useTrendResize(element, resize)
+
 onMounted(async () => {
   await nextTick()
   if (element.value) {
     chart = echarts.init(element.value)
+    // 整个时间桶可点击，无需精确命中折线上的标记。
+    if (props.selectable) chart.getZr().on('click', event => {
+      /** 限定绘图区，排除坐标标签和图外点击。 */
+      const pixel = [event.offsetX, event.offsetY]
+      if (!chart?.containPixel('grid', pixel)) return
+      /** 类目轴将点击位置映射为桶索引。 */
+      const index = chart.convertFromPixel({ xAxisIndex: 0 }, event.offsetX)
+      /** 与键盘选择使用相同的有效性检查。 */
+      const point = props.points[Number(index)]
+      if (point?.runCount && point[fields[props.percentile]] != null) emit('bucket', point)
+    })
     render()
-    window.addEventListener('resize', resize)
   }
 })
 watch(() => [props.metric, props.percentile, props.points], render, { deep: true })
-onBeforeUnmount(() => { window.removeEventListener('resize', resize); chart?.dispose(); chart = null })
+onBeforeUnmount(() => { chart?.dispose(); chart = null })
 </script>
 
-<template><div ref="element" class="chart metric-chart" role="img" :aria-label="`${metric} ${percentile} 内存趋势图，单位 MiB`" /></template>
+<template>
+  <div ref="element" class="chart metric-chart" role="img" :aria-label="`${metric} ${percentile} 内存趋势图，单位 MiB`" />
+</template>
+
+<style scoped>
+.metric-chart { width:auto; }
+</style>

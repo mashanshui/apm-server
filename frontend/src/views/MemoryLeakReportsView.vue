@@ -54,8 +54,9 @@ const issueCount = computed(() => query.issues.value?.total ?? 0)
 <template>
   <AppLayout :app-id="appId">
     <header class="page-header">
-      <div><h1>Java 内存泄漏</h1><p class="subtitle">按 SDK 报告聚合疑似问题，查看发生趋势和引用链。</p></div>
-      <div class="page-header-badges"><span class="badge badge-warning">SDK 报告的疑似问题</span><span v-if="query.issues.value" class="badge">数据源 · {{ query.issues.value.dataSource }}</span></div>
+      <div><h1>泄漏问题</h1><p class="subtitle">按 SDK 报告聚合疑似问题，查看发生趋势和引用链。</p></div>
+      <div class="page-header-badges">
+        <RouterLink class="button" :to="{ name: 'memory-leak-reports', params: {appId}, query: {...memoryLeakFiltersToQuery(filters), page: '1', signature: undefined, keyword: undefined} }">全部报告</RouterLink><span class="badge badge-warning">SDK 报告的疑似问题</span><span v-if="query.issues.value" class="badge">数据源 · {{ query.issues.value.dataSource }}</span></div>
     </header>
 
     <MemoryLeakFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate($event)" />

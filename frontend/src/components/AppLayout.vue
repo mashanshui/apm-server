@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { prepareTarget } from '../api/userAnalysis'
 /** 可独立关闭版本分析入口。 */
 const versionsEnabled = import.meta.env.VITE_VERSION_ANALYSIS !== 'false'
 import { parseAnrFilters, anrFiltersToQuery } from '../utils/anrQuery'
@@ -38,7 +39,7 @@ const anrQuery = computed(() => anrActive.value && route.query.from && route.que
 const anrActive = computed(() => String(route.name ?? '').startsWith('anr-'))
 /** 卡顿指标分析页面激活态。 */
 const jankSectionActive = computed(() => ['jank-metrics','jank-fps','jank-suspension','jank-overview'].includes(String(route.name)))
-/** 内存指标分析页面激活态。 */
+/** 运行峰值页面激活态。 */
 const memoryMetricsActive = computed(() => route.name === 'memory-metrics')
 /** 报告详情是否从指定问题进入。 */
 const reportFromIssue = computed(() => {
@@ -46,7 +47,7 @@ const reportFromIssue = computed(() => {
   const signature = route.query.issueSignature
   return Boolean(Array.isArray(signature) ? signature[0] : signature)
 })
-/** 内存泄漏问题与其报告详情的激活态。 */
+/** 泄漏问题与其报告详情的激活态。 */
 const memoryLeaksActive = computed(() => ['memory-leaks', 'memory-leak-issue-detail'].includes(String(route.name))
   || (route.name === 'memory-leak-report-detail' && reportFromIssue.value))
 /** 应用报告列表与其报告详情的激活态。 */
@@ -71,7 +72,7 @@ function expandActiveGroup() {
   if (anrActive.value) anrExpanded.value = true
   if (crashActive.value) crashExpanded.value = true
   if (jankSectionActive.value || jankIssuesActive.value) jankExpanded.value = true
-  if (memoryMetricsActive.value || memoryLeaksActive.value || memoryReportsActive.value) memoryExpanded.value = true
+  if (route.name === 'memory-overview' || memoryMetricsActive.value || memoryLeaksActive.value || memoryReportsActive.value) memoryExpanded.value = true
 }
 
 /** 旧事件链接和问题详情共用导航位置，切换上报时保留手动折叠状态。 */
@@ -99,11 +100,15 @@ function switchApp(event: Event) {
   /** 下拉框选中的目标应用 ID。 */
   const nextAppId = (event.target as HTMLSelectElement).value
   if (!nextAppId || nextAppId === props.appId) return
+  prepareTarget()
   apps.clearCurrent()
   /** 卡顿页面切换应用时的兼容跳转目标。 */
   const jankTarget = jankAppSwitchTarget(route.name, nextAppId, route.query)
   /** 最终路由跳转目标。 */
-  const target = anrActive.value
+  const target = String(route.name).startsWith('memory-')
+    ? { name: memoryLeaksActive.value ? 'memory-leaks' : memoryReportsActive.value ? 'memory-leak-reports'
+        : memoryMetricsActive.value ? 'memory-metrics' : 'memory-overview', params: { appId: nextAppId } }
+    : anrActive.value
     ? { name: 'anr-list', params: { appId: nextAppId } }
     : route.name === 'versions'
     ? { name: 'versions', params: { appId: nextAppId } }
@@ -123,6 +128,7 @@ function switchApp(event: Event) {
 /** 注销当前 Session 并清理应用上下文。 */
 async function logout() {
   try {
+    prepareTarget()
     await session.logout()
     console.info('[AppLayout] 用户已注销并准备跳转登录页')
   } finally {
@@ -250,7 +256,7 @@ async function logout() {
           <button
             type="button"
             class="nav-link nav-group-toggle"
-            :class="{ 'nav-group-active': memoryMetricsActive || memoryLeaksActive || memoryReportsActive }"
+            :class="{ 'nav-group-active': route.name === 'memory-overview' || memoryMetricsActive || memoryLeaksActive || memoryReportsActive }"
             :aria-expanded="memoryExpanded"
             aria-controls="memory-navigation"
             @click="toggleAnalysisGroup('memory')"
@@ -261,7 +267,7 @@ async function logout() {
                 <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
               </svg>
             </span>
-            <span>内存分析</span>
+            <span>内存</span>
             <span class="nav-group-chevron" :class="{ 'is-expanded': memoryExpanded }" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="m9 6 6 6-6 6" />
@@ -269,21 +275,23 @@ async function logout() {
             </span>
           </button>
           <div id="memory-navigation" v-show="memoryExpanded" class="nav-submenu">
+            <RouterLink class="nav-link" :class="{ 'router-link-active': route.name === 'memory-overview' }"
+              :to="{ name: 'memory-overview', params: { appId: props.appId } }">概述</RouterLink>
             <RouterLink
               class="nav-link"
               :class="{ 'router-link-active': memoryMetricsActive }"
               :to="{ name: 'memory-metrics', params: { appId: props.appId } }"
-            >内存指标分析</RouterLink>
+            >运行峰值</RouterLink>
             <RouterLink
               class="nav-link"
               :class="{ 'router-link-active': memoryLeaksActive }"
               :to="{ name: 'memory-leaks', params: { appId: props.appId } }"
-            >内存泄漏问题</RouterLink>
+            >泄漏问题</RouterLink>
             <RouterLink
               class="nav-link"
               :class="{ 'router-link-active': memoryReportsActive }"
               :to="{ name: 'memory-leak-reports', params: { appId: props.appId } }"
-            >内存报告列表</RouterLink>
+            >全部报告</RouterLink>
           </div>
           <RouterLink class="nav-link" :to="{ name: 'user-analysis', params: { appId: props.appId } }">
             <span class="nav-icon" aria-hidden="true">

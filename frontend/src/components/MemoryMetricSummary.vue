@@ -17,7 +17,7 @@ const cards = [
 
 /** 将有效字节数转换为 MiB，缺失保持占位。 */
 function value(raw: number | null): string {
-  return raw === null ? '—' : `${(raw / 1_048_576).toFixed(2)} MiB`
+  return raw === null ? '—' : `${(raw / 1_048_576).toFixed(2)}`
 }
 </script>
 
@@ -25,8 +25,8 @@ function value(raw: number | null): string {
   <div v-if="stats.status === 'no_data'" class="empty-state"><p>当前筛选范围没有 {{ labels[props.metric] }} 有效运行峰值</p></div>
   <div v-else class="memory-summary">
     <div class="memory-summary-heading"><div><h3>{{ labels[props.metric] }}</h3><p>按去重后的有效运行峰值计算</p></div><span class="badge">{{ stats.runCount }} 次有效运行</span></div>
-    <div class="stats-grid memory-stats-grid">
-      <section v-for="card in cards" :key="card.key" class="metric-stat"><span>{{ card.label }}</span><strong>{{ value(stats[card.key]) }}</strong></section>
+    <div class="stats-grid analysis-stats memory-stats-grid">
+      <section v-for="card in cards" :key="card.key" class="metric-stat" :class="{ 'primary-stat': card.key === 'p95Bytes' }"><span>{{ card.label }}</span><strong>{{ value(stats[card.key]) }}</strong></section>
     </div>
   </div>
 </template>

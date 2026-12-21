@@ -32,6 +32,8 @@
 
 成功返回 `items` 和可空 `nextCursor`，末页游标为空。每项包含 `type`、`eventId`、毫秒时间 `occurredAt` 和 `receivedAt`、`deviceId`、`sessionId`、`processId`、`appVersion`、`deviceModel` 与最多 160 字符的 `summary`。空身份不推断。内存泄漏按报告计，摘要只展示已知 KOOM 原因，其他值显示“内存泄漏报告”。性能汇总按源记录计，不再展开峰值或计入日聚合。
 
+memory_peak 摘要按同一运行展示 PSS、VSS 和 Java 堆的 MiB 值，缺项显示“—”，三项峰值可能不同时。memory_leak 的 reanalysis 标为历史堆重分析，进程身份只代表接收进程，原转储进程未知。
+
 列表按所选时间、类型和事件 ID 降序，时间线始终按发生时间、类型和事件 ID 升序。补传按原启动归组，翻页期间新到的早期记录需刷新。可按类型和事件 ID 回访 [Crash](crash-api.md)、[ANR](anr-api.md)、[卡顿](jank-server-api.md)和[内存报告](memory-leak-reports-api.md)详情。
 
 ## 错误处理

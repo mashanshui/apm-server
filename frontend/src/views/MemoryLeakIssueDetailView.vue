@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { memoryLeakApi } from '../api/memoryLeakApi'
+import type { MemoryLeakReportDetail } from '../types/memoryLeak'
+import { readMemorySource, saveMemorySource } from '../utils/memorySource'
+import CopyableValue from '../components/CopyableValue.vue'
+import MemoryTimelineButton from '../components/MemoryTimelineButton.vue'
+import { memoryReason } from '../utils/memoryLeakReport'
+import MemoryReportContent from '../components/MemoryReportContent.vue'
+import MemoryComparison from '../components/MemoryComparison.vue'
+import ReportListToggle from '../components/ReportListToggle.vue'
+import { ApiError } from '../api/http'
 import AppLayout from '../components/AppLayout.vue'
 import MemoryLeakFilterBar from '../components/MemoryLeakFilterBar.vue'
 import MemoryLeakPathChain from '../components/MemoryLeakPathChain.vue'
@@ -47,26 +56,191 @@ const issue = computed(() => summary.data.value?.items[0] ?? null)
 const reportPageCount = computed(() => Math.max(1, Math.ceil((reports.data.value?.total ?? 0) / reportPageSize)))
 /** 当前趋势是否有实际数据。 */
 const trendHasData = computed(() => trend.data.value?.status !== 'no_data' && Boolean(trend.data.value?.points.length))
-/** 返回问题列表时移除只属于报告分页的参数。 */
-const listQuery = computed<LocationQueryRaw>(() => {
-  /** 恢复列表时保留的公共查询参数。 */
-  const query: LocationQueryRaw = { ...route.query }
-  delete query.reportPage
-  delete query.issueSignature
-  return query
+/** 左栏与主导航独立。 */
+const expanded = ref(true)
+/** 固定入口与普通选择分开，普通选择必须通过当前页核验。 */
+const origin = computed(() => String(route.query.originEventId || ''))
+const current = createJankQueryRegion<MemoryLeakReportDetail>()
+const other = createJankQueryRegion<MemoryLeakReportDetail>()
+const candidates = createJankQueryRegion<MemoryLeakReportsResponse>()
+const comparing = ref(false)
+const candidatePage = ref(1)
+const visiblePage = computed(() => comparing.value ? candidatePage.value : reportPage.value)
+const listing = computed(() => comparing.value ? candidates : reports)
+const selected = ref('')
+const alternative = ref('')
+/** 展开后再挂载趋势，避免隐藏状态初始化零宽画布。 */
+const showTrend = ref(false)
+/** 优先使用已解析的原因，旧报告兼容原始快照中的触发原因。 */
+const historical = computed(() => {
+  /** KOOM 原始运行信息允许字段缺失。 */
+  const info = current.data.value?.report?.runningInfo
+  return (current.data.value?.dumpReason || (info && typeof info === 'object' && 'dumpReason' in info && info.dumpReason)) === 'reanalysis'
 })
-/** 返回问题列表的路由目标。 */
-const backToList = computed(() => ({ name: 'memory-leaks', params: { appId: appId.value }, query: listQuery.value }))
+const warning = ref('')
+const denied = ref(false)
+/** 路由来源只解析白名单，不能指定任意重定向。 */
+const source = computed(() => readMemorySource(route.query, appId.value))
+/** 原排行条件与详情当前筛选独立。 */
+const entry = computed(() => source.value.filters)
+const returnEvent = computed(() => String(route.query.returnEvent || origin.value))
+const backToList = computed(() => {
+  const params = { appId: appId.value }
+  const query = { ...entry.value }
+  if (returnEvent.value) return { name: 'memory-leak-report-detail', params: { ...params, eventId: returnEvent.value }, query }
+  if (query.source === 'overview') {
+    const { from, to, metric, appVersion, deviceModel, processName } = query
+    return { name: 'memory-overview', params, query: { from, to, metric, appVersion, deviceModel, processName } }
+  }
+  for (const key of ['reportPage','eventId','issueSignature','originEventId','source']) delete query[key]
+  return { name: 'memory-leaks', params, query }
+})
+const backLabel = computed(() => returnEvent.value ? '原报告' : entry.value.source === 'overview' ? '概述' : '问题列表')
+/** 终止对比时丢弃候选分页与第二份正文。 */
+function stopCompare() {
+  comparing.value = false
+  alternative.value = ''
+  candidates.reset()
+  other.reset()
+}
+/** 失权时撤销全部已授权数据。 */
+function clearAll() {
+  stopCompare()
+  selected.value = ''
+  warning.value = ''
+  for (const region of [current, reports, summary, trend]) region.reset()
+}
+/** 执行单份读取，绝不使用代表链代替选中的路径。 */
+async function readReport(id: string, compare = false) {
+  const region = compare ? other : current
+  const key = compare ? alternative : selected
+  if (key.value === id && (region.loading.value || region.data.value)) return
+  if (!compare) stopCompare()
+  region.reset()
+  key.value = id
+  warning.value = ''
+  const expected = signature.value
+  await region.run(signal => logged(compare ? '对比' : '正文', async () => {
+    const report = await memoryLeakApi.report(appId.value, id, signal)
+    if (report.eventId !== id || !report.paths.some(path => path.signature === expected)) {
+      throw new ApiError({ status: 409, message: '报告与当前问题签名不匹配' })
+    }
+    return report
+  }, signal))
+}
+/** 分页选择模式下保留原列表和当前正文。 */
+function comparePage(page: number) {
+  if (page < 1 || page > reportPageCount.value) return
+  comparing.value = true
+  expanded.value = true
+  candidatePage.value = page
+  if (page === reportPage.value) {
+    candidates.reset()
+    candidates.data.value = reports.data.value
+    return
+  }
+  candidates.reset()
+  const query = { ...toMemoryLeakApiFilters(filters.value), page, pageSize: reportPageSize }
+  void candidates.run(signal => logged('候选', () => memoryLeakApi.reports(appId.value, signature.value, query, signal), signal))
+}
+/** 只允许从可见列表选择，比较时禁止自身。 */
+function choose(id: string) {
+  if (!listing.value.data.value?.items.some(item => item.eventId === id)) return
+  if (comparing.value) {
+    if (id !== selected.value) void readReport(id, true)
+    return
+  }
+  if (id === selected.value) return
+  void router.push({ query: { ...route.query, originEventId: undefined, returnEvent: returnEvent.value || undefined, eventId: id } })
+}
+/** 只对本页成员发起请求。 */
+function selectMember() {
+  if (origin.value || !reports.data.value) return
+  const items = reports.data.value.items
+  const event = String(route.query.eventId || '')
+  if (!event && items.length) {
+    void router.replace({ query: { ...route.query, eventId: items[0].eventId,
+      entry: route.query.entry || saveMemorySource(route.query, appId.value) } })
+    void readReport(items[0].eventId)
+  } else if (event && items.some(row => row.eventId === event)) {
+    void readReport(event)
+  } else {
+    stopCompare()
+    current.reset()
+    selected.value = ''
+    warning.value = event ? '选中报告不在本页，请重新选择。' : ''
+  }
+}
+/** 路由刷新时固定样本优先直查，再按实际发生时间重建同组范围。 */
+async function restore() {
+  const group = JSON.stringify([appId.value,signature.value,origin.value])
+  if (denied.value && group === previousGroup) return
+  if (group !== previousGroup) {
+    previousGroup = group
+    previousScope = ''
+    denied.value = false
+    clearAll()
+  }
+  const next = parseMemoryLeakFilters(route.query)
+  if (origin.value) {
+    await readReport(origin.value)
+    if (group !== previousGroup || !current.data.value || current.data.value.eventId !== origin.value) return
+    const time = Date.parse(current.data.value.occurredAt)
+    const from = Date.parse(next.from)
+    const to = Date.parse(next.to)
+    const keep = route.query.from && route.query.to && from <= time && time < to && to - from <= 31 * 86400000
+    const window = keep ? { from: next.from, to: next.to } : {
+      from: new Date(Math.max(0,time - 86400000)).toISOString(), to: new Date(time + 86400000).toISOString() }
+    if (!keep) {
+      void router.replace({ query: { ...route.query, ...window } })
+      return
+    }
+    filters.value = parseMemoryLeakFilters({ ...window, trendMetric: route.query.trendMetric })
+  } else {
+    if (!route.query.from || !route.query.to) {
+      void router.replace({ query: { ...route.query, ...memoryLeakFiltersToQuery(next) } })
+      return
+    }
+    filters.value = next
+  }
+  const scope = JSON.stringify({ ...filters.value, trendMetric: undefined })
+  const page = reportPage.value
+  if (scope !== previousScope) {
+    previousScope = scope
+    previousPage = 0
+    summary.reset()
+    trend.reset()
+    void loadSummary()
+    void loadTrend()
+  }
+  if (page !== previousPage) {
+    previousPage = page
+    stopCompare()
+    reports.reset()
+    if (!origin.value) { current.reset(); selected.value = ''; warning.value = '' }
+    void loadReports()
+  } else selectMember()
+}
+/** 只在对应的查询条件变化时重读。 */
+let previousGroup = ''
+let previousScope = ''
+let previousPage = 0
 
 /** 为每个请求记录成功和失败，不记录报告内容。 */
-async function logged<T>(name: string, operation: () => Promise<T>): Promise<T> {
+async function logged<T>(name: string, operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
   try {
     /** 各区域的独立查询结果。 */
     const result = await operation()
     console.debug('[MemoryLeakIssueDetail] 查询完成', { region: name })
     return result
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) console.warn('[MemoryLeakIssueDetail] 查询失败', { region: name, error })
+    if (!signal.aborted) {
+      console.warn('[MemoryLeakIssueDetail] 查询失败', { region: name })
+      if (error instanceof ApiError && ([401,403].includes(error.status) || error.code === 'APP_NOT_FOUND')) {
+        denied.value = true
+        clearAll()
+      }
+    }
     throw error
   }
 }
@@ -75,76 +249,57 @@ async function logged<T>(name: string, operation: () => Promise<T>): Promise<T> 
 async function loadSummary(): Promise<void> {
   /** 摘要查询始终限定当前签名和一条记录。 */
   const query = { ...toMemoryLeakApiFilters(filters.value), signature: signature.value, page: 1, pageSize: 1 }
-  await summary.run((signal) => logged('摘要', () => memoryLeakApi.issues(appId.value, query, signal)))
+  await summary.run((signal) => logged('摘要', () => memoryLeakApi.issues(appId.value, query, signal), signal))
 }
 /** 加载单个签名的趋势。 */
 async function loadTrend(): Promise<void> {
   /** 趋势沿用公共筛选并限定当前签名。 */
   const query = { ...toMemoryLeakApiFilters(filters.value), signature: signature.value }
-  await trend.run((signal) => logged('趋势', () => memoryLeakApi.trend(appId.value, query, signal)))
+  await trend.run((signal) => logged('趋势', () => memoryLeakApi.trend(appId.value, query, signal), signal))
 }
 /** 加载该问题的报告分页，签名只放在路径中。 */
 async function loadReports(): Promise<void> {
   /** 报告列表使用单独的分页参数。 */
   const query = { ...toMemoryLeakApiFilters(filters.value), page: reportPage.value, pageSize: reportPageSize }
-  await reports.run((signal) => logged('报告', () => memoryLeakApi.reports(appId.value, signature.value, query, signal)))
+  const result = await reports.run((signal) => logged('报告', () => memoryLeakApi.reports(appId.value, signature.value, query, signal), signal))
+  if (result) selectMember()
 }
 /** 应用新的筛选并从第一页开始查看报告。 */
 function applyFilters(next: MemoryLeakFilterForm): void {
   void router.push({ name: 'memory-leak-issue-detail', params: { appId: appId.value, signature: signature.value },
-    query: { ...memoryLeakFiltersToQuery(next), reportPage: '1' } })
+    query: { ...memoryLeakFiltersToQuery(next), reportPage: '1',
+      entry: source.value.deviceExpired ? route.query.entry : saveMemorySource(entry.value, appId.value, next.anonymousDeviceId), returnEvent: returnEvent.value || undefined } })
 }
 /** 保存趋势指标选择。 */
 function selectMetric(metric: MemoryLeakTrendMetric): void {
   void router.push({ name: 'memory-leak-issue-detail', params: { appId: appId.value, signature: signature.value },
-    query: { ...route.query, trendMetric: metric } })
+    query: { ...route.query, entry: route.query.entry || saveMemorySource(route.query, appId.value), trendMetric: metric } })
 }
 /** 修改报告页码，保留原问题列表查询。 */
 function changeReportPage(page: number): void {
   if (page < 1) return
   /** 当当前页超过末页时，上一页直接回到最后一页。 */
   const targetPage = Math.min(page, reportPageCount.value)
+  if (comparing.value) { comparePage(targetPage); return }
   void router.push({ name: 'memory-leak-issue-detail', params: { appId: appId.value, signature: signature.value },
-    query: { ...route.query, reportPage: String(targetPage) } })
+    query: { ...route.query, eventId: undefined, reportPage: String(targetPage) } })
 }
 /** 构造报告详情链接及返回当前问题所需的上下文。 */
 function reportTarget(eventId: string) {
   return { name: 'memory-leak-report-detail', params: { appId: appId.value, eventId },
     query: { ...route.query, reportPage: String(reportPage.value), issueSignature: signature.value } }
 }
-/** 点击报告行或使用键盘打开报告详情。 */
-function openReport(eventId: string): void {
-  void router.push(reportTarget(eventId))
-}
-/** 复制问题签名。 */
-async function copySignature(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(signature.value)
-    console.debug('[MemoryLeakIssueDetail] 已复制问题签名')
-  } catch (error) {
-    console.warn('[MemoryLeakIssueDetail] 复制签名失败', error)
-  }
-}
-
-watch(() => route.fullPath, () => {
-  filters.value = parseMemoryLeakFilters(route.query)
-  // 深链接缺少时间时把默认时间固定到 URL，刷新与返回使用同一范围。
-  if (!route.query.from || !route.query.to) {
-    void router.replace({ name: 'memory-leak-issue-detail', params: { appId: appId.value, signature: signature.value },
-      query: { ...route.query, ...memoryLeakFiltersToQuery(filters.value) } })
-    return
-  }
-  summary.reset(); trend.reset(); reports.reset()
-  void Promise.all([loadSummary(), loadTrend(), loadReports()])
-}, { immediate: true })
-onBeforeUnmount(() => { summary.cancel(); trend.cancel(); reports.cancel() })
+watch(() => route.fullPath, restore, { immediate: true })
+onBeforeUnmount(clearAll)
 </script>
 
 <template>
   <AppLayout :app-id="appId">
-    <div class="breadcrumb"><RouterLink :to="backToList">Java 内存泄漏</RouterLink><span class="breadcrumb-separator">/</span><span>问题详情</span></div>
-    <header class="page-header"><div><h1>{{ issue?.leakClass || '内存泄漏问题详情' }}</h1><p class="subtitle">SDK 报告的疑似问题 <span v-if="issue?.leakReason">· {{ issue.leakReason }}</span></p><p class="issue-signature"><code>{{ signature }}</code><button class="link-button" type="button" @click="copySignature">复制签名</button></p></div><RouterLink class="button" :to="backToList">返回问题列表</RouterLink></header>
-    <MemoryLeakFilterBar :model-value="filters" :show-signature="false" :loading="summary.loading.value || trend.loading.value || reports.loading.value" @submit="applyFilters" />
+    <p v-if="denied" role="alert">应用访问权限已失效</p>
+    <template v-else>
+    <p v-if="source.deviceExpired" role="status" class="warning-state">原设备筛选已失效，返回后请重新选择设备。</p>
+    <div class="breadcrumb"><RouterLink :to="backToList">{{ backLabel }}</RouterLink><span class="breadcrumb-separator">/</span><span>问题详情</span></div>
+    <header class="page-header"><div><h1 :title="issue?.leakClass || ''">{{ issue?.leakClass?.split('.').pop() || '内存泄漏问题详情' }}</h1><details v-if="issue?.leakClass?.includes('.')"><summary>完整类名</summary>{{ issue.leakClass }}</details><p class="subtitle">SDK 报告的疑似问题 <span v-if="issue?.leakReason">· {{ issue.leakReason }}</span></p><p class="issue-signature"><code>{{ signature }}</code><CopyableValue button-only show-label label="签名" :value="signature" /></p></div><RouterLink class="button" :to="backToList">返回{{ backLabel }}</RouterLink></header>
     <section class="issue-region" aria-label="问题摘要">
       <StatusMessage v-if="summary.error.value" kind="error" :message="summary.error.value" @retry="loadSummary" />
       <StatusMessage v-else-if="summary.loading.value" kind="loading" message="正在加载问题摘要…" />
@@ -156,23 +311,83 @@ onBeforeUnmount(() => { summary.cancel(); trend.cancel(); reports.cancel() })
       </div></template>
       <StatusMessage v-else kind="empty" message="当前筛选范围没有该问题" />
     </section>
-    <section class="panel issue-region" aria-label="问题趋势"><div class="panel-header"><div><h2>问题趋势</h2><p>按当前问题及筛选范围统计</p></div><div class="segmented-control"><button type="button" :class="{ active: filters.trendMetric === 'occurrences' }" @click="selectMetric('occurrences')">发生次数</button><button type="button" :class="{ active: filters.trendMetric === 'affectedDevices' }" @click="selectMetric('affectedDevices')">影响设备</button></div></div>
-      <StatusMessage v-if="trend.error.value" kind="error" :message="trend.error.value" @retry="loadTrend" /><StatusMessage v-else-if="trend.loading.value" kind="loading" message="正在加载趋势…" /><MemoryLeakTrendChart v-else-if="trendHasData" :points="trend.data.value!.points" :metric="filters.trendMetric" /><StatusMessage v-else kind="empty" message="当前筛选范围没有趋势数据" />
+    <div class="issue-tools">
+      <details>
+        <summary>筛选报告 · {{ formatDateTime(filters.from) }} 至 {{ formatDateTime(filters.to) }}（本地，结束不含）</summary>
+        <MemoryLeakFilterBar :model-value="filters" :show-signature="false" :loading="summary.loading.value || trend.loading.value || reports.loading.value" @submit="applyFilters" />
+      </details>
+      <details aria-label="问题趋势" @toggle="showTrend = ($event.target as HTMLDetailsElement).open">
+        <summary>问题趋势（UTC）{{ trend.error.value ? ' · 加载失败' : '' }}</summary>
+        <section class="panel issue-region"><div class="panel-header"><div><h2>问题趋势</h2><p>按当前问题及筛选范围统计</p></div><div class="segmented-control"><button type="button" :class="{ active: filters.trendMetric === 'occurrences' }" @click="selectMetric('occurrences')">发生次数</button><button type="button" :class="{ active: filters.trendMetric === 'affectedDevices' }" @click="selectMetric('affectedDevices')">影响设备</button></div></div>
+      <StatusMessage v-if="trend.error.value" kind="error" :message="trend.error.value" @retry="loadTrend" /><StatusMessage v-else-if="trend.loading.value" kind="loading" message="正在加载趋势…" /><MemoryLeakTrendChart v-else-if="trendHasData && showTrend" :points="trend.data.value!.points" :metric="filters.trendMetric" /><StatusMessage v-else-if="!trendHasData" kind="empty" message="当前筛选范围没有趋势数据" />
     </section>
-    <section class="panel issue-region" aria-label="完整引用链"><div class="panel-header"><div><h2>完整引用链</h2><p>展示当前筛选范围内最近报告的代表路径</p></div></div>
-      <StatusMessage v-if="summary.error.value" kind="error" :message="summary.error.value" @retry="loadSummary" /><StatusMessage v-else-if="summary.loading.value" kind="loading" message="正在加载引用链…" /><MemoryLeakPathChain v-else-if="issue?.path.length" :path="issue.path" :package-name="packageName" /><StatusMessage v-else kind="empty" message="当前筛选范围没有引用链" />
-    </section>
-    <section class="panel issue-region" aria-label="关联报告"><div class="panel-header"><div><h2>关联报告</h2><p>每份报告仅显示一次，按发生时间倒序</p></div><span v-if="reports.data.value" class="badge">{{ formatNumber(reports.data.value.total) }} 份报告</span></div>
-      <StatusMessage v-if="reports.error.value" kind="error" :message="reports.error.value" @retry="loadReports" /><StatusMessage v-else-if="reports.loading.value" kind="loading" message="正在加载报告…" />
-      <template v-else><div v-if="reports.data.value?.items.length" class="table-wrap"><table class="data-table"><thead><tr><th>发生时间</th><th>版本</th><th>机型</th><th>厂商</th><th>SDK</th><th>页面</th><th>触发原因</th><th>进程名</th><th>操作</th></tr></thead><tbody><tr v-for="report in reports.data.value.items" :key="report.eventId" class="report-row" tabindex="0" @click="openReport(report.eventId)" @keydown.enter="openReport(report.eventId)"><td><RouterLink :to="reportTarget(report.eventId)" @click.stop>{{ formatDateTime(report.occurredAt) }}</RouterLink></td><td>{{ report.appVersion || '—' }}</td><td>{{ report.deviceModel || '—' }}</td><td>{{ report.manufacturer || '—' }}</td><td>{{ report.sdkInt ?? '—' }}</td><td>{{ report.scene || '—' }}</td><td>{{ report.dumpReason || '—' }}</td><td>{{ report.processName || '—' }}</td><td><RouterLink class="link-button" :to="reportTarget(report.eventId)" @click.stop>查看详情</RouterLink></td></tr></tbody></table></div><StatusMessage v-else kind="empty" message="当前页没有关联报告" />
-        <div v-if="reports.data.value?.total" class="pagination-bar"><span>第 {{ reportPage }} / {{ reportPageCount }} 页，共 {{ reports.data.value.total }} 份报告</span><div class="pagination-actions"><button class="button" type="button" :disabled="reportPage <= 1" @click="changeReportPage(reportPage - 1)">上一页</button><button class="button" type="button" :disabled="reportPage >= reportPageCount" @click="changeReportPage(reportPage + 1)">下一页</button></div></div>
-      </template>
-    </section>
+      </details>
+      <details aria-label="完整引用链">
+        <summary>代表引用链 · 最近报告 {{ formatDateTime(issue?.lastOccurredAt) }}（本地）</summary>
+        <MemoryLeakPathChain v-if="issue?.path.length" :path="issue.path" :package-name="packageName" />
+      </details>
+    </div>
+    <div class="workspace" :class="{ collapsed: !expanded }">
+      <section id="memory-group" v-show="expanded" class="panel samples" aria-label="关联报告">
+        <h2>{{ comparing ? '选择对比报告' : '同组报告' }} · {{ reports.data.value?.total ?? '—' }}</h2>
+        <StatusMessage v-if="listing.error.value" kind="error" :message="listing.error.value" @retry="comparing ? comparePage(candidatePage) : loadReports()" />
+        <StatusMessage v-else-if="listing.loading.value" kind="loading" message="正在加载报告…" />
+        <template v-else>
+          <div class="sample-scroll">
+            <button v-for="report in listing.data.value?.items" :key="report.eventId" type="button" class="report-row"
+              :aria-pressed="report.eventId === selected || report.eventId === alternative"
+              :disabled="comparing && report.eventId === selected" @click="choose(report.eventId)">
+              <strong>{{ formatDateTime(report.occurredAt) }}</strong> · {{ report.appVersion || '—' }}<br>
+              {{ report.deviceModel || '—' }} · {{ report.manufacturer || '—' }} · SDK {{ report.sdkInt ?? '—' }}<br>
+              {{ report.scene || '—' }} · <span :title="report.dumpReason || ''">{{ memoryReason(report.dumpReason) }}</span><br>
+              {{ report.processName || '—' }}
+            </button>
+          </div>
+          <p v-if="!listing.data.value?.items.length">当前页没有关联报告</p>
+          <div class="pagination-actions" v-if="reports.data.value?.total">
+            <button class="button" :disabled="visiblePage <= 1" @click="changeReportPage(visiblePage-1)">{{ visiblePage > reportPageCount ? '末页' : '上一页' }}</button>
+            第 {{ visiblePage }} / {{ reportPageCount }} 页
+            <button class="button" :disabled="visiblePage >= reportPageCount" @click="changeReportPage(visiblePage+1)">下一页</button>
+          </div>
+        </template>
+      </section>
+      <section class="panel evidence">
+        <ReportListToggle controls="memory-group" :expanded="expanded" @toggle="expanded = !expanded" />
+        <p v-if="origin" class="warning-state">原报告 · 核验发生时间后使用覆盖窗口，仅按当前签名查同组，已移除其他筛选。</p>
+        <p v-if="warning" role="alert">{{ warning }}</p>
+        <StatusMessage v-if="current.error.value" kind="error" :message="current.error.value" @retry="origin ? restore() : readReport(selected)" />
+        <StatusMessage v-else-if="current.loading.value" kind="loading" message="正在加载选中报告…" />
+        <template v-else-if="current.data.value">
+          <header class="sample-title"><strong>{{ formatDateTime(current.data.value.occurredAt) }} · {{ current.data.value.appVersion }} · {{ current.data.value.deviceModel || '—' }}</strong>
+            <RouterLink class="button" :to="reportTarget(selected)">查看独立报告</RouterLink>
+            <button v-if="(reports.data.value?.total ?? 0) > 1" class="button" @click="comparing ? stopCompare() : comparePage(reportPage)">{{ comparing ? '退出比较' : '选择另一份报告比较' }}</button>
+            <MemoryTimelineButton :app-id="appId" :anchor="current.data.value.occurredAt" :device="current.data.value.anonymousDeviceId"
+              :process="current.data.value.processId" :historical="historical" />
+          </header>
+          <p><code>{{ selected }}</code></p>
+          <StatusMessage v-if="other.error.value" kind="error" :message="other.error.value" @retry="readReport(alternative,true)" />
+          <p v-if="other.loading.value">正在加载对比报告…</p>
+          <MemoryComparison v-if="other.data.value" :key="alternative" :current="current.data.value" :other="other.data.value" :signature="signature" />
+          <MemoryReportContent :key="selected" :report="current.data.value" :app-id="appId" :source-signature="signature" embedded />
+        </template>
+        <p v-else-if="!warning">请从同组列表选择报告</p>
+      </section>
+    </div>
+    </template>
   </AppLayout>
 </template>
 
 <style scoped>
-.issue-region { margin-top: 16px; }
+.issue-region { margin-top: 10px; }
+.issue-tools { display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:14px; padding:12px 16px; background:white; border:1px solid #dde5ef; border-radius:10px; }
+.issue-tools details { min-width:0; }
+.issue-tools details[open] { width:100%; }
+.issue-tools summary { font-size:12px; color:#164f91; cursor:pointer; }
+.issue-tools summary + * { margin-top:12px; }
+.sample-title strong { flex-basis:100%; }
+.issue-stats .stat-card { padding:12px 16px; min-height:0; }
+.issue-signature { margin:6px 0; }
+.page-header h1 { overflow-wrap:anywhere; }
 .issue-signature { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; color: #65758a; }
 .issue-root { color: #53677e; font-size: 13px; }
 .issue-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -180,4 +395,13 @@ onBeforeUnmount(() => { summary.cancel(); trend.cancel(); reports.cancel() })
 .report-row { cursor: pointer; }
 @media (max-width: 900px) { .issue-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .issue-stats { grid-template-columns: 1fr; } }
+.workspace { display:grid; grid-template-columns:280px minmax(0,1fr); gap:14px; margin-top:16px; align-items:start; }
+.workspace.collapsed { grid-template-columns:minmax(0,1fr); }
+.samples { min-width:0; padding:14px; }
+.sample-scroll { max-height:68vh; overflow:auto; margin:12px 0; }
+.samples .report-row { width:100%; display:block; text-align:left; padding:12px; font-size:12px; line-height:1.7; overflow-wrap:anywhere; border:1px solid #e2e9f1; background:white; color:#465974; border-radius:8px; margin-bottom:7px; cursor:pointer; }
+.samples .report-row[aria-pressed=true] { border-color:#4987d5; background:#eef5ff; color:#154e96; }
+.sample-title,.pagination-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; }
+.evidence { position:relative; padding:20px 18px 20px 32px; min-width:0; overflow-wrap:anywhere; }
+.evidence :deep(.report-toggle) { top:36px; }
 </style>

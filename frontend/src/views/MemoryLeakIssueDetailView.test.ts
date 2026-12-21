@@ -1,5 +1,6 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/http'
 import MemoryLeakIssueDetailView from './MemoryLeakIssueDetailView.vue'
 
 /** 固定深链接包含原列表筛选与单独的报告页码。 */
@@ -8,7 +9,7 @@ const route = vi.hoisted(() => ({ params: { appId: 'app-1', signature: 'sig-a' }
   fullPath: '/apps/app-1/memory-leaks/issues/sig-a?reportPage=2' }))
 /** 记录导航与三个独立请求。 */
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
-const api = vi.hoisted(() => ({ issues: vi.fn(), trend: vi.fn(), reports: vi.fn() }))
+const api = vi.hoisted(() => ({ issues: vi.fn(), trend: vi.fn(), reports: vi.fn(), report: vi.fn() }))
 vi.mock('vue-router', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-router')>(), useRoute: () => route, useRouter: () => router }))
 vi.mock('../api/memoryLeakApi', () => ({ memoryLeakApi: api }))
 vi.mock('../stores/apps', () => ({ useAppStore: () => ({ apps: [{ appId: 'app-1', packageName: 'com.example' }] }) }))
@@ -25,6 +26,9 @@ describe('MemoryLeakIssueDetailView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     route.query.reportPage = '2'
+    for (const key of ['originEventId','eventId','anonymousDeviceId','entry']) Reflect.deleteProperty(route.query,key)
+    api.report.mockImplementation(async (_, id) => ({ eventId:id, occurredAt:'2026-01-01T12:00:00Z',
+      packageName:'com.example', anonymousDeviceId:null, sessionId:null, processId:null, paths:[{signature:'sig-a',path:[]}], report:{} }))
     api.issues.mockResolvedValue({ items: [{ signature: 'sig-a', leakClass: 'com.example.Widget', leakReason: 'Activity Leak', gcRoot: 'Thread',
       path: [{ reference: 'com.example.Widget', referenceType: 'instance' }], lastOccurredAt: '2026-01-01T12:00:00Z',
       occurrences: 3, occurrenceRatio: 1, affectedDevices: 2, deviceRatio: 1, versions: ['1.0'] }], total: 1 })
@@ -36,7 +40,8 @@ describe('MemoryLeakIssueDetailView', () => {
   it('不显示签名筛选后的占比，趋势失败时仍显示报告并恢复 URL 查询', async () => {
     const wrapper = render()
     await flushPromises()
-    expect(wrapper.text()).toContain('com.example.Widget')
+    expect(wrapper.get('h1').text()).toBe('Widget')
+    expect(wrapper.get('h1').attributes('title')).toBe('com.example.Widget')
     expect(wrapper.text()).toContain('3')
     expect(wrapper.text()).not.toContain('100%')
     expect(wrapper.text()).not.toContain('100.0%')
@@ -49,14 +54,118 @@ describe('MemoryLeakIssueDetailView', () => {
     expect(back?.props('to')).toEqual(expect.objectContaining({ name: 'memory-leaks', query: expect.objectContaining({ page: '3', keyword: 'Widget' }) }))
     expect((back?.props('to') as { query: Record<string, string> }).query.reportPage).toBeUndefined()
     await wrapper.get('.report-row').trigger('click')
-    expect(router.push).toHaveBeenCalledWith(expect.objectContaining({ name: 'memory-leak-report-detail', params: { appId: 'app-1', eventId: 'event-1' },
+    expect(router.push).not.toHaveBeenCalled()
+    expect(router.replace).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({eventId:'event-1'}) }))
+    expect(api.report).toHaveBeenCalledTimes(1)
+    const link = wrapper.findAllComponents(RouterLinkStub).find(item => item.text() === '查看独立报告')
+    expect(link?.props('to')).toEqual(expect.objectContaining({ name: 'memory-leak-report-detail', params: { appId: 'app-1', eventId: 'event-1' },
       query: expect.objectContaining({ reportPage: '2', issueSignature: 'sig-a', page: '3' }) }))
   })
 
+  it('默认选样后返回第 3 页保留原设备，来源参数不重复携带设备', async () => {
+    /** 用现有的设备筛选进入问题详情。 */
+    const device = 'c'.repeat(64)
+    Object.assign(route.query, { anonymousDeviceId: device })
+    const first = render()
+    await flushPromises()
+    /** 模拟 Vue Router 在自动选中首条后恢复详情。 */
+    const selected = router.replace.mock.calls[0][0].query
+    expect(selected.entry).not.toContain(device)
+    first.unmount()
+    Object.assign(route.query, selected)
+    const detail = render()
+    await flushPromises()
+    /** 页面上的实际返回链接。 */
+    const back = detail.findAllComponents(RouterLinkStub).find(link => link.text() === '返回问题列表')
+    expect(back?.props('to')).toMatchObject({ query: { page: '3', anonymousDeviceId: device } })
+    detail.unmount()
+  })
+
+  it('普通移页不越过当前页读取正文', async () => {
+    Object.assign(route.query,{eventId:'missing'})
+    const view = render()
+    await flushPromises()
+    expect(view.text()).toContain('选中报告不在本页')
+    expect(api.report).not.toHaveBeenCalled()
+  })
+  it('固定事件先直查，移除冲突条件并保留原样本', async () => {
+    Object.assign(route.query,{originEventId:'pinned',reportPage:'1'})
+    const view = render()
+    await flushPromises()
+    expect(api.report).toHaveBeenCalledTimes(1)
+    expect(api.report.mock.invocationCallOrder[0]).toBeLessThan(api.reports.mock.invocationCallOrder[0])
+    expect(api.reports.mock.calls[0][2].keyword).toBeUndefined()
+    expect(view.get('.evidence').text()).toContain('pinned')
+    expect(api.reports).toHaveBeenCalledTimes(1)
+  })
+  it('固定报告不匹配时禁止回退其他样本', async () => {
+    Object.assign(route.query,{originEventId:'another'})
+    api.report.mockResolvedValue({eventId:'another',paths:[]})
+    const view = render()
+    await flushPromises()
+    expect(view.text()).toContain('签名不匹配')
+    expect(api.reports).not.toHaveBeenCalled()
+  })
+  it('选择不同报告才读取第二份，重复点击不会追加查询', async () => {
+    route.query.reportPage='1'
+    api.reports.mockResolvedValue({total:2,items:[{eventId:'event-1'},{eventId:'event-2'}]})
+    const view = render()
+    await flushPromises()
+    await view.get('.sample-title button.button').trigger('click')
+    expect(api.report).toHaveBeenCalledTimes(1)
+    expect(view.get('.report-row').attributes('disabled')).toBeDefined()
+    await view.findAll('.report-row')[1].trigger('click')
+    await view.findAll('.report-row')[1].trigger('click')
+    await flushPromises()
+    expect(api.report).toHaveBeenCalledTimes(2)
+    expect(view.text()).toContain('节点字段一致')
+  })
+
+  it('对比读取失败保留原样本，失权清除所有证据',async()=>{
+    route.query.reportPage='1'
+    api.reports.mockResolvedValue({total:2,items:[{eventId:'one'},{eventId:'two'}]})
+    const view=render()
+    await flushPromises()
+    await view.get('.sample-title button.button').trigger('click')
+    api.report.mockRejectedValueOnce(new ApiError({status:422,message:'报告超限'}))
+      .mockRejectedValueOnce(new ApiError({status:404,code:'APP_NOT_FOUND',message:'失权'}))
+    await view.findAll('.report-row')[1].trigger('click')
+    await flushPromises()
+    expect(view.get('.evidence').text()).toContain('one')
+    expect(view.text()).toContain('报告超限')
+    await view.get('.evidence .error-state button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('权限已失效')
+    expect(view.find('.evidence').exists()).toBe(false)
+  })
+  it('退出比较后忽略候选页的迟到正文',async()=>{
+    route.query.reportPage='1'
+    api.reports.mockResolvedValueOnce({total:21,items:[{eventId:'one'}]}).mockResolvedValueOnce({total:21,items:[{eventId:'two'}]})
+    const view=render()
+    await flushPromises()
+    await view.get('.sample-title button.button').trigger('click')
+    await view.findAll('.pagination-actions button')[1].trigger('click')
+    await flushPromises()
+    expect(api.report).toHaveBeenCalledTimes(1)
+    let finish!: (data:unknown)=>void
+    api.report.mockReturnValueOnce(new Promise(resolve=>{finish=resolve}))
+    await view.get('.report-row').trigger('click')
+    await view.get('.sample-title button.button').trigger('click')
+    finish({eventId:'two',paths:[{signature:'sig-a',path:[]}]})
+    await flushPromises()
+    expect(view.find('.comparison').exists()).toBe(false)
+    expect(view.get('.evidence').text()).toContain('one')
+    expect(view.text()).toContain('第 1 / 2 页')
+  })
   it('趋势重试独立恢复，不重置报告列表', async () => {
     api.trend.mockRejectedValueOnce(new Error('失败')).mockResolvedValueOnce({ status: 'ok', points: [{ bucketStart: '2026-01-01T00:00:00Z', occurrenceCount: 1, affectedDeviceCount: 1 }] })
     const wrapper = render()
     await flushPromises()
+    /** 收起时不挂载图表，展开后再恢复绘制。 */
+    const trend = wrapper.get<HTMLDetailsElement>('details[aria-label="问题趋势"]')
+    expect(trend.element.open).toBe(false)
+    trend.element.open = true
+    await trend.trigger('toggle')
     await wrapper.get('[aria-label="问题趋势"] .error-state button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('趋势图')

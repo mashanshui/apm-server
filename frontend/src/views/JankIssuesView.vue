@@ -126,7 +126,7 @@ const overviewRange = computed(() =>
           @retry="query.loadOverview"
         />
         <StatusMessage v-else-if="query.overviewLoading.value" kind="loading" message="正在加载卡顿总览…" />
-        <div v-else-if="stats && stats.status !== 'no_data'" class="stats-grid jank-stats-grid">
+        <div v-else-if="stats && stats.status !== 'no_data'" class="stats-grid analysis-stats jank-stats-grid">
           <StatCard
             label="卡顿事件"
             :value="formatNumber(stats.jankEvents)"

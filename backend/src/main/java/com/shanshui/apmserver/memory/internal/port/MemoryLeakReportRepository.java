@@ -21,4 +21,9 @@ public interface MemoryLeakReportRepository {
     /** 返回当前报告事实引用的附件路径；存储不可用时应抛出存储异常。 */
     Set<String> findAttachmentPaths();
     String dataSource();
+
+    /** 交互读取可应用单独的预算，上传查重仍走原路径。 */
+    default Optional<MemoryLeakReport> detail(UUID appId, UUID eventId) {
+        return findByEventId(appId, eventId);
+    }
 }

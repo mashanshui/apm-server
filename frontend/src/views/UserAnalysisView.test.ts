@@ -2,7 +2,7 @@ import { RouterLinkStub, enableAutoUnmount, flushPromises, mount } from '@vue/te
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { routerKey } from 'vue-router'
-import { requestJson } from '../api/http'
+import { ApiError, requestJson } from '../api/http'
 import { prepareTarget, takeTarget } from '../api/userAnalysis'
 import EventIdentityFields from '../components/EventIdentityFields.vue'
 import UserAnalysisView from './UserAnalysisView.vue'
@@ -10,7 +10,7 @@ import UserAnalysisView from './UserAnalysisView.vue'
 /** 可变应用上下文。 */
 const route = reactive({ params: { appId: 'one' } })
 vi.mock('vue-router', async (original) => ({ ...await original<typeof import('vue-router')>(), useRoute: () => route }))
-vi.mock('../api/http', () => ({ requestJson: vi.fn(), errorMessage: () => '读取失败' }))
+vi.mock('../api/http', async original => ({ ...await original<typeof import('../api/http')>(), requestJson: vi.fn(), errorMessage: () => '读取失败' }))
 enableAutoUnmount(afterEach)
 /** 测试身份。 */
 const device = 'a'.repeat(64)
@@ -26,9 +26,129 @@ function body() {
 }
 describe('用户分析', () => {
   beforeEach(() => {
+    history.replaceState(null, '')
     route.params.appId = 'one'
     prepareTarget()
     vi.mocked(requestJson).mockReset().mockResolvedValue({ items: [], nextCursor: null })
+  })
+  it('组合入口保留毫秒，读取末页前不推断缺失', async () => {
+    const processId = '11111111-1111-4111-8111-111111111111'
+    const occurredAt = '2026-12-01T00:00:00.123Z'
+    prepareTarget({ appId:'one', occurredAt, deviceId:device, processId, historical:true })
+    vi.mocked(requestJson).mockResolvedValueOnce({ items:[{...item,type:'memory_leak'}], nextCursor:'more' })
+    const view = page()
+    await flushPromises()
+    expect(body()).toMatchObject({ view:'timeline', deviceId:device, processId, timeField:'occurredAt',
+      types:['memory_peak','memory_leak'], from:Date.parse(occurredAt)-86400000, to:Date.parse(occurredAt)+86400000 })
+    expect(body()).not.toHaveProperty('sessionId')
+    expect(view.text()).not.toContain('独立采样')
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('未查到运行峰值')
+    expect(view.text()).toContain('接收进程')
+    await view.get('.device input').setValue('')
+    expect(view.text()).not.toContain('独立采样')
+  })
+  it('续查失败保留已有报告，重试命中峰值后不显示缺失',async()=>{
+    prepareTarget({appId:'one',deviceId:device,processId:'11111111-1111-4111-8111-111111111111',
+      occurredAt:'2026-12-01T00:00:00Z',historical:false})
+    vi.mocked(requestJson).mockResolvedValueOnce({items:[{...item,type:'memory_leak',summary:'已有报告'}],nextCursor:'next'})
+      .mockRejectedValueOnce(new Error()).mockResolvedValueOnce({items:[{...item,type:'memory_peak',summary:'峰值样本'}],nextCursor:null})
+    const view=page()
+    await flushPromises()
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('已有报告')
+    expect(view.text()).toContain('读取失败')
+    expect(view.text()).not.toContain('独立采样')
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('峰值样本')
+    expect(view.text()).not.toContain('独立采样')
+  })
+  it('区分无报告、存储模式不可用和权限失效',async()=>{
+    prepareTarget({appId:'one',deviceId:device,processId:'11111111-1111-4111-8111-111111111111',
+      occurredAt:'2026-12-01T00:00:00Z',historical:false})
+    vi.mocked(requestJson).mockResolvedValueOnce({items:[{...item,type:'memory_peak'}],nextCursor:null})
+      .mockRejectedValueOnce(new ApiError({status:404,message:'缺少路由'}))
+      .mockRejectedValueOnce(new ApiError({status:404,code:'APP_NOT_FOUND',message:'无访问权'}))
+    const view=page()
+    await flushPromises()
+    expect(view.text()).toContain('未查到泄漏报告')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.text()).toContain('当前存储模式不支持')
+    expect(view.text()).not.toContain('独立采样')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.text()).not.toContain('当前存储模式不支持')
+  })
+  /** 游标过期后保留已读信息，重新查询不能再携带旧游标。 */
+  it('续页失效后明确提示并从首页恢复', async () => {
+    vi.mocked(requestJson).mockResolvedValueOnce({ items: [item], nextCursor: 'old' })
+      .mockRejectedValueOnce(new ApiError({ status: 400, code: 'INVALID_USER_ANALYSIS', message: '游标无效' }))
+    /** 先读取一批，再模拟服务端游标失效。 */
+    const view = page()
+    await flushPromises()
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('结果不完整')
+    expect(view.text()).toContain('59 FPS')
+    await view.get('.ua-results > button').trigger('click')
+    await flushPromises()
+    expect(body().cursor).toBeNull()
+    expect(view.text()).toContain('暂无数据')
+  })
+  /** 编辑时间类型不会改变既有列表的排序提示。 */
+  it('区分已提交的接收时间和草稿中的发生时间', async () => {
+    /** 当前列表。 */
+    const view = page()
+    await flushPromises()
+    await view.get('select').setValue('occurredAt')
+    expect(view.text()).toContain('按接收时间降序')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.text()).toContain('按发生时间降序')
+    expect(body().timeField).toBe('occurredAt')
+  })
+  /** 表单外的查询入口也必须执行设备摘要校验。 */
+  it('非法设备摘要不能通过切换标签或重试提交', async () => {
+    vi.mocked(requestJson).mockRejectedValueOnce(new Error())
+    /** 首次失败后修改设备草稿。 */
+    const view = page()
+    await flushPromises()
+    await view.get('.device input').setValue('bad')
+    await view.findAll('nav button')[1].trigger('click')
+    await view.get('.ua-results > button').trigger('click')
+    expect(requestJson).toHaveBeenCalledTimes(1)
+    expect(view.get('nav button').attributes('aria-pressed')).toBe('true')
+  })
+  /** 详情来源与敏感身份隔离。 */
+  it.each([false, true])('返回恢复已查询条件，含身份时等待重新输入 %s', async sensitive => {
+    vi.mocked(requestJson).mockResolvedValue({ items: [{ ...item, type: 'anr' }], nextCursor: null })
+    /** 模拟一次成功查询，再编辑未提交的时间字段。 */
+    const view = page()
+    await flushPromises()
+    await view.get('select').setValue('occurredAt')
+    await view.findAll('input[type=checkbox]')[0].setValue(false)
+    if (sensitive) await view.get('.device input').setValue(device)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    /** 已提交的绝对窗口。 */
+    const query = body()
+    await view.get('select').setValue('receivedAt')
+    await view.get('router-link-stub').trigger('click')
+    expect(history.state.analysisQuery.timeField).toBe('occurredAt')
+    expect(JSON.stringify(history.state)).not.toContain(device)
+    view.unmount()
+    /** 模拟浏览器回到来源记录。 */
+    const restored = page()
+    await flushPromises()
+    expect(restored.get('select').element.value).toBe('occurredAt')
+    expect(restored.get('.types summary').text()).toContain('5/9')
+    expect(requestJson).toHaveBeenCalledTimes(sensitive ? 2 : 3)
+    if (sensitive) expect(restored.text()).toContain('重新输入原身份条件')
+    else expect(body()).toEqual(query)
   })
   /** 两类崩溃都通过事件标识直达现场。 */
   it.each(['java_crash', 'native_crash'])('从 %s 打开指定崩溃详情', async type => {
@@ -135,4 +255,14 @@ describe('用户分析', () => {
     expect(takeTarget('one')).toMatchObject({ field: 'processId', value: 'same' })
     expect(takeTarget('one')).toBeUndefined()
   })
+})
+
+/** 连续跳转时，较早的取消不能清空后续目标。 */
+it('按发起次序隔离取消回调', () => {
+  /** 第一次待消费身份。 */
+  const cancel = prepareTarget({ appId: 'one', field: 'sessionId', value: 'first', occurredAt: '2026-01-01T00:00:00Z' })
+  prepareTarget({ appId: 'one', field: 'sessionId', value: 'second', occurredAt: '2026-01-01T00:00:00Z' })
+  cancel()
+  expect(takeTarget('one')?.appId).toBe('one')
+  expect(takeTarget('one')).toBeUndefined()
 })

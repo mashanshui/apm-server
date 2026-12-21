@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MemoryMetricsView from './MemoryMetricsView.vue'
 
-const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
+const routerMock = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 const routeMock = vi.hoisted(() => ({ params: { appId: 'demo' }, query: {}, fullPath: '/apps/demo/memory-metrics' }))
 const composableMock = vi.hoisted(() => ({ use: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => routeMock, useRouter: () => routerMock }))
@@ -24,7 +24,7 @@ describe('MemoryMetricsView', () => {
   it('仅展示三个内存页签和统计趋势，不出现 FD、32/64 或多维下钻入口', async () => {
     const wrapper = mount(MemoryMetricsView, { global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' }, MemoryMetricFilterBar: { template: '<div />' },
-      MemoryMetricTrendChart: { template: '<div />' },
+      MemoryRunsPanel: true, MemoryMetricTrendChart: { template: '<div />' },
     } } })
     expect(wrapper.findAll('.memory-tabs button')).toHaveLength(3)
     expect(wrapper.text()).toContain('PSS')

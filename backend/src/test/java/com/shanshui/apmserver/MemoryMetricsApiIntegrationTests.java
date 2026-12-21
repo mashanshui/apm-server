@@ -101,10 +101,21 @@ class MemoryMetricsApiIntegrationTests extends AppIngestApiTestSupport {
                 .andExpect(status().isUnauthorized());
 
         MockHttpSession session = loginAndCreateDemoApp();
+        // 相同会话边界及固定的最长时间窗。
+        String runs = path.replace("/summary", "/runs");
+        mockMvc.perform(MockMvcRequestBuilders.get(runs).header("X-App-Key", appKey())).andExpect(status().isUnauthorized());
+        mockMvc.perform(MockMvcRequestBuilders.get(runs).param("from", "2026-01-01T00:00:00Z")
+                        .param("to", "2026-02-01T00:00:00Z").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("no_data"))
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "no-store"));
+        mockMvc.perform(MockMvcRequestBuilders.get(runs).param("from", "2026-01-01T00:00:00Z")
+                        .param("to", "2026-02-01T00:00:00.001Z").session(session)).andExpect(status().isBadRequest());
         mockMvc.perform(MockMvcRequestBuilders.get(path).param("bitness", "64").session(session))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_FILTER"));
         memberRepository.deleteAll();
+        mockMvc.perform(MockMvcRequestBuilders.get(runs).session(session)).andExpect(status().isNotFound());
         mockMvc.perform(MockMvcRequestBuilders.get(path).session(session))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("APP_NOT_FOUND"));

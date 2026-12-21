@@ -20,3 +20,23 @@ it('只改算法时保留毫秒精度和洛杉矶夏令时回拨后第二个 01:
   expect(wrapper.emitted('submit')?.[1][0]).toMatchObject({ from: range.from, to: new Date(local).toISOString() })
   wrapper.unmount()
 })
+
+/** 还原条件和折叠草稿不触发查询，加载期间拒绝重复提交。 */
+it('恢复高级条件，折叠不丢草稿且仅提交一次', async () => {
+  /** 带有高级条件的入口。 */
+  const modelValue = parseJankMetricFilters({ channel: 'demo' })
+  /** 真实表单和原生折叠控件。 */
+  const wrapper = mount(JankMetricFilterBar, { props: { modelValue } })
+  /** 当前筛选区。 */
+  const panel = wrapper.get('details').element as HTMLDetailsElement
+  expect(panel.open).toBe(true)
+  await wrapper.get('#metric-channel').setValue('edited')
+  panel.open = false
+  expect(wrapper.emitted('submit')).toBeUndefined()
+  await wrapper.get('form').trigger('submit')
+  await wrapper.setProps({ loading: true })
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('submit')).toHaveLength(1)
+  expect(wrapper.emitted('submit')?.[0][0]).toMatchObject({ channel: 'edited' })
+  wrapper.unmount()
+})

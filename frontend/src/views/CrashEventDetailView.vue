@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AnalysisReturn from '../components/AnalysisReturn.vue'
+import CopyableValue from '../components/CopyableValue.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import CrashReports from '../components/CrashReports.vue'
@@ -212,12 +214,15 @@ onBeforeUnmount(() => {
     <template v-else>
       <header class="issue-heading">
         <h1>问题详情</h1>
-        <code :title="fingerprint">{{ fingerprint }}</code>
-        <RouterLink v-if="origin && !origin.paging" class="button" :to="overviewTarget">返回概述</RouterLink>
-        <RouterLink v-else class="button" :to="listTarget">返回问题列表</RouterLink>
+        <code>{{ fingerprint }}</code>
+        <CopyableValue button-only label="指纹" :value="fingerprint" />
+        <AnalysisReturn :app-id="appId">
+          <RouterLink v-if="origin && !origin.paging" class="button" :to="overviewTarget">返回概述</RouterLink>
+          <RouterLink v-else class="button" :to="listTarget">返回问题列表</RouterLink>
+        </AnalysisReturn>
       </header>
       <details v-if="fingerprint" class="issue-filter">
-        <summary>筛选上报　{{ formatDateTime(filters.from) }} — {{ formatDateTime(filters.to) }}</summary>
+        <summary>筛选上报（本地，结束不含）　{{ formatDateTime(filters.from) }} — {{ formatDateTime(filters.to) }}</summary>
         <FilterBar :model-value="filters" fixed-issue hide-interval @submit="applyFilters" />
       </details>
       <section class="panel crash-workspace" :class="{ split: expanded && fingerprint }">
@@ -248,16 +253,11 @@ onBeforeUnmount(() => {
               {{ symbolicationReason(event.symbolicationReason) }}，已保留脱敏原始异常链；上传新的 mapping 可触发重试。
             </div>
 
-            <section class="panel detail-card" style="margin-bottom: 20px">
-              <div class="panel-header" style="padding: 0 0 17px">
-                <div>
-                  <h2>错误详情</h2>
-                  <p>App {{ event.appId }} · 包名 {{ event.packageName }}</p>
-                </div>
-                <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">
-                  {{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}
-                </span>
-              </div>
+            <details class="panel detail-card event-context" :key="appId + eventId">
+              <summary>错误详情 · {{ formatDateTime(event.occurredAt) }} · {{ event.appVersion }} · {{ event.exceptionType || event.crashKind }}
+                <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</span>
+              </summary>
+              <p>App {{ event.appId }} · 包名 {{ event.packageName }}</p>
               <dl class="meta-grid">
                 <div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.occurredAt) }}</dd></div>
                 <div class="meta-item"><dt>接收时间</dt><dd>{{ formatDateTime(event.receivedAt) }}</dd></div>
@@ -268,13 +268,13 @@ onBeforeUnmount(() => {
                 <div class="meta-item"><dt>渠道 / 环境</dt><dd>{{ event.channel || '—' }} / {{ event.environment || '—' }}</dd></div>
                 <div class="meta-item"><dt>Android / 设备</dt><dd>{{ event.osVersion || '—' }} / {{ event.deviceModel || '—' }}</dd></div>
                 <div class="meta-item"><dt>网络类型</dt><dd>{{ event.networkType || '—' }}</dd></div>
-                <div class="meta-item"><dt>指纹</dt><dd class="fingerprint" :title="event.fingerprint">{{ event.fingerprint }}</dd></div>
-                <div class="meta-item"><dt>事件 ID</dt><dd>{{ eventId }}</dd></div>
+                <div class="meta-item"><dt>指纹</dt><dd>{{ event.fingerprint }}</dd></div>
+                <div class="meta-item"><dt>事件 ID</dt><dd>{{ eventId }} <CopyableValue button-only label="事件 ID" :value="eventId" /></dd></div>
                 <div class="meta-item"><dt>指纹版本</dt><dd>{{ event.fingerprintVersion || '—' }}</dd></div>
                 <template v-if="event.crashKind === 'jvm'">
                   <div class="meta-item"><dt>符号表版本</dt><dd>{{ event.symbolFileRevision ? `revision ${event.symbolFileRevision}` : '—' }}</dd></div>
                   <div class="meta-item"><dt>实际符号表 ID</dt><dd>{{ event.symbolFileId ?? '—' }}</dd></div>
-                  <div class="meta-item"><dt>实际 SHA-256</dt><dd class="fingerprint">{{ event.symbolFileSha256 ?? '—' }}</dd></div>
+                  <div class="meta-item"><dt>实际 SHA-256</dt><dd>{{ event.symbolFileSha256 ?? '—' }}</dd></div>
                   <div class="meta-item"><dt>处理时间</dt><dd>{{ event.processedAt ? formatDateTime(event.processedAt) : '—' }}</dd></div>
                   <div class="meta-item"><dt>处理原因</dt><dd>{{ symbolicationReason(event.symbolicationReason) }}</dd></div>
                 </template>
@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
                 :session-id="event.sessionId"
                 :process-id="event.processId"
               />
-            </section>
+            </details>
 
             <div v-if="event.diagnostics?.coreTruncation?.truncated" class="notice notice-warning">{{ event.crashKind === 'native' ? '主崩溃信息' : '主异常' }}在设备端因大小限制被裁剪，以下堆栈可能不完整。</div>
             <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="crash-detail" />
@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .issue-heading { display: flex; align-items: center; gap: 16px; }
 .issue-heading h1, .issue-heading .button { flex-shrink: 0; margin: 0; }
-.issue-heading code { flex: 1; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
+.issue-heading code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
 .issue-filter { margin: 8px 0 16px; font-size: 13px; color: var(--muted-strong); }
 .issue-filter summary { cursor: pointer; width: fit-content; padding: 4px 0; }
 .crash-workspace {

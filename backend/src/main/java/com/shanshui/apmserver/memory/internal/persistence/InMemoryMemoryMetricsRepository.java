@@ -1,5 +1,7 @@
 package com.shanshui.apmserver.memory.internal.persistence;
 
+import com.shanshui.apmserver.memory.internal.domain.MemoryDimensions;
+import com.shanshui.apmserver.memory.api.MemoryRunsResponse;
 import com.shanshui.apmserver.memory.api.MemoryMetricStats;
 import com.shanshui.apmserver.memory.internal.application.MemoryStatistics;
 import com.shanshui.apmserver.memory.internal.domain.MemoryEvent;
@@ -71,19 +73,25 @@ public class InMemoryMemoryMetricsRepository implements MemoryEventRepository, M
         return Optional.ofNullable(events.get(key(appId, eventId)));
     }
 
+    /** 在同一写入锁下统计三个独立分母。 */
     @Override
-    public MemoryMetricStats queryPss(MemoryQueryFilter filter) {
-        return stats(filter, "pss");
+    public synchronized Summary summary(MemoryQueryFilter filter) {
+        return new Summary(stats(filter, "pss"), stats(filter, "vss"), stats(filter, "java_heap"));
     }
 
+    /** 验证模式复现持久库排序。 */
     @Override
-    public MemoryMetricStats queryVss(MemoryQueryFilter filter) {
-        return stats(filter, "vss");
-    }
-
-    @Override
-    public MemoryMetricStats queryJavaHeap(MemoryQueryFilter filter) {
-        return stats(filter, "java_heap");
+    public List<MemoryRunsResponse.Item> runs(MemoryQueryFilter filter, String metric) {
+        ensureAvailable();
+        return filtered(filter, metric).stream().sorted(Comparator.comparing(extractor(metric)).reversed()
+                .thenComparing(MemoryEvent::occurredAt, Comparator.reverseOrder()).thenComparing(MemoryEvent::eventId))
+                .limit(20).map(event -> {
+                    var peak = selected(event, metric);
+                    return new MemoryRunsResponse.Item(event.eventId(), event.appVersion(), event.deviceModel(),
+                            event.processName(), event.metadata().anonymousDeviceId(), event.processId(),
+                            event.occurredAt(), Instant.ofEpochMilli(peak.occurredAt()), peak.bytes(),
+                            peak.scene(), peak.foreground());
+                }).toList();
     }
 
     @Override
@@ -134,23 +142,30 @@ public class InMemoryMemoryMetricsRepository implements MemoryEventRepository, M
                     || !event.occurredAt().isBefore(filter.to())) {
                 continue;
             }
-            if (!matches(filter.appVersion(), event.appVersion())
+            if (!MemoryDimensions.matches(filter.appVersion(), filter.dimensions().version(),
+                            event.appVersion(), event.dimensions().version())
                     || !matches(filter.osVersion(), event.osVersion())
-                    || !matches(filter.deviceModel(), event.deviceModel())
-                    || !matches(filter.processName(), event.processName())
+                    || !MemoryDimensions.matches(filter.deviceModel(), filter.dimensions().model(),
+                            event.deviceModel(), event.dimensions().model())
+                    || !matches(filter.processName(), MemoryDimensions.normalized(event.processName()))
                     ) {
                 continue;
             }
-            var peak = switch (metric) {
-                case "pss" -> event.payload().pss();
-                case "vss" -> event.payload().vss();
-                case "java_heap" -> event.payload().javaHeap();
-                default -> throw new IllegalArgumentException("未知内存指标");
-            };
+            var peak = selected(event, metric);
             if (peak != null && matches(filter.scene(), peak.scene())
                     && (filter.foreground() == null || filter.foreground().equals(peak.foreground()))) result.add(event);
         }
         return result;
+    }
+
+    /** 单项取值与上下文保持一致。 */
+    private com.shanshui.apmserver.memory.api.MemoryPeak selected(MemoryEvent event, String metric) {
+        return switch (metric) {
+            case "pss" -> event.payload().pss();
+            case "vss" -> event.payload().vss();
+            case "java_heap" -> event.payload().javaHeap();
+            default -> throw new IllegalArgumentException("未知内存指标");
+        };
     }
 
     private boolean matches(String expected, String actual) {

@@ -4,7 +4,11 @@ import com.shanshui.apmserver.memory.api.MemoryPeakSummaryPayload;
 import com.shanshui.apmserver.telemetry.api.EventMetadata;
 
 /** 内存领域内部保存的事件，公共元数据与内存载荷保持分离。 */
-public record MemoryEvent(EventMetadata metadata, MemoryPeakSummaryPayload payload) {
+public record MemoryEvent(EventMetadata metadata, MemoryPeakSummaryPayload payload, MemoryDimensions dimensions) {
+    /** 兼容没有摘要的历史记录和直接构造的查询。 */
+    public MemoryEvent(EventMetadata metadata, MemoryPeakSummaryPayload payload) {
+        this(metadata, payload, new MemoryDimensions(null, null));
+    }
 
     public java.util.UUID appId() { return metadata.appId(); }
 

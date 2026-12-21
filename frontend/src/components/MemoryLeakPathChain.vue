@@ -3,9 +3,9 @@ import { computed, ref } from 'vue'
 import type { MemoryLeakPathNode } from '../types/memoryLeak'
 
 /** 接收 SDK 原始顺序的引用节点和当前应用包名。 */
-const props = withDefaults(defineProps<{ path: MemoryLeakPathNode[]; packageName?: string | null }>(), { packageName: null })
+const props = withDefaults(defineProps<{ path: MemoryLeakPathNode[]; highlight?: number; packageName?: string | null }>(), { packageName: null })
 /** 长链默认收起中间节点。 */
-const expanded = ref(false)
+const expanded = ref((props.highlight ?? -1) >= 0)
 /** 最近复制成功的节点序号。 */
 const copiedIndex = ref<number | null>(null)
 /** 节点保留原始序号，便于折叠后标注起点和终点。 */
@@ -48,7 +48,7 @@ async function copyNode(node: MemoryLeakPathNode, index: number): Promise<void> 
       <li v-if="hiddenCount && index === path.length - 2" class="chain-collapsed">
         <button type="button" class="link-button" @click="expanded = true">展开中间 {{ hiddenCount }} 个节点</button>
       </li>
-      <li class="chain-node" :class="{ 'chain-start': index === 0, 'chain-end': index === path.length - 1, 'chain-app': isAppNode(node) }">
+      <li class="chain-node" :class="{ 'difference': highlight === index, 'chain-start': index === 0, 'chain-end': index === path.length - 1, 'chain-app': isAppNode(node) }">
         <span class="chain-index">{{ index + 1 }}</span>
         <div class="chain-content">
           <div class="chain-heading"><span v-if="index === 0" class="chain-marker">GC Root 起点</span><span v-if="index === path.length - 1" class="chain-marker">疑似泄漏对象</span><span class="chain-type" :class="`chain-type-${referenceStyle(node.referenceType)}`">{{ node.referenceType || '未知类型' }}</span></div>
@@ -81,4 +81,5 @@ async function copyNode(node: MemoryLeakPathNode, index: number): Promise<void> 
 .chain-copy { align-self: flex-start; white-space: nowrap; }
 .chain-collapsed { padding: 8px 12px 8px 30px; color: #64748b; }
 .chain-empty { color: #64748b; }
+.chain-node.difference { outline:2px solid #dc8b1d; background:#fff8e6; }
 </style>
