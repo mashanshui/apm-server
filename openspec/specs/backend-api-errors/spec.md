@@ -10,7 +10,7 @@
 
 已通过相应安全过滤链并进入 MVC 处理的请求，因 JSON 正文缺失或不可解析、参数类型错误、缺少必填参数/请求头/part、字段校验或方法参数校验失败时，系统 MUST 返回 JSON 错误对象，包含 `code`、`message`、`retryable`、`requestId`、`errors`、`timestamp`。requestId 沿用平台当前可空约定；错误响应 MUST NOT 是空正文或默认 HTML 页面。
 
-正文解析和类型解码错误 MUST 使用 `400 INVALID_REQUEST_BODY`；路径、查询或请求头类型错误及必填项缺失 MUST 使用 `400 INVALID_PARAMETER`；已解码后的 Bean/方法参数校验失败 MUST 使用 `400 VALIDATION_FAILED`。不支持的 HTTP 方法 MUST 返回 `405 METHOD_NOT_ALLOWED` 并保留 Allow 头；不支持的媒体类型 MUST 返回 `415 UNSUPPORTED_MEDIA_TYPE`。这些错误的 retryable MUST 为 false。
+正文解析和类型解码错误 MUST 使用 `400 INVALID_REQUEST_BODY`；路径、查询或请求头类型错误及必填项缺失 MUST 使用 `400 INVALID_PARAMETER`；已解码后的 Bean/方法参数校验失败 MUST 使用 `400 VALIDATION_FAILED`。上述错误及 HTTP 方法、媒体类型错误的 retryable MUST 为 false。
 
 #### Scenario: 非法 UUID 和非数字分页
 - **WHEN** 已认证请求携带非法 appId UUID，或将 limit/page/size 设为非数字文本
@@ -30,7 +30,9 @@
 
 #### Scenario: 方法和媒体类型错误
 - **WHEN** 已通过鉴权的请求对现有路由使用不支持的 HTTP 方法或媒体类型
-- **THEN** 分别返回带 Allow 头的 405 或 415，均使用统一 JSON 错误结构
+- **THEN** 使用统一 JSON 错误结构，retryable 为 false
+- **AND** 不支持的 HTTP 方法 MUST 返回 `405 METHOD_NOT_ALLOWED` 并保留 Allow 头
+- **AND** 不支持的媒体类型 MUST 返回 `415 UNSUPPORTED_MEDIA_TYPE`
 
 ### Requirement: 错误响应保持安全和既有业务语义
 

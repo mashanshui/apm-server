@@ -82,7 +82,7 @@
 - **THEN** 恢复进入前的筛选与时间窗，不将 A 自动填为列表筛选条件
 
 ### Requirement: Crash 事件详情和堆栈展示
-前端 MUST 展示单事件的应用、发生/接收时间、版本、构建、渠道、环境、系统、设备、会话、异常类型、当前指纹和持久化还原状态。JVM 主异常详情 MUST 只解析当前 stack 契约：pending/failed 为脱敏原始异常链，symbolicated 为完整还原输出；删除原始/实时还原双份切换及 raw_only、rawCrash、symbolicatedStackText 的旧版解析和展示分支。MUST 安全呈现完整原因链、内联和多候选，并展示失败原因、处理时间及实际符号表来源。mapping 删除后，已成功结果仍可查看；状态不得解释为所有帧都被正确还原。管理员 MUST 可从未完成 JVM 事件进入带 appVersion、mapping 类型及原 buildId 的管理入口；管理员可清空上传表单中的构建以登记版本默认 mapping。不支持的响应格式 MUST 显示协议错误，不猜测或转换为旧视图。
+前端 MUST 展示单事件的应用、发生/接收时间、版本、构建、渠道、环境、系统、设备、会话、异常类型、当前指纹和持久化还原状态。JVM 主异常详情 MUST 只解析当前 stack 契约：pending/failed 为脱敏原始异常链，symbolicated 为完整还原输出；删除原始/实时还原双份切换及 raw_only、rawCrash、symbolicatedStackText 的旧版解析和展示分支。MUST 安全呈现完整原因链、内联和多候选，并展示失败原因、处理时间及实际符号表来源。mapping 删除后，已成功结果仍可查看；状态不得解释为所有帧都被正确还原。管理员 MUST 可从未完成 JVM 事件进入带 appVersion、mapping 类型及原 buildId 的管理入口；不支持的响应格式 MUST 显示协议错误，不猜测或转换为旧视图。
 
 详情 MUST 增加独立诊断区域，显示崩溃线程、其他线程及各自当前堆栈、日志、内存、文件描述符和运行环境；MUST 保持主异常与辅助线程状态分开，不能将“主异常已还原”解释为诊断完整或所有线程已还原。
 
@@ -109,6 +109,7 @@
 #### Scenario: 从 JVM 事件上传准确版本
 - **WHEN** 管理员从 appVersion=2.0、buildId=release 的未成功事件进入符号表页
 - **THEN** 预填两个原值并选择 mapping 类型，不使用当前其他版本、最近上传记录或文件修订号代替应用版本
+- **AND** 管理员可清空上传表单中的构建以登记版本默认 mapping
 
 ### Requirement: 浏览器请求的项目范围与凭据安全
 

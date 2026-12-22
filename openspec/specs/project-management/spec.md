@@ -56,8 +56,7 @@
 
 ### Requirement: 按角色查看和修改应用基础信息
 
-系统 MUST 允许所有应用成员查看只读 `appId`、只读 `packageName`、显示名称、描述、当前用户角色、创建时间和更新时间。只有 `Owner` 与 `Admin` MUST 能修改显示名称和描述；`appId` 与 `packageName` MUST 对所有角色保持只读；`Developer` 与 `Viewer` MUST 看到只读状态，且服务端必须独立拒绝其修改请求。
-
+系统 MUST 允许所有应用成员查看只读 `appId`、只读 `packageName`、显示名称、描述、当前用户角色、创建时间和更新时间。只有 `Owner` 与 `Admin` MUST 能修改显示名称和描述；`appId` 与 `packageName` MUST 对所有角色保持只读。
 
 `PATCH /api/v1/apps/{appId}` MUST 按字段存在性执行部分更新：缺失 name 或 description MUST 保留对应原值；显式提交的 name MUST 为去除首尾空白后长度 1～100 的字符串，null、空白或错误类型 MUST 返回 400；description MUST 接受字符串或 null，null 及去除首尾空白后的空字符串表示清空，非空长度不得超过 500。未知字段和身份字段 MUST 拒绝。所有提交字段 MUST 校验成功后在同一事务中保存，任一字段非法不得部分更新。空对象或规范化后与当前值相同的请求 MUST 返回当前应用，且不改变 updatedAt，仍须执行修改权限与 CSRF 校验。
 
@@ -65,6 +64,12 @@
 
 - **WHEN** 应用 `Owner` 提交合法的新显示名称或描述
 - **THEN** 系统保存变更、更新修改时间并向页面返回明确的成功反馈，`appId`、`packageName` 和 App Key 保持不变
+
+#### Scenario: 只读成员查看应用设置
+
+- **WHEN** `Developer` 或 `Viewer` 查看应用基础信息
+- **THEN** 页面 MUST 显示只读状态
+- **AND** 即使绕过页面限制，服务端也 MUST 独立拒绝其修改请求
 
 #### Scenario: Viewer 尝试修改项目
 
