@@ -26,7 +26,7 @@
 | 卡顿接收 | [卡顿压缩包解析与落库 API](stack-artifact-api.md) | `.rheajank.zip`、应用 Key、服务端派生质量、幂等和错误语义 |
 | 内存指标 | [内存指标上传与查询 API](memory-metrics-api.md) | PSS、VSS、Java 堆运行峰值补报、概览、高峰值运行、趋势、筛选、统计和错误语义 |
 | 内存异常 | [内存泄漏报告 API](memory-leak-reports-api.md) | multipart 的 metadata/report 文件、可选 HPROF 保存、问题聚合、趋势及报告列表/详情；不解析 HPROF |
-| Android 符号表 | [Android 符号表管理 API](symbol-api.md) | 版本默认/专用 mapping、SO ZIP 原子批次、数据库分页、条件替换/删除及版本本轮进度 |
+| Android 符号表 | [Android 符号表管理 API](symbol-api.md) | 版本默认/专用 mapping、SO ZIP 原子批次、版本总览及明细分页、旧记录清理、条件替换/删除和 JVM/Native 双进度 |
 
 ## 文档边界
 

@@ -64,7 +64,9 @@ public class SymbolManagementService {
 
     /** 全部过滤在数据库执行；游标同时绑定应用与完整筛选。 */
     public SymbolFilePage list(UUID appId, String type, String version, String scope, String build,
-                               String abi, String elfId, String cursor, Integer limit) {
+                               String abi, String elfId, Boolean unversioned, String cursor, Integer limit) {
+        /** 是否只查询历史无版本 mapping。 */
+        boolean legacyOnly = Boolean.TRUE.equals(unversioned);
         /** 显式类型及其适用字段。 */
         String selectedType = type == null ? "" : type;
         if (!java.util.Set.of("", "MAPPING", "NATIVE_SO").contains(selectedType)) {
@@ -75,7 +77,8 @@ public class SymbolManagementService {
         if (scope != null && !java.util.Set.of("default", "build").contains(scope)) {
             throw new SymbolValidationException("INVALID_MAPPING_SCOPE", "mapping 范围无效", 400);
         }
-        if (("NATIVE_SO".equals(selectedType) && (build != null || scope != null))
+        if ((legacyOnly && (version != null || "NATIVE_SO".equals(selectedType) || scope != null || abi != null || elfId != null))
+                || ("NATIVE_SO".equals(selectedType) && (build != null || scope != null))
                 || ("MAPPING".equals(selectedType) && (abi != null || elfId != null))
                 || ("default".equals(scope) && build != null)
                 || ((build != null || scope != null) && (abi != null || elfId != null))) {
@@ -91,7 +94,7 @@ public class SymbolManagementService {
         int pageSize = limit == null ? DEFAULT_PAGE_SIZE : limit;
         if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) throw new SymbolValidationException("INVALID_LIMIT", "分页大小无效", 400);
         String binding = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-                java.util.Arrays.stream(new String[]{appId.toString(), selectedType, version, scope, build, abi, elfId})
+                java.util.Arrays.stream(new String[]{appId.toString(), selectedType, version, scope, build, abi, elfId, legacyOnly ? "unversioned" : null})
                         .map(value -> value == null ? "-" : value.length() + ":" + value)
                         .collect(java.util.stream.Collectors.joining("|")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         SymbolFileEntity after = null;
@@ -109,7 +112,12 @@ public class SymbolManagementService {
             var conditions = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
             conditions.add(cb.equal(root.get("appId"), appId));
             conditions.add(cb.isNull(root.get("deletedAt")));
-            if (!selectedType.isEmpty()) conditions.add(cb.equal(root.get("symbolType"), selectedType));
+            if (legacyOnly) {
+                conditions.add(cb.isNull(root.get("appVersion")));
+                conditions.add(cb.equal(root.get("symbolType"), "MAPPING"));
+            } else if (!selectedType.isEmpty()) {
+                conditions.add(cb.equal(root.get("symbolType"), selectedType));
+            }
             if (version != null) conditions.add(cb.equal(root.get("appVersion"), version));
             if (build != null) conditions.add(cb.equal(root.get("buildId"), build));
             if (scope != null) {
@@ -129,9 +137,13 @@ public class SymbolManagementService {
                     .limit(pageSize + 1).all());
             boolean more = rows.size() > pageSize;
             var page = more ? rows.subList(0, pageSize) : rows;
+            log.info("符号文件明细查询完成：返回数={} 仅旧无版本={} 仍有下一页={}", page.size(), legacyOnly, more);
             return new SymbolFilePage(appId, page.stream().map(SymbolFileEntity::metadata).toList(),
                     more ? binding + "." + page.getLast().getSymbolId() : null);
-        } catch (DataAccessException failure) { throw new SymbolStoreUnavailableException(failure); }
+        } catch (DataAccessException failure) {
+            log.warn("符号文件明细查询失败：数据库不可用");
+            throw new SymbolStoreUnavailableException(failure);
+        }
     }
 
     /** 首次注册单份 mapping，重复字节按幂等成功处理。 */
@@ -297,17 +309,6 @@ public class SymbolManagementService {
             log.info("符号文件条件删除已完成，来源与审计已保留");
         }
         catch (DataAccessException failure) { throw new SymbolStoreUnavailableException(failure); }
-    }
-
-    /** 进度仅查询当前符号表及对应构建任务，删除身份不再提供轮询。 */
-    public Object progress(UUID appId, UUID symbolId,
-            com.shanshui.apmserver.crash.api.CrashSymbolicationWork work) {
-        SymbolFileEntity current = findById(appId, symbolId);
-        if (current.getAppVersion() == null) {
-            throw new SymbolValidationException("SYMBOL_PROGRESS_NOT_APPLICABLE", "无版本登记不适用还原进度", 422);
-        }
-        return "NATIVE_SO".equals(current.getSymbolType()) ? work.nativeProgress(appId, current.getAppVersion())
-                : work.progress(appId, current.getAppVersion());
     }
 
     /** 逐文件有界检查当前引用，不加载所有历史元数据；数据库不可用时保留文件。 */

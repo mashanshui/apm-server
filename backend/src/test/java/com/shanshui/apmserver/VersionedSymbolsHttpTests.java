@@ -165,9 +165,9 @@ class VersionedSymbolsHttpTests {
         assertEquals(defaultId, detail(app, "http-fallback").path("symbolFileId").asText());
         var items = mapper.readTree(saved.body()).path("items");
         String soId = items.get(0).path("symbolId").asText();
-        var nativeProgress = json("GET", route + "/" + soId + "/crash-symbolication", null, true);
-        assertEquals(200, nativeProgress.statusCode());
-        assertEquals("native", mapper.readTree(nativeProgress.body()).path("crashKind").asText());
+        var versionProgress = json("GET", "/api/v1/apps/" + app + "/symbol-versions/progress?appVersion=3.2.0", null, true);
+        assertEquals(200, versionProgress.statusCode());
+        assertEquals("native", mapper.readTree(versionProgress.body()).path("native").path("crashKind").asText());
         assertEquals(204, json("DELETE", route + "/" + soId + "?expectedRevision=1", null, true).statusCode());
         assertEquals(nativeBefore, detail(app, "http-native"));
         var tokenResponse = json("POST", "/api/v1/apps/" + app + "/query-tokens", "{\"name\":\"symbols-validation\",\"expiresInDays\":30}", true);

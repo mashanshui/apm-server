@@ -168,17 +168,103 @@ class SymbolApiIntegrationTests extends AppIngestApiTestSupport {
         assertEquals("abcd", byId.get(nativeId.toString()).path("elfBuildId").asString());
         assertTrue(byId.get(legacyId.toString()).path("appVersion").isNull());
         assertTrue(byId.get(legacyId.toString()).path("mappingScope").isNull());
+        // 旧无版本筛选只返回 appVersion 为空的 mapping，并拒绝互斥参数与跨筛选游标。
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/{appId}/symbols", appId())
+                        .param("unversioned", "true").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].symbolId").value(legacyId.toString()));
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/{appId}/symbols", appId())
+                        .param("unversioned", "true").param("appVersion", "1.0").session(session))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/{appId}/symbols", appId())
+                        .param("unversioned", "true").param("type", "NATIVE_SO").session(session))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** 版本聚合总览按 PostgreSQL 分组返回完整覆盖汇总、游标分页及旧无版本计数。 */
+    @Test
+    void listsSymbolVersionSummariesWithHavingFiltersAndKeysetPagination() throws Exception {
+        MockHttpSession owner = login("test@example.com", "Test-password-123!");
+        MockHttpSession viewer = createMemberAndLogin(appId(), AppRole.VIEWER, "version-viewer");
+        Instant t1 = Instant.parse("2026-11-10T10:00:00Z");
+        Instant t2 = Instant.parse("2026-11-14T10:00:00Z");
+        // 版本 1.1 同时拥有默认/专用 mapping 与双 ABI SO，且与 1.2 共享最新更新时间以验证版本号稳定排序。
+        insertSymbolMetadata(UUID.randomUUID(), "MAPPING", "1.1", null, null, null, t1);
+        insertSymbolMetadata(UUID.randomUUID(), "MAPPING", "1.1", "build-a", null, null, t2);
+        insertSymbolMetadata(UUID.randomUUID(), "NATIVE_SO", "1.1", null, "arm64-v8a", "aabb", t2);
+        insertSymbolMetadata(UUID.randomUUID(), "NATIVE_SO", "1.1", null, "armeabi-v7a", "ccdd", t1);
+        insertSymbolMetadata(UUID.randomUUID(), "NATIVE_SO", "1.2", null, "x86_64", "eeff", t2);
+        insertSymbolMetadata(UUID.randomUUID(), "MAPPING", "1.0", null, null, null, t1);
+        insertSymbolMetadata(UUID.randomUUID(), "MAPPING", null, "legacy-1", null, null, t2);
+
+        String versionsRoute = "/api/v1/apps/" + appId() + "/symbol-versions";
+        mockMvc.perform(MockMvcRequestBuilders.get(versionsRoute)).andExpect(status().isUnauthorized());
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + UUID.randomUUID() + "/symbol-versions").session(owner))
+                .andExpect(status().isNotFound());
+
+        MvcResult firstPage = mockMvc.perform(MockMvcRequestBuilders.get(versionsRoute)
+                        .param("limit", "2").session(viewer))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.legacyUnversionedCount").value(1))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].appVersion").value("1.2"))
+                .andExpect(jsonPath("$.items[0].mappingCount").value(0))
+                .andExpect(jsonPath("$.items[0].nativeSoCount").value(1))
+                .andExpect(jsonPath("$.items[1].appVersion").value("1.1"))
+                .andExpect(jsonPath("$.items[1].hasDefaultMapping").value(true))
+                .andExpect(jsonPath("$.items[1].buildMappingCount").value(1))
+                .andExpect(jsonPath("$.items[1].mappingCount").value(2))
+                .andExpect(jsonPath("$.items[1].nativeSoCount").value(2))
+                .andExpect(jsonPath("$.items[1].nativeAbis[0]").value("arm64-v8a"))
+                .andExpect(jsonPath("$.items[1].nativeAbis[1]").value("armeabi-v7a"))
+                .andReturn();
+        String nextCursor = objectMapper.readTree(firstPage.getResponse().getContentAsString()).path("nextCursor").asText();
+        assertFalse(nextCursor.isBlank());
+
+        // 翻页得到第三条版本 1.0，游标切换筛选必须报错。
+        mockMvc.perform(MockMvcRequestBuilders.get(versionsRoute)
+                        .param("limit", "2").param("cursor", nextCursor).session(viewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].appVersion").value("1.0"))
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
+        mockMvc.perform(MockMvcRequestBuilders.get(versionsRoute)
+                        .param("type", "NATIVE_SO").param("cursor", nextCursor).session(viewer))
+                .andExpect(status().isBadRequest());
+
+        // 按 ABI 筛选命中 1.1 时，仍必须返回 1.1 完整的 mappingCount=2 与全部两个 ABI。
+        mockMvc.perform(MockMvcRequestBuilders.get(versionsRoute)
+                        .param("abi", "arm64-v8a").session(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].appVersion").value("1.1"))
+                .andExpect(jsonPath("$.items[0].mappingCount").value(2))
+                .andExpect(jsonPath("$.items[0].nativeSoCount").value(2))
+                .andExpect(jsonPath("$.items[0].nativeAbis.length()").value(2));
+
+        // 按类型筛选 mapping 拒绝附带 ABI。
+        mockMvc.perform(MockMvcRequestBuilders.get(versionsRoute)
+                        .param("type", "MAPPING").param("abi", "arm64-v8a").session(owner))
+                .andExpect(status().isBadRequest());
     }
 
     /** 在隔离测试库插入不同类型的合成身份，避免将未来上传入口当作已完成。 */
     private void insertSymbolMetadata(UUID id, String type, String version, String build, String abi, String elfId) {
+        insertSymbolMetadata(id, type, version, build, abi, elfId, Instant.now());
+    }
+
+    /** 在隔离测试库插入带显式更新时间的合成符号记录。 */
+    private void insertSymbolMetadata(UUID id, String type, String version, String build, String abi, String elfId, Instant updatedAt) {
         boolean nativeFile = "NATIVE_SO".equals(type);
+        var timestamp = java.sql.Timestamp.from(updatedAt);
         jdbc.update("""
                 INSERT INTO app_symbol_file(symbol_id,app_id,build_id,revision,storage_key,original_filename,
                     size_bytes,sha256,uploaded_by,uploaded_at,updated_at,symbol_type,app_version,native_abi,
                     elf_build_id,has_function_symbols,has_debug_info,has_debug_line)
-                VALUES (?,?,?,1,?,'test',1,?,(SELECT created_by FROM apm_app WHERE app_id=?),now(),now(),?,?,?,?,?,?,?)
-                """, id, appId(), build, id + ".mapping", "a".repeat(64), appId(), type, version, abi, elfId,
+                VALUES (?,?,?,1,?,'test',1,?,(SELECT created_by FROM apm_app WHERE app_id=?),?,?, ?,?,?,?,?,?,?)
+                """, id, appId(), build, id + ".mapping", "a".repeat(64), appId(), timestamp, timestamp, type, version, abi, elfId,
                 nativeFile ? Boolean.TRUE : null, nativeFile ? Boolean.FALSE : null, nativeFile ? Boolean.FALSE : null);
     }
 
@@ -400,25 +486,34 @@ class SymbolApiIntegrationTests extends AppIngestApiTestSupport {
         }
     }
 
-    /** 轮询仅读构建主键记录；不同状态、未知资源和应用权限均受控。 */
+    /** 轮询仅读版本任务投影；不同状态、非法版本、旧路径移除和应用权限均受控。 */
     @Test
     void pollsBoundedProgressWithoutReadingCrashPayloads() throws Exception {
         var owner = login("test@example.com", "Test-password-123!");
         var created = mockMvc.perform(uploadRequest(appId(), FIRST_MAPPING, "progress-build", "mapping.txt")
                 .session(owner).with(SecurityMockMvcRequestPostProcessors.csrf())).andExpect(status().isCreated()).andReturn();
         var id = objectMapper.readTree(created.getResponse().getContentAsString()).path("symbolId").asText();
-        var route = "/api/v1/apps/" + appId() + "/symbols/" + id + "/crash-symbolication";
+        var route = "/api/v1/apps/" + appId() + "/symbol-versions/progress";
         clearInvocations(states);
-        mockMvc.perform(MockMvcRequestBuilders.get(route)).andExpect(status().isUnauthorized());
-        mockMvc.perform(MockMvcRequestBuilders.get(route).session(owner)).andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", containsString("no-store"))).andExpect(jsonPath("$.state").value("queued"));
+        mockMvc.perform(MockMvcRequestBuilders.get(route).param("appVersion", "1")).andExpect(status().isUnauthorized());
+        mockMvc.perform(MockMvcRequestBuilders.get(route).param("appVersion", "1").session(owner)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.appVersion").value("1"))
+                .andExpect(jsonPath("$.jvm.state").value("queued"))
+                .andExpect(jsonPath("$.native.crashKind").value("native"));
         var lease = jobs.claim(UUID.randomUUID(), java.time.Duration.ofMinutes(1)).orElseThrow();
-        mockMvc.perform(MockMvcRequestBuilders.get(route).session(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("running"));
+        mockMvc.perform(MockMvcRequestBuilders.get(route).param("appVersion", "1").session(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.jvm.state").value("running"));
         assertTrue(jobs.release(lease, "retry_wait", "temporary_failure", java.time.Duration.ofSeconds(30)));
-        mockMvc.perform(MockMvcRequestBuilders.get(route).session(owner)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.state").value("retry_wait")).andExpect(jsonPath("$.errorCategory").value("temporary_failure"));
-        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + UUID.randomUUID() + "/symbols/" + id + "/crash-symbolication").session(owner)).andExpect(status().isNotFound());
-        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols/" + UUID.randomUUID() + "/crash-symbolication").session(owner)).andExpect(status().isNotFound());
+        mockMvc.perform(MockMvcRequestBuilders.get(route).param("appVersion", "1").session(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.jvm.state").value("retry_wait"))
+                .andExpect(jsonPath("$.jvm.errorCategory").value("temporary_failure"));
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + UUID.randomUUID() + "/symbol-versions/progress")
+                .param("appVersion", "1").session(owner)).andExpect(status().isNotFound());
+        mockMvc.perform(MockMvcRequestBuilders.get(route).param("appVersion", " ").session(owner)).andExpect(status().isBadRequest());
+        // 旧单文件进度端点已移除。
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols/" + id + "/crash-symbolication")
+                .session(owner)).andExpect(status().isNotFound());
         verifyNoInteractions(states);
     }
 
@@ -432,9 +527,10 @@ class SymbolApiIntegrationTests extends AppIngestApiTestSupport {
                         .session(owner).with(SecurityMockMvcRequestPostProcessors.csrf())).andExpect(status().isCreated()).andReturn();
         UUID oldId = UUID.fromString(objectMapper.readTree(created.getResponse().getContentAsString()).path("symbolId").asText());
         String route = "/api/v1/apps/" + appId() + "/symbols/" + oldId;
-        mockMvc.perform(MockMvcRequestBuilders.get(route + "/crash-symbolication").session(viewer))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("queued"))
-                .andExpect(jsonPath("$.succeededCount").value(0));
+        String progressRoute = "/api/v1/apps/" + appId() + "/symbol-versions/progress";
+        mockMvc.perform(MockMvcRequestBuilders.get(progressRoute).param("appVersion", "1").session(viewer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.jvm.state").value("queued"))
+                .andExpect(jsonPath("$.jvm.succeededCount").value(0));
         mockMvc.perform(MockMvcRequestBuilders.delete(route).param("expectedRevision", "1").session(owner)).andExpect(status().isForbidden());
         mockMvc.perform(MockMvcRequestBuilders.delete(route).param("expectedRevision", "1").session(viewer)
                 .with(SecurityMockMvcRequestPostProcessors.csrf())).andExpect(status().isForbidden());
@@ -459,7 +555,9 @@ class SymbolApiIntegrationTests extends AppIngestApiTestSupport {
         org.junit.jupiter.api.Assertions.assertTrue(registry.acquire(appId(), "delete-build").isEmpty());
         assertEquals(com.shanshui.apmserver.symbol.api.SymbolicationResult.Status.SYMBOLICATED,
                 registry.retrace(lease, java.util.List.of("at a.b(SourceFile:1)")).status());
-        mockMvc.perform(MockMvcRequestBuilders.get(route + "/crash-symbolication").session(owner)).andExpect(status().isNotFound());
+        // 删除单个文件后按版本进度仍可正常读取。
+        mockMvc.perform(MockMvcRequestBuilders.get(progressRoute).param("appVersion", "1").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.appVersion").value("1"));
         mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols").session(owner))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
         lease.close();
@@ -619,15 +717,11 @@ class SymbolApiIntegrationTests extends AppIngestApiTestSupport {
                 .session(owner).with(SecurityMockMvcRequestPostProcessors.csrf().asHeader())).andExpect(status().isConflict());
         mockMvc.perform(nativeRequest(changedZip, null).session(owner).with(SecurityMockMvcRequestPostProcessors.csrf().asHeader()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.unchangedCount").value(5));
-        String id = items.get(0).path("symbolId").asText();
-        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols/" + id + "/crash-symbolication").session(owner))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.crashKind").value("native"))
-                .andExpect(jsonPath("$.publishedCount").value(0)).andExpect(jsonPath("$.failedUnitCount").value(0));
-        String otherId = items.get(1).path("symbolId").asText();
-        var firstProgress = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols/" + id + "/crash-symbolication").session(owner)).andReturn().getResponse().getContentAsString();
-        var secondProgress = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols/" + otherId + "/crash-symbolication").session(owner)).andReturn().getResponse().getContentAsString();
-        assertEquals(objectMapper.readTree(firstProgress), objectMapper.readTree(secondProgress));
-        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/apps/" + appId() + "/symbols/" + id + "/crash-symbolication").session(viewer))
+        String progressRoute = "/api/v1/apps/" + appId() + "/symbol-versions/progress";
+        mockMvc.perform(MockMvcRequestBuilders.get(progressRoute).param("appVersion", "2.0").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.native.crashKind").value("native"))
+                .andExpect(jsonPath("$.native.publishedCount").value(0)).andExpect(jsonPath("$.native.failedUnitCount").value(0));
+        mockMvc.perform(MockMvcRequestBuilders.get(progressRoute).param("appVersion", "2.0").session(viewer))
                 .andExpect(status().isOk());
         mockMvc.perform(nativeRequest(zip, null).file(new MockMultipartFile("buildId", "", "text/plain", "b".getBytes()))
                 .session(owner).with(SecurityMockMvcRequestPostProcessors.csrf().asHeader())).andExpect(status().isBadRequest());

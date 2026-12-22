@@ -36,18 +36,14 @@ public class SymbolController {
     private final com.shanshui.apmserver.symbol.internal.application.NativeBatchService nativeBatches;
     /** 当前 JSON 确认协议。 */
     private final tools.jackson.databind.ObjectMapper mapper;
-    /** 后台只读进度公开边界。 */
-    private final com.shanshui.apmserver.crash.api.CrashSymbolicationWork work;
 
     /** 注入控制器依赖。 */
     public SymbolController(AppAccessControl accessControl,
                             SymbolManagementService managementService,
-                            com.shanshui.apmserver.crash.api.CrashSymbolicationWork work,
                             com.shanshui.apmserver.symbol.internal.application.NativeBatchService nativeBatches,
                             tools.jackson.databind.ObjectMapper mapper) {
         this.accessControl = accessControl;
         this.managementService = managementService;
-        this.work = work;
         this.nativeBatches = nativeBatches;
         this.mapper = mapper;
     }
@@ -61,11 +57,12 @@ public class SymbolController {
                                                @RequestParam(required = false) String mappingScope,
                                                @RequestParam(required = false) String abi,
                                                @RequestParam(required = false) String elfBuildId,
+                                               @RequestParam(required = false) Boolean unversioned,
                                                @RequestParam(required = false) String cursor,
                                                @RequestParam(required = false) Integer limit,
                                                Authentication authentication) {
         accessControl.requireView(appId, authentication);
-        return noStore(managementService.list(appId, type, appVersion, mappingScope, buildId, abi, elfBuildId, cursor, limit));
+        return noStore(managementService.list(appId, type, appVersion, mappingScope, buildId, abi, elfBuildId, unversioned, cursor, limit));
     }
 
     /** 首次上传一个构建的单份 mapping。 */
@@ -157,14 +154,6 @@ public class SymbolController {
         accessControl.requireEdit(appId, authentication);
         managementService.delete(appId, symbolId, accessControl.requireUserId(authentication), expectedRevision);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore().cachePrivate()).build();
-    }
-
-    /** 活动符号表的构建进度，普通应用成员同样可查看。 */
-    @GetMapping("/{symbolId}/crash-symbolication")
-    public ResponseEntity<Object> progress(
-            @PathVariable UUID appId, @PathVariable UUID symbolId, Authentication authentication) {
-        accessControl.requireView(appId, authentication);
-        return noStore(managementService.progress(appId, symbolId, work));
     }
 
     /** 为符号表元数据和冲突响应统一禁止缓存。 */

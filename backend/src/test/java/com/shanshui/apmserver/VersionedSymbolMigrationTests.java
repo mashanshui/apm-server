@@ -125,4 +125,63 @@ class VersionedSymbolMigrationTests {
         Files.createDirectories(Path.of("build/query-evidence"));
         Files.writeString(Path.of("build/query-evidence/versioned-symbol-list.json"), plan);
     }
+
+    /** V24 部分索引支撑十万混合登记的版本聚合分页与旧无版本统计，且执行计划命中索引。 */
+    @Test
+    void usesVersionSummaryAndLegacyIndexesForOneHundredThousandMixedRegistrations() throws Exception {
+        var fixture = fixture("24");
+        var jdbc = fixture.jdbc();
+        jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,native_abi,elf_build_id,
+                  has_function_symbols,has_debug_info,has_debug_line,revision,storage_key,original_filename,size_bytes,sha256,uploaded_by,uploaded_at,updated_at)
+                SELECT gen_random_uuid(),?,CASE WHEN n<=200 OR n%5=0 THEN 'MAPPING' ELSE 'NATIVE_SO' END,'v-'||(n%200),
+                  CASE WHEN n<=200 THEN NULL WHEN n%5=0 THEN 'b-'||n END,
+                  CASE WHEN n>200 AND n%5<>0 THEN (ARRAY['arm64-v8a','armeabi-v7a','x86','x86_64'])[1 + ((n / 200) % 4)] END,
+                  CASE WHEN n>200 AND n%5<>0 THEN lpad(to_hex(n),40,'0') END,
+                  CASE WHEN n>200 AND n%5<>0 THEN true END,CASE WHEN n>200 AND n%5<>0 THEN true END,CASE WHEN n>200 AND n%5<>0 THEN false END,
+                  1,gen_random_uuid()||'.mapping','fixture',10,repeat('a',64),?,
+                  clock_timestamp() - ((n%500) * interval '1 second'),
+                  clock_timestamp() - ((n%500) * interval '1 second')
+                FROM generate_series(1,100000) AS n
+                """, fixture.app(), fixture.user());
+        jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,revision,storage_key,original_filename,size_bytes,sha256,uploaded_by,uploaded_at,updated_at)
+                SELECT gen_random_uuid(),?,'MAPPING',NULL,'legacy-'||n,1,gen_random_uuid()||'.mapping','legacy.txt',10,repeat('b',64),?,clock_timestamp(),clock_timestamp()
+                FROM generate_series(1,25) AS n
+                """, fixture.app(), fixture.user());
+        jdbc.execute("VACUUM ANALYZE app_symbol_file");
+
+        String summarySql = """
+                SELECT app_version,
+                       COALESCE(BOOL_OR(symbol_type = 'MAPPING' AND build_id IS NULL), FALSE) AS has_default_mapping,
+                       COUNT(*) FILTER (WHERE symbol_type = 'MAPPING' AND build_id IS NOT NULL) AS build_mapping_count,
+                       COUNT(*) FILTER (WHERE symbol_type = 'MAPPING') AS mapping_count,
+                       COUNT(*) FILTER (WHERE symbol_type = 'NATIVE_SO') AS native_so_count,
+                       ARRAY_AGG(DISTINCT native_abi ORDER BY native_abi) FILTER (WHERE symbol_type = 'NATIVE_SO') AS native_abis,
+                       MAX(updated_at) AS latest_updated_at
+                FROM app_symbol_file
+                WHERE app_id = ? AND deleted_at IS NULL AND app_version IS NOT NULL
+                GROUP BY app_version
+                HAVING BOOL_OR(symbol_type = 'NATIVE_SO' AND native_abi = 'arm64-v8a')
+                ORDER BY MAX(updated_at) DESC, app_version DESC
+                LIMIT 51
+                """;
+        long startNanos = System.nanoTime();
+        String summaryPlan = jdbc.queryForObject("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) " + summarySql, String.class, fixture.app());
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertNotNull(summaryPlan);
+        assertTrue(summaryPlan.contains("app_symbol_file_version_summary_idx"), summaryPlan);
+        assertTrue(elapsedMs < 5_000, "版本聚合查询耗时超出性能边界: " + elapsedMs + "ms");
+        assertEquals(51, jdbc.queryForList(summarySql, fixture.app()).size());
+
+        String legacySql = "SELECT COUNT(*) FROM app_symbol_file WHERE app_id = ? AND deleted_at IS NULL AND app_version IS NULL";
+        String legacyPlan = jdbc.queryForObject("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) " + legacySql, String.class, fixture.app());
+        assertNotNull(legacyPlan);
+        assertTrue(legacyPlan.contains("app_symbol_file_legacy_unversioned_idx"), legacyPlan);
+        assertEquals(25L, jdbc.queryForObject(legacySql, Long.class, fixture.app()));
+
+        Files.createDirectories(Path.of("build/query-evidence"));
+        Files.writeString(Path.of("build/query-evidence/symbol-version-summary.json"), summaryPlan);
+        Files.writeString(Path.of("build/query-evidence/symbol-legacy-count.json"), legacyPlan);
+    }
 }

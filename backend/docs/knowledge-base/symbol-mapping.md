@@ -8,7 +8,11 @@
 
 ## 元数据、文件与事务
 
-活动身份分别为 `(appId,appVersion,NULL)` 默认 mapping、`(appId,appVersion,buildId)` 专用 mapping，以及 `(appId,appVersion,abi,elfBuildId)` SO。V17 的局部唯一索引分别约束这些身份，旧无版本 mapping 独立保留原构建、文件和审计，不参与新版选择、对账或进度。V19 增加类型/版本/更新时间/symbolId 的活动分页索引，列表的全部过滤和键集排序在数据库执行；游标绑定完整筛选。
+活动身份分别为 `(appId,appVersion,NULL)` 默认 mapping、`(appId,appVersion,buildId)` 专用 mapping，以及 `(appId,appVersion,abi,elfBuildId)` SO。V17 的局部唯一索引分别约束这些身份，旧无版本 mapping 独立保留原构建、文件和审计，不参与新版选择、对账或进度。V19 增加类型/版本/更新时间/symbolId 的活动分页索引，列表的全部过滤和键集排序在数据库执行；游标绑定完整筛选，包括旧无版本标记。`unversioned=true` 同时限制版本为空和类型为 MAPPING。
+
+`SymbolVersionQueryRepository` 先按应用、活动状态及可选精确版本限定有版本记录，再按版本分组。类型及 ABI 用 `HAVING BOOL_OR(...)` 判断，保留同版本所有文件参与统计。按 `MAX(updated_at) DESC, app_version DESC` 翻页，游标记录微秒时间与版本并绑定应用和筛选。数据库最多返回页大小加一行。旧无版本记录数按应用另查，不受版本筛选影响。
+
+V24 的 `app_symbol_file_version_summary_idx` 以应用、版本、更新时间为键，包含类型、构建和 ABI。另一索引 `app_symbol_file_legacy_unversioned_idx` 只收录活动旧记录。分页限制返回量，聚合仍可能扫描当前应用的全部活动版本记录。合成数据与执行计划见[性能边界](06-测试与质量保障.md#符号表端到端与性能边界)。
 
 mapping 先同卷暂存、计算实际大小和 SHA-256，再调用官方 R8 校验。不可覆盖 UUID 键发布后，在短事务中写元数据、审计和版本唤醒。同内容幂等，不同内容要求修订条件确认。替换和删除使用条件更新，历史身份软删除，重传创建新 symbolId。文件到最后一个在途租约退出才回收；专用存在但不可读时禁止回退默认。
 
@@ -38,7 +42,7 @@ Native 事件每轮新增的主辅物理帧还原结果合计最多 512 KiB，�
 
 失败重试比较实际 symbolId/revision。默认替换、专用新增/删除引起实际来源变化时可重试，其他构建不受错误专用文件影响。首次成功先在 PostgreSQL publication 固定完整字节、来源和状态序列，再向 ClickHouse 重放并读回确认；恢复优先重放原字节，禁止重新计算。已成功事件始终排除。主异常成功后辅助线程使用相同文件的独立保活租约，单线程最多等待 2 秒、输出 32 KiB，辅助输出合计 256 KiB；失败保留原始帧，不参与主异常指纹，随主异常固定。单份 publication 上限 4 MiB，总未确认默认 100 条/16 MiB。
 
-进度只读同应用版本的 PostgreSQL 任务，不查询遥测总量。默认和专用 mapping 共享 JVM 本轮计数，同版本 SO 共享 Native 本轮状态发布和失败单元计数；旧无版本登记返回不适用。Native 原始接收为 raw_native/pending，后台可发布保留原始现场的 native_stack；Native 地址使用 SO，其关联 Java 栈独立使用 mapping，不进入 JVM 主异常发布路径。
+`SymbolVersionService` 从 `CrashSymbolicationWork` 分别读取同应用版本的 JVM 和 Native 任务进度，一次返回两组结果。只读 PostgreSQL，不查询遥测总量，也不要求某个文件仍然活动。默认和专用 mapping 共享 JVM 本轮计数，同版本 SO 共享 Native 本轮状态发布和失败单元计数；旧无版本登记不参与进度查询。Native 原始接收为 raw_native/pending，后台可发布保留原始现场的 native_stack；Native 地址使用 SO，其关联 Java 栈独立使用 mapping，不进入 JVM 主异常发布路径。
 
 ## Jank 1.0.4
 

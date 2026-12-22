@@ -6,7 +6,7 @@
 
 列表、进度允许应用成员查看；上传、确认替换、删除要求网页 Session、CSRF 和 OWNER/ADMIN。App Key 和查询 Bearer 不能管理文件。SO 批次 CSRF 只接受 `X-XSRF-TOKEN` 请求头，禁止通过 multipart 参数补交。
 
-`appVersion` 必填，1～128 字符；非空 mapping buildId 为 1～256 字符。均保留原文字面值，拒绝控制字符、首尾空白，不裁剪、截断或解释语义版本。mapping buildId 省略、null 或纯空白表示版本默认，非空表示构建专用。
+首次登记 mapping、SO 批次上传与进度查询必填 `appVersion`，列表筛选可省略。提供时长度为 1～128 个 UTF-16 代码单元；非空 mapping buildId 为 1～256 个 UTF-16 代码单元。均保留原文字面值，拒绝控制字符、首尾空白，不裁剪、截断或解释语义版本。mapping buildId 省略、null 或纯空白表示版本默认，非空表示构建专用。
 
 | 类型 | 活动身份 | 选择或管理规则 |
 |---|---|---|
@@ -15,6 +15,33 @@
 | NATIVE_SO | appId、appVersion、ABI、完整 ELF Build ID | 身份取自 ELF；不接受应用 buildId，上传登记后台还原工作 |
 
 旧无版本 mapping 保留 symbolId、文件和审计，列表 appVersion/mappingScope 为 null，不能匹配新版事件或查询进度；必须指定明确版本重新上传，不按文件名或遥测推导版本。旧登记仍可条件删除。
+
+## 版本总览
+
+`GET /api/v1/apps/{appId}/symbol-versions?type=NATIVE_SO&abi=arm64-v8a&limit=50`
+
+有活动文件的版本各占一行，先按最近更新时间降序，再按版本文本降序排列。可选 `appVersion` 精确匹配版本，`type` 可选 `MAPPING` 或 `NATIVE_SO`，`abi` 可选 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64`。类型与架构只决定版本是否入选。例如查询 arm64-v8a 时，仍返回该版本的全部 mapping 和其他 ABI 的 SO 统计。
+
+```json
+{
+  "appId": "00000000-0000-4000-8000-000000000001",
+  "items": [{
+    "appVersion": "2.0",
+    "hasDefaultMapping": true,
+    "buildMappingCount": 1,
+    "mappingCount": 2,
+    "nativeSoCount": 3,
+    "nativeAbis": ["arm64-v8a", "x86_64"],
+    "latestUpdatedAt": "2026-12-20T05:30:00Z"
+  }],
+  "legacyUnversionedCount": 1,
+  "nextCursor": null
+}
+```
+
+`mappingCount` 包括默认和构建专用文件，`buildMappingCount` 只计专用文件。`nativeAbis` 去重并排序，无 SO 时为空数组。`legacyUnversionedCount` 统计整个应用的活动旧记录，不受版本筛选或分页影响，旧记录不进入 `items`。
+
+`limit` 默认 50，范围 1～200。翻页将上一页的 `nextCursor` 原样传入 `cursor`，返回 null 表示末页。游标格式非法或应用、版本、类型、ABI 与原查询不一致返回 `400 INVALID_CURSOR`。无效类型或 MAPPING 同时指定 ABI 返回 `400 SYMBOL_TYPE_MISMATCH`。版本格式、ABI 或分页大小非法分别返回 400 和 `INVALID_APP_VERSION`、`INVALID_ABI`、`INVALID_LIMIT`。
 
 ## 列表与元数据
 
@@ -25,9 +52,12 @@
 | type | 可选 MAPPING / NATIVE_SO |
 | appVersion | 可选精确版本 |
 | mappingScope | 可选 default / build；只适用于 mapping |
-| buildId | 可选精确构建；只适用于专用 mapping |
+| buildId | 按构建精确筛选 mapping，可用于有构建值的旧记录 |
+| unversioned | 传 true 时只取无版本的活动 mapping，省略或 false 时不增加此限制 |
 | abi、elfBuildId | 可选 SO 模块筛选；ELF ID 为完整小写十六进制 |
 | limit、cursor | 默认 50、最大 200；cursor 使用响应原值 |
+
+清理页使用 `GET /api/v1/apps/{appId}/symbols?unversioned=true`。此时与 `appVersion`、`type=NATIVE_SO`、`mappingScope`、`abi`、`elfBuildId` 互斥，冲突返回 `400 SYMBOL_TYPE_MISMATCH`。游标绑定该标记，切换条件时从首页重新请求。
 
 默认范围与 buildId 同时提供、SO 类型带应用构建/mappingScope、mapping 类型带 SO 字段均返回 400。过滤、排序和分页在 PostgreSQL 执行。按 `updatedAt DESC,symbolId DESC` 排序，游标绑定应用和完整筛选；筛选变化、游标失效或删除返回 `400 INVALID_CURSOR`，不能静默重回第一页。
 
@@ -125,9 +155,23 @@ SO 单实例并发 1，不排队；接收许可在 multipart 解析前取得，�
 
 `DELETE /api/v1/apps/{appId}/symbols/{symbolId}?expectedRevision=1`：mapping、SO、旧登记均可条件软删除，成功 204。过期修订 409；未知、已删除或不属于应用的记录 404。审计和历史成功来源保留；重新上传建立新 symbolId。工作树中有版本 mapping 唤醒 JVM 和 Native，SO 只唤醒 Native，旧无版本登记不唤醒。旧文件在最后一个在途租约退出后回收。
 
-`GET /api/v1/apps/{appId}/symbols/{symbolId}/crash-symbolication`：适用于有版本活动 mapping 和 SO；旧无版本登记返回 `422 SYMBOL_PROGRESS_NOT_APPLICABLE`。mapping 返回既有 `{state,succeededCount,failedCount,updatedAt,errorCategory}`；SO 返回 `{crashKind:"native",state,publishedCount,failedUnitCount,updatedAt,errorCategory}`。默认和专用 mapping 共用版本 JVM 进度，同版本 SO 共用 Native 进度。`publishedCount` 是本轮确认的完整状态更新次数，同一事件多轮可计多次；`failedUnitCount` 是本轮确认的新增失败处理单元次数，两者均不是文件独有或历史完成事件数。
+进度按应用版本查询。旧的单文件进度接口已移除，前后端须配套发布。
 
-JVM 状态为 queued/running/waiting_mapping/retry_wait/idle；Native 使用 waiting_symbols 代替 waiting_mapping。空闲或等待时后续唤醒可开启新一轮；idle 不证明全部历史事件成功，也不排除迟到事件。网页最多每五秒轮询一次、最多五分钟，SO 页面显示同版本 Native 进度。
+`GET /api/v1/apps/{appId}/symbol-versions/progress?appVersion=2.0`
+
+应用成员可查询。版本通过查询参数传递，按原值编码，例如 `1.1/beta+2` 传为 `1.1%2Fbeta%2B2`。缺少或非法版本返回 400。查询不依赖某个活动文件，删除文件后仍可查询该版本。无版本旧登记不能作为进度查询依据。
+
+```json
+{
+  "appVersion": "2.0",
+  "jvm": { "state": "idle", "succeededCount": 6, "failedCount": 0, "updatedAt": "2026-12-20T05:30:00Z", "errorCategory": null },
+  "native": { "crashKind": "native", "state": "running", "publishedCount": 4, "failedUnitCount": 1, "updatedAt": "2026-12-20T05:31:00Z", "errorCategory": null }
+}
+```
+
+同版本文件共享本轮计数。JVM 的 `succeededCount` 统计首次成功发布已确认的事件，`failedCount` 统计失败尝试。Native 的 `publishedCount` 统计已确认的状态更新，同一事件可计多次，`failedUnitCount` 统计确认新增的失败处理单元。两组进度分别返回更新时间和错误类别，两字段可为空。
+
+两类任务都有 `queued`、`running`、`retry_wait`、`idle` 状态。等待材料时 JVM 为 `waiting_mapping`，Native 为 `waiting_symbols`。空闲不证明历史事件已全部成功，迟到事件仍可触发新一轮。总览与进度响应均设置 `Cache-Control: no-store, private`。
 
 ## 生效与错误
 

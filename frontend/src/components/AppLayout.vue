@@ -59,8 +59,8 @@ const jankIssuesActive = computed(() => ['jank-issues', 'jank-issue-events', 'ja
 const settingsActive = computed(() => route.name === 'app-settings')
 /** SDK 远程配置页面激活态。 */
 const sdkConfigActive = computed(() => route.name === 'app-sdk-config')
-/** 符号表管理页面激活态。 */
-const symbolsActive = computed(() => route.name === 'app-symbols')
+/** 符号表管理页面（总览、单版本详情与旧记录页）激活态。 */
+const symbolsActive = computed(() => ['app-symbols', 'app-symbol-version', 'app-symbols-legacy'].includes(String(route.name ?? '')))
 
 /** 卡顿分析分组的展开状态，允许在当前页面手动收起。 */
 const jankExpanded = ref(false)
@@ -118,7 +118,7 @@ function switchApp(event: Event) {
     ? { name: 'user-analysis', params: { appId: nextAppId } }
     : route.name === 'app-sdk-config'
     ? { name: 'app-sdk-config', params: { appId: nextAppId } }
-    : route.name === 'app-symbols'
+    : symbolsActive.value
     ? { name: 'app-symbols', params: { appId: nextAppId } }
     : (jankTarget ?? { name: 'crash-overview', params: { appId: nextAppId } })
   console.info('[AppLayout] 切换当前应用上下文', { from: props.appId, to: nextAppId, target })

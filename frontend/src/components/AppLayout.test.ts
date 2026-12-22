@@ -302,4 +302,21 @@ describe('AppLayout', () => {
     wrapper.unmount()
   })
 
+  /** 单版本详情和旧无版本页面高亮符号表侧栏，切换应用时统一回到目标应用符号总览。 */
+  it('highlights symbols nav and returns to symbol versions overview on app switch', async () => {
+    mockedAppApi.list.mockResolvedValue(appFixtures)
+    for (const routeName of ['app-symbol-version', 'app-symbols-legacy']) {
+      routerMock.push.mockClear()
+      routeMock.name = routeName
+      routeMock.query = { appVersion: '1.1' }
+      const wrapper = mount(AppLayout, { props: { appId: 'mobile-apm' }, global: { stubs: { RouterLink: { template: '<a :class="$attrs.class"><slot /></a>' } } } })
+      await flushPromises()
+      const activeLinks = wrapper.findAll('.router-link-active').map(item => item.text())
+      expect(activeLinks).toContain('符号表管理')
+      await wrapper.get('.app-switcher select').setValue('other-apm')
+      expect(routerMock.push).toHaveBeenCalledWith({ name: 'app-symbols', params: { appId: 'other-apm' } })
+      wrapper.unmount()
+    }
+  })
+
 })

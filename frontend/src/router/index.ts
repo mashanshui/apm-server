@@ -60,7 +60,19 @@ const router = createRouter({
       path: '/apps/:appId/symbols',
       name: 'app-symbols',
       meta: { requiresAuth: true, appContext: true },
-      component: () => import('../views/SymbolFilesView.vue'),
+      component: () => import('../views/SymbolVersionsView.vue'),
+    },
+    {
+      path: '/apps/:appId/symbols/version',
+      name: 'app-symbol-version',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/SymbolVersionDetailView.vue'),
+    },
+    {
+      path: '/apps/:appId/symbols/legacy',
+      name: 'app-symbols-legacy',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/SymbolLegacyView.vue'),
     },
     {
       path: '/apps/:appId/crashes',

@@ -6,15 +6,79 @@ describe('symbolApi', () => {
     vi.restoreAllMocks()
   })
 
-  /** 列表筛选使用 URL 编码并保持应用路径隔离。 */
-  it('lists symbols with an encoded buildId filter', async () => {
+  /** 列表筛选使用 URL 编码并支持旧无版本筛选参数。 */
+  it('lists symbols with encoded buildId and unversioned filter', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ appId: 'app/a', items: [], nextCursor: null }), { status: 200 }),
     )
 
-    await symbolApi.list('app/a', { buildId: 'release 1' })
+    await symbolApi.list('app/a', { buildId: 'release 1', unversioned: true })
 
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/apps/app%2Fa/symbols?buildId=release+1')
+    const url = String(fetchMock.mock.calls[0][0])
+    expect(url).toContain('/api/v1/apps/app%2Fa/symbols?')
+    expect(url).toContain('buildId=release+1')
+    expect(url).toContain('unversioned=true')
+  })
+
+  /** 版本聚合总览编码筛选参数并校验返回结构。 */
+  it('lists symbol versions and validates summary payload', async () => {
+    const payload = {
+      appId: 'app-1',
+      items: [{
+        appVersion: '1.1+rc/1',
+        hasDefaultMapping: true,
+        buildMappingCount: 1,
+        mappingCount: 2,
+        nativeSoCount: 5,
+        nativeAbis: ['arm64-v8a'],
+        latestUpdatedAt: '2026-11-14T13:57:00Z',
+      }],
+      legacyUnversionedCount: 2,
+      nextCursor: 'cursor-1',
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), { status: 200 }),
+    )
+
+    const result = await symbolApi.listVersions('app-1', {
+      appVersion: '1.1+rc/1',
+      type: 'NATIVE_SO',
+      abi: 'arm64-v8a',
+      cursor: 'c1',
+      limit: 20,
+    })
+
+    expect(result).toEqual(payload)
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
+    expect(url.pathname).toBe('/api/v1/apps/app-1/symbol-versions')
+    expect(url.searchParams.get('appVersion')).toBe('1.1+rc/1')
+    expect(url.searchParams.get('type')).toBe('NATIVE_SO')
+    expect(url.searchParams.get('abi')).toBe('arm64-v8a')
+    expect(url.searchParams.get('cursor')).toBe('c1')
+    expect(url.searchParams.get('limit')).toBe('20')
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ appId: 'app-1', items: 'bad' }), { status: 200 }))
+    await expect(symbolApi.listVersions('app-1')).rejects.toThrow('符号版本列表响应格式不受支持')
+  })
+
+  /** 按版本进度接口通过 query 参数传版本号并校验双进度结构。 */
+  it('queries combined version progress and rejects invalid shapes', async () => {
+    const progress = {
+      appVersion: '1.1/beta+2',
+      jvm: { state: 'idle', succeededCount: 3, failedCount: 0, updatedAt: null, errorCategory: null },
+      native: { crashKind: 'native', state: 'running', publishedCount: 5, failedUnitCount: 1, updatedAt: null, errorCategory: null },
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(progress), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ appVersion: '1.1', jvm: { state: 'bad' } }), { status: 200 }))
+
+    const result = await symbolApi.versionProgress('app-1', '1.1/beta+2')
+    expect(result).toEqual(progress)
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
+    expect(url.pathname).toBe('/api/v1/apps/app-1/symbol-versions/progress')
+    expect(url.searchParams.get('appVersion')).toBe('1.1/beta+2')
+
+    await expect(symbolApi.versionProgress('app-1', '1.1')).rejects.toThrow('符号进度响应格式不受支持')
   })
 
   /** multipart 请求交给浏览器生成边界，不错误设置 JSON Content-Type。 */
@@ -33,6 +97,7 @@ describe('symbolApi', () => {
     expect((options.body as FormData).get('file')).toBe(file)
     expect(new Headers(options.headers).has('Content-Type')).toBe(false)
   })
+
   /** 默认登记只带版本，SO 全批确认不带应用构建。 */
   it('keeps optional mapping build separate from native ELF identity', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }))
@@ -49,5 +114,4 @@ describe('symbolApi', () => {
     expect(native.get('targetElfBuildId')).toBe('aabb')
     expect(JSON.parse(String(native.get('expectedEntries')))).toEqual(expected)
   })
-
 })
