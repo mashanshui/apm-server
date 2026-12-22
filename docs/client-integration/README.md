@@ -6,12 +6,6 @@
 
 ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-collection.md) 操作。以下初始化和 App Key 步骤适用于上报能力。
 
-## 前台活跃与监控覆盖
-
-先部署支持 [v2 观测](../api/health-overview-api.md) 的接收端及 018 表。使用含此能力的聚合 SDK，在获得授权后于 Application.onCreate 调用 `PerformanceSdk.initialize(application, appKey, PerformanceConfig(healthEnabled = true))`，保留宿主已有服务地址和监控配置。该本地开关默认关闭，独立于 Crash。延迟初始化只能观察后续可见回调。
-
-后台初始化只记启动，首次可见再记活跃。检查总览时先核对版本和上海日期，再看监控是否实际生效。关闭实例会保留待发文件，撤回授权时调用实例的 `revokeHealth()`，并在后续初始化保持关闭。只关闭开关不能代替撤权清理。重试规则见 [Android 队列](../../android/docs/knowledge-base/08-网络通信与持久化队列.md)。
-
 ## 使用现有 SDK
 
 1. 在网页创建应用，填写实际 Android application ID，由应用 `OWNER`/`ADMIN` 在设置页取得 App Key。
@@ -32,6 +26,12 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 | 发布构建与符号表 | [mapping 与 SO 管理及生效边界](symbol-mapping.md) | [符号表 API](../api/symbol-api.md) |
 
 直接对接 HTTP 的调用方也应遵守以下公共规则，具体请求体按各能力的正式契约构造。
+
+## 前台活跃与监控覆盖
+
+先确认服务端已部署支持[应用总览与前台观测 API](../api/health-overview-api.md)的接收能力。使用含此能力的聚合 SDK，在获得授权后于 `Application.onCreate` 调用 `PerformanceSdk.initialize(application, appKey, PerformanceConfig(healthEnabled = true))`，保留宿主已有服务地址和监控配置。该本地开关默认关闭，独立于 Crash。延迟初始化只能观察后续可见回调。
+
+后台初始化只记启动，首次可见再记活跃。检查总览时先核对版本和上海日期，再看监控是否实际生效。关闭实例会保留待发文件，撤回授权时调用实例的 `revokeHealth()`，并在后续初始化保持关闭。只关闭开关不能代替撤权清理。重试规则见 [Android 队列](../../android/docs/knowledge-base/08-网络通信与持久化队列.md)。
 
 ## 事件身份生命周期
 
@@ -54,7 +54,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 
 本节适用于前台观测、Crash、启动、场景 FPS、前台挂起、内存峰值和 ANR 的 `POST /ingest/v1/batches`。JSON 使用 v2 信封；Android SDK 自建网络会话的所有 JSON 批次统一使用 gzip，包括小批次和压缩后变大的批次，不设阈值、不回退普通 JSON。宿主完整提供的外部 OkHttp/Retrofit 会话由宿主管理传输策略。原始事件仍以 JSON 持久化并按未压缩大小分批，压缩仅发生于后台发送前；准备失败保留原事件，继续原有重试。服务端仍接受普通 JSON，精确编码与资源限制见[公共批次传输契约](../api/crash-api.md#内容编码与大小限制)。ZIP 和 multipart 使用各自的确认规则。
 
-前台挂起汇总已由 Android SDK（API 24+ 主进程，沿用 FPS 生效开关与设备采样，`frame-metrics-v1`）采集，并与场景 FPS 共用指标队列与单层 gzip JSON v2 批次上传；实际 SDK 采集上传与合成批次均已完成验证。
+前台挂起汇总已由 Android SDK（API 24+ 主进程，沿用 FPS 生效开关与设备采样，`frame-metrics-v1`）采集，并与场景 FPS 共用指标队列与单层 gzip JSON v2 批次上传。
 
 1. 先可靠落盘，再发送；设置单批数量、字节、队列配额、保留期和重试上限。`requestId` 用于关联本次发送，`eventId` 用于事件幂等，重试不能重新生成事件。
 2. HTTP 200 且正文可解析后，先核对响应的 `requestId`、非负的 `accepted`/`rejected`/`duplicate`、三者之和与批次事件数，以及拒绝计数与错误定位的对应关系。当前 Crash、ANR、FPS/挂起指标和内存峰值均要求 `requestId` 与本次请求一致，且三个计数均非空非负。
@@ -77,7 +77,3 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 已有测试与待验收范围分别见 [Android 主机测试](../../android/docs/knowledge-base/19-自动化测试与主机基线.md)、[设备验证](../../android/docs/knowledge-base/20-设备验证与采样实验.md)、[Android 待验证事项](../../android/docs/knowledge-base/12-常见问题与待验证事项.md#客户端接入待验收)和[平台待确认事项](../knowledge-base/13-待确认事项.md)。本机代码、主机自动化、真实设备、联合验收和生产部署分别记录，不能互相替代。
 
 固定样本见[数据集](../datasets/README.md)，独立跨端证据见[验收资料](../validation/README.md)，内存峰值共同证据见[统一验收](../validation/memory-runtime-peaks/README.md)。当前环境与 processor 发布状态统一从[平台状态](../knowledge-base/00-当前实现与验证边界.md)及[二进制解析待确认事项](../knowledge-base/13-待确认事项.md#二进制堆栈解析)查阅。
-
-## 历史制品
-
-`1.0.0/` 保留旧单体的 [AAR](1.0.0/nativelib-1.0.0.aar)、[sources JAR](1.0.0/nativelib-1.0.0-sources.jar)、[POM](1.0.0/nativelib-1.0.0.pom)和 [Gradle Module Metadata](1.0.0/nativelib-1.0.0.module)。元数据坐标为 `com.example.nativelib:nativelib:1.0.0`；来源、用途与当前协议的对应关系尚未确认。当前 SDK 接入使用本页开头的模块化说明，这些历史文件不作为推荐依赖。

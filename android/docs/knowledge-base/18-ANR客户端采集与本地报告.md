@@ -1,6 +1,6 @@
 # ANR 客户端采集与本地报告
 
-[返回 Android 知识库](README.md) · [宿主接入步骤](../../../docs/client-integration/anr-local-collection.md)
+[返回导航](README.md) · [宿主接入步骤](../../../docs/client-integration/anr-local-collection.md)
 
 ## 信号与采集
 
@@ -31,7 +31,7 @@ PLT 代理保留 Matrix 按系统版本选择的调用方，以及首次命中�
 - Pixel 4 XL / API 33 真机已观察到系统输入 ANR、主线程锁环和本地报告。华为 API 29 真机可以处理受控外部 SIGQUIT；厂商无响应提示时是否向目标进程发送 SIGQUIT 尚未证实。两台真机已验证 debugger 信号的 Java 栈采集，系统 Native 转储是否完成仍未确认。
 - 旧版系统分支按实际镜像留证，API 23/24/26 模拟器的系统 trace 文件需预置。华为 API 29 的 32 位进程验证了采集降级和历史报告读取。
 - 正常宿主不主动请求手动 trace。重叠或迟到的写入无法可靠区分时不会关联可疑 trace；缺失写入导致未消化计数持续存在时，后续 trace 仍可能无法关联，核心 ANR 采集不受此限制。
-- Android 15/API 35 arm64 模拟器验证了两类系统输入 ANR、本地报告与隔离后端详情的一致性及真实断网重启补传；调度记录的目标真机、其他 ROM 和长期性能仍待验证。高密度负载的 CPU、进程级分配和 PSS 结果及其限制见[本次验收记录](../../../openspec/changes/archive/2026-11-28-add-anr-dispatch-timeline/verification/验收记录.md)。
+- Android 15/API 35 arm64 模拟器验证了两类系统输入 ANR、本地报告与隔离后端详情的一致性及真实断网重启补传；调度记录的目标真机、其他 ROM 和长期性能仍待验证。高密度负载的 CPU、进程级分配和 PSS 结果及其限制见[调度时序验收](../../../docs/validation/anr-reporting.md#调度时序验收)。
 - 已验证权限类写入失败及归档任务尚在队列时进程被终止的恢复。进程在正文落盘、索引提交前被终止时，未登记正文可能残留并超出索引清理范围。该窗口、采集中关闭和实际磁盘耗尽待验证。
 
-旧版本地采集证据见 [场景对应表](../../../openspec/changes/archive/2026-11-21-add-android-anr-collection/scenario-matrix.md) 和 [验证记录](../../../openspec/changes/archive/2026-11-21-add-android-anr-collection/verification.md)；当前上传、模拟器系统输入 ANR、补传与 Release mapping 证据见[跨端验收](../../../openspec/changes/archive/2026-11-25-add-android-anr-reporting/device-validation.md)。模拟器结果不能外推到其他系统或物理设备。
+当前上传、模拟器系统输入 ANR、断网补传与 Release mapping 证据（含早期纯本地采集归档索引）统一见[设备采集与断网补传](../../../docs/validation/anr-reporting.md#设备采集与断网补传)。模拟器结果不能外推到其他系统或物理设备。

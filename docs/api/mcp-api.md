@@ -16,7 +16,7 @@
 | get_memory_summary、get_memory_trend | /memory-metrics/summary、/memory-metrics/trend |
 | list_memory_leak_issues、get_memory_leak_trend | /memory-leaks/issues、/memory-leaks/trend |
 
-共 19 个工具。每个输入 schema 拒绝未知字段，只开放对应 HTTP 路由已有筛选；from/to 默认最近 24 小时并转为绝对 UTC，最长 31 天。游标续页必须显式重用首次绝对时间窗。输出的 data 保留后端业务字段和 null/零值，query 保留有效范围与筛选，evidence 仅列出后端现有应用、事件、指纹、构建或版本引用；另有 retrievedAt、truncated 和可选 continuation。
+共 19 个工具。每个输入 schema 拒绝未知字段，只开放对应 HTTP 路由已有筛选，且不暴露 `timeoutMs`（上游 HTTP 请求固定 6 秒超时）；`from`/`to` 默认最近 24 小时并转为绝对 UTC，最长 31 天。游标续页必须显式重用首次绝对时间窗。输出的 `data` 保留后端业务字段和 null/零值，`query` 保留有效范围与筛选，`evidence` 仅列出后端现有应用、事件、指纹、构建或版本引用；另有 `retrievedAt`、`truncated` 和可选 `continuation`。
 
 Crash/卡顿详情默认省略大证据字段并列出 availableSections。使用 section、offset、chunkBytes 续读；content 是该字段 JSON 的 UTF-8 字节段再作 Base64 编码，按 offset 拼接并解析可恢复原字段。续读传前页 contentDigest，若内容变化返回 EVIDENCE_CHANGED。单次后端响应上限 8 MiB，完整 MCP 结果（结构化副本和文本副本合计）上限 256 KiB；超限明确返回 QUERY_BACKEND_RESPONSE_TOO_LARGE 或 RESULT_TOO_LARGE，不静默删条目。分页不提供数据库快照，迟到数据可能改变后续页。
 
@@ -32,10 +32,10 @@ Crash/卡顿详情默认省略大证据字段并列出 availableSections。使�
 
 事件工具另保留首次 fingerprint。不解析或拼装游标，页大小只改变条数。`INVALID_CURSOR`（400）须从第一页重新查询；`QUERY_TIMEOUT`（408）和 `QUERY_RESOURCE_LIMIT`（422）须缩小范围或增加筛选；`EVENT_STORE_UNAVAILABLE`（503）按暂时故障处理。协议测试覆盖上述传播、原样游标和小数秒时间，测试结果见[后端验收](../../backend/docs/knowledge-base/backend-api-query-validation.md)。
 
-## 当前 Crash 堆栈契约
+## Crash 大片段分片契约
 
-Crash 详情返回独立主 `stack:{format,content}` 与 `diagnostics`：JVM pending/failed 为 raw_chain、symbolicated 为 retrace_text；Native 统一为 native_stack。Native 帧按物理帧保留还原状态、内联链与 SO 来源；关联 Java 栈和 Java 快照分别记录 mapping 来源。地址以字符串保留，其他 Native 线程按系统 TID、Java 快照按 Java ID 区分；未采集诊断为 null。详细字段见 [Crash API](crash-api.md#查询接口)。首次成功来源固定，Native 不能创建分析任务；工作树已接入后台自动调度，真实设备和生产环境端到端验收尚未完成。Issue 的 temporary 指纹仍按构建隔离，分页不是快照。
+`get_crash_event` 返回的业务字段结构（主 `stack:{format,content}` 与独立 `diagnostics`、JVM/Native 还原状态与来源）以 [Crash API](crash-api.md#查询接口) 和 [Agent HTTP API](agent-query-api.md#crash-详情-http-契约) 为准。
 
-MCP 的 Crash 大片段为 `stack` 与 `diagnostics`，摘要不夹带两者正文；不为空时在 `availableSections` 中列出。续读摘要绑定对应片段的 JSON 字节；内容变化返回 EVIDENCE_CHANGED，须重新开始。未知状态或堆栈格式返回 QUERY_BACKEND_INVALID_RESPONSE。网页和 Agent 查询可见授权诊断；分析任务版本 3 的冻结证据仍只含主异常片段，版本 4 报告未扩展。19 个工具和应用授权不变。
+MCP 将 `stack` 与 `diagnostics` 作为独立大片段处理：默认摘要不夹带两者正文，非空片段在 `availableSections` 中列出。续读摘要 `contentDigest` 绑定对应片段的完整 JSON 字节；后台符号还原导致内容变化时返回 `EVIDENCE_CHANGED`，调用方须重新从头续读。遇到后端返回未知状态或堆栈格式时返回 `QUERY_BACKEND_INVALID_RESPONSE`。授权诊断只读可见，不增加符号下载、写入或 Native 分析入口，19 个工具和应用授权边界不变。
 
-例如，先调用 `get_crash_event` 并传入 `{"eventId":"event-example","section":"stack"}`，按返回的 `continuation` 续读；拼接 Base64 解码后的字节并解析 JSON，可从 `content.backtrace.frames[].resolution.source` 读取每个 Native 帧固定的 SO 来源，从 `content.javaStack.source` 读取关联 Java 栈的 mapping 来源。其他线程的独立栈与来源通过同一事件的 `diagnostics` 分片读取；示例不增加符号下载或写入能力。
+例如，先调用 `get_crash_event` 并传入 `{"eventId":"event-example","section":"stack"}`，按返回的 `continuation` 续读；拼接 Base64 解码后的字节并解析 JSON，可从 `content.backtrace.frames[].resolution.source` 读取每个 Native 帧固定的 SO 来源，从 `content.javaStack.source` 读取关联 Java 栈的 mapping 来源。其他线程的独立栈与来源通过同一事件的 `diagnostics` 分片读取。

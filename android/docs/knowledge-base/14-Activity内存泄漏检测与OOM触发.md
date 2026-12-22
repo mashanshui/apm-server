@@ -30,6 +30,6 @@ KOOM 分析成功后将完整 JSON 交给本次 APM 接收方，APM 补齐共享
 
 迁移验收在 Pixel_6、Android 15/API 35、arm64 模拟器上覆盖正常销毁、故意滞留及受控线程压力；Activity 路径使用仅限 Debug 验收的短间隔，Release 混淆消费者使用线程压力。隔离本机 HTTP 服务使用真实 KOOM 报告验证 `accepted`、确认丢失后重启恢复、原 eventId 重试及 `duplicate` 清理，不代表生产服务或 ClickHouse 验收。
 
-验收使用的 KOOM `2.2.5-activity-fix-local` 和 APM `1.0.0-activity-fix-local` 是 Maven Local 版本；当前构建声明 KOOM `2.2.5`，本机该版本的 Java Leak AAR 和源码包与前述修复版本的对应文件校验值一致。远程发布与该坐标下全链路设备验收没有据此确认。默认 10 次重检时序、实体设备和更多 API/ROM 仍待验证。测试地图及证据边界见[构建测试](20-设备验证与采样实验.md#设备与跨端证据入口)。
+验收使用的 KOOM `2.2.5-activity-fix-local` 和 APM `1.0.0-activity-fix-local` 是 Maven Local 版本；当前构建声明 KOOM `2.2.5`，本机该版本的 Java Leak AAR 和源码包与前述修复版本的对应文件校验值一致。远程发布与该坐标下全链路设备验收没有据此确认。默认 10 次重检时序、实体设备和更多 API/ROM 仍待验证。测试地图及证据边界见[设备验证](20-设备验证与采样实验.md#设备与跨端证据入口)。
 
 源码入口：[LeakComponent](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/LeakComponent.kt)、[MemoryLeakConfig](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakConfig.kt)、[OOMMonitorInitTask](../../performance-leak/src/main/java/com/shanshui/performance/memory/oom/OOMMonitorInitTask.kt)、[MemoryLeakReportReporter](../../performance-leak/src/main/java/com/shanshui/performance/memory/leak/MemoryLeakReportReporter.kt)。

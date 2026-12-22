@@ -4,6 +4,10 @@
 
 | 证据 | 范围与限制 |
 |---|---|
+| [FrameMetrics 前台挂起率与查重投影](frame-metrics-suspension.md) | 2026-12-20 API 24/27/35 模拟器、隔离后端与 ClickHouse、双算法 31 天跨时区展示及 100 万历史行 `020` 投影读数；未测物理设备、长期功耗、多实例并发及生产存量物化 |
+| [卡顿导航与双栏诊断改版](jank-redesign.md) | 2026-12-19 隔离 ClickHouse `001～019`、1440×1000 登录态 Chromium 及 10 万/100 万行深页与并发性能边界；不含真机与生产容量 |
+| [应用总览跨端与数据库验收](health-overview.md) | 2026-12-17 Pixel 6 模拟器、华为 API 29 真机与 100 万观测合成性能边界；未覆盖生产负载、功耗与跨午夜长时间驻留 |
+| [ANR 采集、补传与调度时序](anr-reporting.md) | 2026-11-25/28 Pixel 6 API 35 模拟器真实输入 ANR、断网补传、Release mapping 还原及高密度调度开销；不含物理真机与其他 ROM |
 | [SDK 远程配置联合验收](sdk-remote-config.md) | Edge、隔离 Spring Boot/PostgreSQL 与 API 35 arm64 模拟器，逐项验证 42 项发布、缓存及冷启动生效 |
 | [Android 版本符号表验收](versioned-android-symbols/README.md) | 2026-11-11 隔离 PostgreSQL/ClickHouse、真实 HTTP、1280px 网页和有效 Token MCP；默认/专用 mapping、SO 原子批次及重启；不含业务环境部署和 Native 地址还原 |
 | [Crash 诊断上下文隔离验收](crash-diagnostics/README.md) | API 29/35 模拟器、断网补传、真实进程中断恢复、Release 主辅还原及 1280px 页面截图；最低 API 和真机仍待验证 |
@@ -15,11 +19,9 @@
 | [接口正确性云端验收](backend-api-cloud-validation.md) | 2026-10-05 JDBC、ClickHouse、Agent/MCP 和真实页面的有限合成样本；历史数据及备份已重置 |
 | [单事件分析验收索引](analysis/README.md) | 当前宿主流程、云端控制面、Skill 交付及历史模型质量证据 |
 
-## 归档专项
+## 历史联调摘要
 
-- FrameMetrics 前台挂起率的[跨端验收](../../openspec/changes/archive/2026-12-20-add-frame-metrics-suspension/evidence/跨端验收.md)和[指标查重投影验证](../../openspec/changes/archive/2026-12-20-add-frame-metrics-suspension/evidence/查重验证.md)覆盖 API 24/27/35 模拟器、隔离后端与 ClickHouse、双算法 31 天跨时区展示及 100 万历史行投影读数；未测物理设备、长期功耗、多实例并发及生产存量物化。
-- ANR 的[设备采集与断网补传](../../openspec/changes/archive/2026-11-25-add-android-anr-reporting/device-validation.md)和[调度时序](../../openspec/changes/archive/2026-11-28-add-anr-dispatch-timeline/verification/验收记录.md)保留在对应变更中。设备范围和限制见 [Android 专题](../../android/docs/knowledge-base/18-ANR客户端采集与本地报告.md#验证与限制)。
-- 早期联调仅有以下范围摘要。旧内存普通样本与旧 processor 的结果不能用于当前峰值和异步采样验收。
+早期联调仅有以下范围摘要。旧内存普通样本与旧 processor 的结果不能用于当前峰值和异步采样验收。
 
 | 主题 | 历史范围 | 未覆盖 |
 |---|---|---|

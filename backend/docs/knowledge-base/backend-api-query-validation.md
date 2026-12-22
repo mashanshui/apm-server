@@ -26,7 +26,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) bash backend/gradlew -p backend test -
 
 `AuthenticationHttpPostgresTests` 四项使用真实 Servlet、随机端口、PostgreSQL JDBC 会话及独立 Cookie 容器，覆盖旧 Session 拒绝、首个 PATCH、CSRF 刷新、退出、网页/Agent/Worker 框架错误、Jank 跨页和详情、报告末页和趋势及 Token 应用隔离。该 HTTP 查询综合样本使用内存事实适配器；ClickHouse 语义及预算由独立真实数据库测试证明，没有将其描述为 HTTP + ClickHouse 一条综合链路。
 
-前端本地 Vite + 模拟 API 页面通过浏览器检查：总览 422 的缩小范围提示、成功 Issue 保留、续页 INVALID_CURSOR 后“重新查询”替换第一页及恢复分页。[页面截图](../../../frontend/docs/knowledge-base/evidence/jank-query-recovery.jpg)属于模拟 API 视觉验收。此记录仅针对当日本地验收；后续有限云端验证见[云端接口记录](../../../docs/validation/backend-api-cloud-validation.md)，当前环境见[平台状态](../../../docs/knowledge-base/00-当前实现与验证边界.md#环境最近核验)。HTTPS 与生产安全及容量仍独立验收。
+前端本地 Vite + 模拟 API 页面通过浏览器检查：总览 422 的缩小范围提示、成功 Issue 保留、续页 INVALID_CURSOR 后“重新查询”替换第一页及恢复分页（属于模拟 API 视觉检查，截图未保留在仓库）。此记录仅针对当日本地验收；后续有限云端验证见[云端接口记录](../../../docs/validation/backend-api-cloud-validation.md)，当前环境见[平台状态](../../../docs/knowledge-base/00-当前实现与验证边界.md#环境最近核验)。HTTPS 与生产安全及容量仍独立验收。
 
 ## 十万卡顿事件
 
@@ -157,7 +157,7 @@ Aggregating
 | 网页显式恢复、时间窗及旧响应、预算区域失败 | useJankQuery.test.ts、useJankPagination.test.ts、JankIssuesView.test.ts；本地模拟 API 浏览器截图 |
 | 网页/Agent 一致、页上限、400/408/422/503、MCP 显式续页 | AgentQueryApiIntegrationTests、AgentJankQueryErrorTests、AuthenticationHttpPostgresTests、mcp-server/tests/tools.test.ts |
 
-这些测试共同覆盖本变更六份规格；独立生产质量及容量没有据此提升为已验收。
+这些测试共同覆盖 6 个后端与联调能力域：会话登录与 CSRF 防护、框架请求错误标准化与敏感信息边界、应用部分更新（PATCH）原子校验、卡顿总览/趋势/问题分页与资源预算、内存异常报告去重/多路径筛选与趋势分页，以及网页显式恢复与 Agent/MCP 只读查询一致性；独立生产质量及容量没有据此提升为已验收。
 
 ## 内存运行峰值查询边界
 

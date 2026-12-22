@@ -1,14 +1,12 @@
 # Crash 采集与上报
 
-
-## 2026-09-22 模块化说明
-
-当前 Crash 实现归属 `performance-crash`，共享上下文和网络会话分别来自 `performance-core` 与 `performance-transport`。
 [返回导航](README.md)
+
+Crash 实现归属 `performance-crash`，共享上下文和网络会话分别来自 `performance-core` 与 `performance-transport`。
 
 ## 功能与入口
 
-Crash 链路记录应用启动、JVM 未处理异常和 Native 致命信号，先持久化事件，再尝试上传，以便进程重启后恢复。由 `PerformanceSdk.initialize → componentFactory.startCrash → CrashReporter.start` 启动。
+Crash 链路记录应用启动、JVM 未处理异常和 Native 致命信号，先持久化事件，再尝试上传，以便进程重启后恢复。由 `PerformanceSdk.initialize → CrashComponent.start → CrashReporter.start` 启动。
 
 示例应用主页面通过“崩溃测试页面”进入 `TestCrashActivity`，可触发 JVM 异常，或选择主线程 JNI、后台 Java 线程 JNI、纯 Native 线程的 SIGSEGV 及 SIGABRT。页面仅用于受控设备测试；系统 ANR 和非致命异常未接入此链路。
 
@@ -44,7 +42,7 @@ flowchart TD
 
 SDK 不生成、落盘或上传原始栈内存 `stack`、寄存器附近内存 `memory near` 和完整虚拟内存映射 `memory map` 转储。回溯所需内存和映射仅在采集时临时读取；日志和可选名称在首次写入前按规则过滤敏感信息与转储样式，包含 App Key 请求头、`apm_ak_`/`apm_qt_` 凭据和带日志标签的两列栈内存行。规则不能识别任意业务秘密，失败分区保留状态与安全原因。Native 信号入口和补充采集不主动联网；上传器感知到采集后不启动新批次，捕获前已在途请求不保证即时取消。
 
-`performance-crash` AAR 包含四种 ABI 的 `libapm_crash.so` 与 `libapm_crash_dumper.so`。宿主需启用原生库解压，使 dumper 从应用安装目录执行；未满足路径或执行条件时 Native 初始化失败。源码和许可见 [xCrash 来源说明](../../performance-crash/src/main/cpp/third_party/xcrash/来源说明.md)。服务端已实现按版本、ABI 和完整 ELF Build ID 管理 SO ZIP，见[符号表接入](../../../docs/client-integration/symbol-mapping.md)；Native 地址还原仍未实现，SDK 不新增上传字段。
+`performance-crash` AAR 包含四种 ABI 的 `libapm_crash.so` 与 `libapm_crash_dumper.so`。宿主需启用原生库解压，使 dumper 从应用安装目录执行；未满足路径或执行条件时 Native 初始化失败。源码和许可见 [xCrash 来源说明](../../performance-crash/src/main/cpp/third_party/xcrash/来源说明.md)。服务端已实现按版本、ABI 和完整 ELF Build ID 管理 SO ZIP 并完成后台异步 Native 地址还原（SDK 保持原上报字段不变，不新增上传字段），详见[符号表接入](../../../docs/client-integration/symbol-mapping.md)、[后端符号表实现](../../../backend/docs/knowledge-base/symbol-mapping.md)与[Native 符号还原验证](../../../docs/validation/native-symbolication/README.md)。
 
 ## 事件与堆栈
 
@@ -95,8 +93,6 @@ HTTP 错误优先参考错误体 `retryable`，其次采用网络层分类；退
 - [CrashUploaderTest](../../performance-crash/src/test/java/com/shanshui/performance/crash/CrashUploaderTest.kt)：部分成功、原 eventId 重试和异常定位。
 - [RuntimeIdentityTest](../../performance-core/src/test/java/com/shanshui/performance/identity/RuntimeIdentityTest.kt)：主/子进程身份规则和 UUID v4 校验。
 
-2026-09-13 修复前在 Pixel 4 XL / Android 13（API 33）上安装 Debug APK，点击主页面“崩溃上传测试”按钮，确认 `AndroidRuntime` 收到 `IllegalStateException: Crash upload test triggered from MainActivity`，`CrashReporter` 发起请求并收到 HTTP 400，随后将包含该 Crash 事件的记录移入 `dead-letter`。该结果仅证明旧版按钮、未捕获异常、事件生成、持久化和上传尝试链路已执行；协议修复后的真实设备和服务端接收结果尚未重新验证。
-
-## 独立页面的崩溃样本（2026-10-01）
+## 独立页面的崩溃样本
 
 [崩溃测试页](../../app/src/main/java/com/shanshui/performance/TestCrashActivity.kt) 调用 [CrashTestCases](../../app/src/main/java/com/shanshui/performance/CrashTestCases.kt) 制造五类真实未捕获 JVM 异常。前三类和状态异常由主线程触发，外部响应异常由命名后台线程触发；不自行捕获或替换 SDK 默认异常处理器，不裁剪异常堆栈，不增加事件字段。后两项人工模拟输入不写入错误消息或日志，输入的真实取值需要人工另行记录；完整堆栈仍能解释失败分支，但不能据此确定实际输入与上游业务原因。操作见 [示例应用](10-示例应用与调试路径.md)。

@@ -1,6 +1,6 @@
-# Crash 前端
+# Android APM 前端
 
-这是 Android APM 的 Crash、卡顿和内存分析前端，使用 Vue 3、TypeScript、Vite 和 ECharts。应用设置还提供只读 Agent 查询 Token 管理。架构、页面、API 消费、联调、测试、部署与维护约定统一记录在[前端知识库](docs/knowledge-base/README.md)。
+这是 Android APM 的 Web 控制台工程，使用 Vue 3、TypeScript、Vite 和 ECharts。当前覆盖邮箱登录、应用工作区、应用总览、版本质量对比、Crash（JVM 与 Native）、ANR、卡顿监控（问题列表、FPS 与前台挂起率）、内存监控（概述、运行峰值与泄漏报告）、用户分析、SDK 远程配置、符号表管理、只读 Agent 查询 Token 管理以及单事件本地分析入口。架构、页面、API 消费、联调、测试、部署与维护约定统一记录在[前端知识库](docs/knowledge-base/README.md)。
 
 ## 快速启动
 
@@ -10,7 +10,7 @@
 ./scripts/start-dev.sh
 ```
 
-浏览器访问 <http://127.0.0.1:8088/login>，使用引导管理员登录后进入应用列表，再创建或选择应用查看 Crash 数据。停止本地服务：
+浏览器访问 <http://127.0.0.1:8080/login>，使用引导管理员登录后进入应用列表，再创建或选择应用进入分析工作区。停止本地服务：
 
 ```bash
 ./scripts/stop-dev.sh

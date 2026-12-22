@@ -29,7 +29,7 @@ FPS 由顶层 `PerformanceConfig.fps.enabled` 独立控制。聚合入口按设�
 | 触发时刻 | 实际调用 | 执行内容 | 是否结算/落盘/上传 |
 | --- | --- | --- | --- |
 | Application 中初始化 SDK | PerformanceSdk.initialize → MetricsComponent.start → FpsReporter.create | 采集模式恢复旧会话并注册生命周期，仅补传时只恢复历史队列 | 安排上传，采集模式等页面恢复后才挂帧监听 |
-| Activity created / started | onActivityCreated / onActivityStarted | 可选生命周期日志 | 不开始采集 |
+| Activity created / started | onActivityCreated / onActivityStarted | `onActivityStarted` 调用 `suspension.start(activity)` 更新前台挂起计时集合并记录可选日志 | 不开始 FPS 帧监听 |
 | Activity resumed | onActivityResumed → mainHandler.post | 延后检查 Window，再 helper.start | 条件满足后开始帧监听 |
 | Window 未挂载 | startSamplingAfterWindowAttach | 按 16ms 延时安排再次检查 | 还未采集；受页面仍 resumed 和 Reporter 未关闭限制 |
 | 收到 FrameMetrics | onFrameMetricsAvailable → onFrameMetrics | 过滤回调，更新场景与日志两个内存累加器 | 通常不结算、不落盘、不发网络 |
@@ -39,9 +39,9 @@ FPS 由顶层 `PerformanceConfig.fps.enabled` 独立控制。聚合入口按设�
 | Reporter 启动后默认每 5 秒 | scheduleTasks → store.snapshot | 写 Store 当前聚合快照 | 落盘 current.json，不封存 |
 | Reporter 启动立即、之后默认每 30 秒 | scheduleTasks → flushInBackground | 处理到期的已封存事件 | 可能上传，不结算 Helper，不封存当前会话 |
 | 默认网络变为可用 | NetworkCallback.onAvailable → flushAsync | 快照，再尝试刷新封存队列 | 不绕过 nextAttemptAtMillis |
-| 主动 sdk.flush / flushAsync | FpsReporter.flushAsync | 后台快照，再尝试刷新封存队列 | 不读取 Helper 当前桶，不强制封存 |
+| 主动 `sdk.flushAsync` | FpsReporter.flushAsync | 后台触发挂起快照并提交至 `fps-persistence`，再尝试刷新封存队列 | 不读取 Helper 当前桶，不强制封存 |
 | Activity paused | onActivityPaused → helper.stop | 移除帧监听，结算当前桶 | 合并到 Store，不立即写事件文件 |
-| Activity stopped / 保存状态 | onActivityStopped / onActivitySaveInstanceState | 可选日志 | 不重复结算 |
+| Activity stopped / 保存状态 | onActivityStopped / onActivitySaveInstanceState | `onActivityStopped` 调用 `suspension.stop(activity)`（可见集合归零时触发快照并启动 700 ms 延迟确认后台）并记录可选日志 | 不重复结算 FPS 桶 |
 | Activity destroyed | onActivityDestroyed → helper.close | 兜底结算，关闭 HandlerThread，移除引用 | 已在 pause 结算的桶不会重复输出 |
 | sdk.close | FpsReporter.close | 关闭 Helper，取消调度，快照并封存当前会话 | 等待持久化完成；本次关闭不继续上传 |
 | 下次初始化 | store.startSession(RuntimeIdentity) → recoverPreviousSession | 从上次 current.json 恢复并生成封存事件 | 新事件使用当前进程身份；旧快照缺少 processId 时不补造，按原任务交给服务端校验 |
@@ -281,7 +281,7 @@ sequenceDiagram
     U->>S: 确认删除 / 重试 / dead-letter
 ~~~
 
-图中的 Store 是共享对象，不是独立线程。箭头表示调用关系；merge 在触发它的线程执行，周期 snapshot 在 fps-upload 上执行。
+图中的 Store 是共享对象，不是独立线程。箭头表示调用关系；`merge` 在触发它的线程执行，周期快照与主动刷新由 `fps-upload` 触发 `suspension.snapshot()` 并将 `store.retrySuspensions()` / `store.snapshot()` 提交到 `fps-persistence` 单线程串行执行。
 
 ### 8.2 主动关闭的路径
 
@@ -320,8 +320,8 @@ flush 每轮最多处理 5 批，按 FpsConfig 限制事件数量和完整 JSON 
 | SDK 初始化调用线程，通常主线程 | create、Store 初始化与旧快照恢复 | 包含同步磁盘工作；注册回调后才观察后续页面生命周期 |
 | 主线程 | Activity 回调、Window 检查、监听注册/移除、业务切场景 | pause/切场景时的 summary 合并也在该调用线程 |
 | 每个 Helper 的 fps-frame-metrics 线程 | FrameMetrics、刷新率切桶、每秒日志 | pause 保留线程，destroy/close 使用 quitSafely；线程名相同不代表全局只有一个 |
-| fps-upload 单线程调度器 | 定时快照、手动刷新、上传循环 | 快照和等待网络结果共用此线程，执行可能相互延迟 |
-| fps-persistence 单线程执行器 | SDK close 时的最终快照与封存 | close 调用方等待任务完成 |
+| fps-upload 单线程调度器 | 定时触发快照、延迟后台确认、手动刷新、上传循环 | 负责调度与网络上传，实际快照写盘与 `.pending` 发布转交 `fps-persistence` |
+| fps-persistence 单线程执行器 | 周期/主动快照、挂起快照与 `.pending` 两阶段发布、SDK close 最终快照与封存 | 所有磁盘持久化在此串行执行；close 调用方通过 `task.get()` 等待任务完成 |
 | 系统网络回调线程 | onAvailable 调用 flushAsync | 实际快照/上传转交 scheduler |
 
 Activity 暂停会停止该页面采集，但不会关闭 Reporter 的周期快照和上传任务。只要应用进程仍在执行、Reporter 未关闭，后台也可能处理旧封存队列。
@@ -373,10 +373,10 @@ Activity 暂停会停止该页面采集，但不会关闭 Reporter 的周期快�
 - [FpsNetworkClient](../../performance-metrics/src/main/java/com/shanshui/performance/network/FpsNetworkClient.kt)与[FpsIngestApi](../../performance-metrics/src/main/java/com/shanshui/performance/network/FpsIngestApi.kt)：schema v2、批次请求与网络结果。
 - [FpsHelperV2Test](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsHelperV2Test.kt)、[SuspensionAccumulatorTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/SuspensionAccumulatorTest.kt)、[SuspensionStoreTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/SuspensionStoreTest.kt)、[MetricsOwnershipTest](../../performance-metrics/src/test/java/com/shanshui/performance/metrics/MetricsOwnershipTest.kt)、[FpsEventStoreTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsEventStoreTest.kt)、[FpsUploaderTest](../../performance-metrics/src/test/java/com/shanshui/performance/fps/FpsUploaderTest.kt)：JVM 单元覆盖；[FrameOwnershipInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/FrameOwnershipInstrumentedTest.kt)、[SuspensionInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/SuspensionInstrumentedTest.kt)、[FramePipelineTest](../../performance-metrics/src/androidTest/java/com/shanshui/performance/fps/FramePipelineTest.kt)：API 24/27/35 模拟器仪器验证。
 
-模拟器与隔离后端跨端验收范围及限制见[挂起率跨端验收](../../../openspec/changes/archive/2026-12-20-add-frame-metrics-suspension/evidence/跨端验收.md)；物理真机、长期功耗与全部刷新率/厂商差异仍待验证。
+模拟器与隔离后端跨端验收范围及限制见[挂起率跨端验收](../../../docs/validation/frame-metrics-suspension.md#跨端验收)；物理真机、长期功耗与全部刷新率/厂商差异仍待验证。
 
-## 2026-10-01 Release 持久化恢复修正
+### 持久化恢复与混淆兼容
 
-R8 full mode 下，FPS 当前快照的 `records` 泛型曾被移除，Gson 将元素恢复为 LinkedTreeMap，导致 SDK 初始化 ClassCastException。metrics 消费者规则现明确保留 `FpsCurrentFile`、`FpsAggregateRecord`、`FpsQueuedRecord` 的类、字段与泛型信息，不对整个模块关闭混淆。
+R8 full mode 下若剥离泛型信息，Gson 可能将 FPS 当前快照中的 `records` 反序列化为 `LinkedTreeMap` 并引发 `ClassCastException`。当前各 SDK 模块在构建时通过 `GenerateSdkKeepRules` 自动逐类保留自身全部类与成员，同时 metrics 的手写 `consumer-rules.pro` 显式保留 `FpsCurrentFile`、`FpsAggregateRecord`、`FpsQueuedRecord` 及其泛型签名（见[构建与混淆核验](11-构建测试与本地发布.md#app-release-签名构建)）。
 
-Gson 可绕过 Kotlin 非空约束。恢复时现校验列表、记录及必需字符串字段；旧混淆字段、缺失字段或空记录移入既有 dead-letter，保留原文件，避免阻断新会话。不推测旧混淆字段的语义，不改事件协议。有效快照的恢复路径保持原有封存语义。验证结果见 [构建测试](11-构建测试与本地发布.md)。
+鉴于 Gson 可绕过 Kotlin 非空约束，恢复 `current.json` 时会校验列表、记录及必需字符串字段；旧混淆字段、缺失字段或空记录将原样移入 `dead-letter` 以避免阻断新会话，不推测旧混淆字段语义，也不改变有效快照的封存路径。相关设备恢复验证见[设备验证](20-设备验证与采样实验.md#设备与跨端证据入口)。

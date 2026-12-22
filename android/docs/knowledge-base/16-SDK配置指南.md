@@ -1,20 +1,21 @@
 # Performance SDK 配置指南
 
+[返回导航](README.md)
+
 本文介绍拆分后 `performance-sdk` 的统一初始化方式、默认配置和自定义配置。公开配置位于
 `com.shanshui.performance` 包中，App Key 始终作为初始化参数传入，不放在
 `PerformanceConfig` 内。
 
 项目架构和调用链见[知识库导航](README.md)。本文记录客户端当前配置；
 Crash 默认使用服务端要求的 schema v2 和 `packageName` 字段，详见
-[服务端协议](09-服务端对接与数据协议.md)。上传事件的 `packageName`
-始终来自 Application 包名；`applicationPackage` 只用于异常堆栈中的应用帧判断。
+[服务端协议](09-服务端对接与数据协议.md)；上报 `packageName` 始终来自 Application 安装包名，`CrashConfig.applicationPackage` 仅用于异常堆栈与线程诊断的应用帧识别。
 
 示例应用和独立消费者的构建签名使用本机 `performance.signing.*` 属性或未跟踪的 `.signing/signing.properties`，四个字段及证书保留方式见[本地签名](11-构建测试与本地发布.md#当前工程入口与本地签名)。这些构建参数不属于 SDK 运行配置，不进入 `PerformanceConfig`。
 
 ## 快速定位
 
 - [最小初始化](#1-最小初始化) · [示例应用凭据](#11-为示例应用注入-app-key) · [自定义配置](#2-配置结构)
-- [服务](#31-serviceconfig) · [Crash](#32-crashconfig) · [Jank](#33-jankconfig) · [FPS](#34-fpsconfig) · [内存峰值](#35-memoryconfig) · [内存泄漏](#36-memoryleakconfig) · [ANR](#37-anrconfig)
+- [服务](#31-serviceconfig) · [Crash](#32-crashconfig) · [Jank](#33-jankconfig) · [FPS](#34-fpsconfig) · [内存峰值](#35-memoryconfig) · [内存泄漏](#36-memoryleakconfig) · [ANR](#37-anrconfig) · [健康观测](#38-健康观测healthenabled)
 - [远程覆盖与设备采样](#远程配置与设备采样) · [初始化异常](#5-初始化结果和异常) · [运行时控制](#6-运行时控制) · [Looper](#looper-独立配置)
 
 ## 1. 最小初始化
@@ -104,20 +105,19 @@ val performance = PerformanceSdk.initialize(
 
 ## 3. 默认配置
 
-聚合入口的 `healthEnabled` 默认为 false，仅宿主可开启，不受远程开关直接控制。[前台观测接入](../../../docs/client-integration/README.md#前台活跃与监控覆盖)说明授权与撤权。
-
 ### 3.1 `ServiceConfig`
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `baseUrl` | `http://124.221.252.121:80` | 服务端根地址，只允许 HTTP/HTTPS，不能带查询参数或片段 |
-| `environment` | `debug` | 环境标识，最长 64 个字符 |
-| `channel` | `official` | 发布渠道，最长 128 个字符 |
-| `schemaVersion` | `2` | Crash 请求协议版本 |
-| `connectTimeoutMillis` | `3000` | 连接超时 |
-| `readTimeoutMillis` | `3000` | 读取超时 |
-| `writeTimeoutMillis` | `3000` | 写入超时 |
+| `baseUrl` | `http://10.0.2.2:8080` | 服务端根地址，只允许 HTTP/HTTPS，不能带查询参数或片段 |
+| `environment` | `debug` | 环境标识，非空且最长 64 个字符 |
+| `channel` | `official` | 发布渠道，非空且最长 128 个字符 |
+| `schemaVersion` | `2` | Crash 请求协议版本，必须为正数 |
+| `connectTimeoutMillis` | `3000` | 连接超时，必须为正数 |
+| `readTimeoutMillis` | `3000` | 读取超时，必须为正数 |
+| `writeTimeoutMillis` | `3000` | 写入超时，必须为正数 |
 | `enableNetworkLogging` | `false` | 是否启用网络日志；启用时 App Key 仍会脱敏 |
+| `buildId` | `null`（回退 `versionName-versionCode`） | 所有模块共享的构建标识，传入时须非空且最长 256 个字符 |
 | `remoteConfigEnabled` | `true` | 聚合入口是否读取远程配置缓存并在启动后拉取 |
 
 ### 3.2 `CrashConfig`
@@ -126,10 +126,10 @@ val performance = PerformanceSdk.initialize(
 | --- | --- | --- |
 | `enabled` | `true` | 是否启用 Crash 捕获和上传 |
 | `nativeEnabled` | `true` | 是否启用新 Native 信号监听；关闭后仍恢复已提交的 Native 暂存 |
-| `appVersion` | 从 Application 版本名解析 | Crash 事件中的版本名 |
+| `appVersion` | 从 Application 版本名解析 | Crash 事件中的版本名，覆盖时须非空且最长 512 个字符 |
 | `versionCode` | 从 Application 解析 | 允许覆盖为非负整数 |
-| `buildId` | `versionName-versionCode` | 允许覆盖，最长 256 个字符 |
-| `applicationPackage` | 从 Application 包名解析 | 仅用于判断异常堆栈中的应用帧；不改变上传的 `packageName` |
+| `buildId` | 使用公共派生 `buildId` | 仅覆盖 Crash 自身构建标识，非空且最长 256 个字符 |
+| `applicationPackage` | 从 Application 包名解析 | 仅用于判断异常堆栈与线程诊断中的应用帧；不改变上传事件的 `packageName` |
 | `batchSize` | `20` | 每批最多事件数，范围 `1..50` |
 | `maxBatchBytes` | `512 KiB` | 单批请求大小，范围 `16 KiB..1 MiB` |
 | `uploadIntervalMillis` | `30000` | 周期上传间隔，必须为正数 |
@@ -138,20 +138,19 @@ val performance = PerformanceSdk.initialize(
 
 Native 开启时宿主需启用原生库解压，例如 `packaging { jniLibs.useLegacyPackaging = true }`；不满足安装路径或执行条件时 Native 初始化失败，JVM Crash 不受影响。`enabled=false` 关闭整个 Crash 组件；仅关闭 Native 新监听应使用 `CrashConfig(nativeEnabled = false)`。
 
-应用元数据默认自动解析。上传的 `packageName` 必须与 App Key 绑定的 Application ID
-一致，不单独提供覆盖项。只有需要替换版本信息或堆栈包名判断规则时，才需要覆盖
-`appVersion` 或 `applicationPackage`。
+> `applicationPackage` 仅影响异常堆栈与线程诊断中的 `applicationFrame` 标记，上报给服务端的 `packageName` 始终来自 Application 安装包名（如 debug 构建使用 `applicationIdSuffix` 时，可放心将 `applicationPackage` 设为业务代码主包名，不会触发 `PACKAGE_NAME_MISMATCH`）。
 
-例如关闭 Crash，或为构建系统提供固定的版本信息：
+例如关闭 Crash，或为构建系统提供共享 `buildId` 与 Crash 覆盖参数：
 
 ```kotlin
 val config = PerformanceConfig(
+    service = ServiceConfig(
+        buildId = "my-product-2026.09.0-900",
+    ),
     crash = CrashConfig(
         enabled = false,
         appVersion = "2026.09.0",
         versionCode = 900,
-        buildId = "my-product-2026.09.0-900",
-        applicationPackage = "com.shanshui.product",
     ),
 )
 ```
@@ -159,8 +158,8 @@ val config = PerformanceConfig(
 示例应用的 `app` 模块会在 Gradle 配置阶段为当前构建命令生成一次
 `BuildConfig.PERFORMANCE_BUILD_ID`，格式为
 `versionName-versionCode-UTC时间戳-8位随机十六进制`。`App.onCreate` 将该值传给
-`CrashConfig.buildId`；SDK 会把它作为 Crash、ANR、Jank、FPS、内存和内存泄漏 report 的公共
-buildId。同一次 Gradle 命令生成的多个构建变体共用该值，重新执行构建命令会生成新的值。
+`ServiceConfig.buildId`；SDK 会把它作为 Crash、ANR、Jank、FPS、内存、内存泄漏 report 与健康观测的公共
+`buildId`（`CrashConfig.buildId` 仅覆盖 Crash 自身，`JankConfig.buildId` 仅覆盖 Jank 自身）。同一次 Gradle 命令生成的多个构建变体共用该值，重新执行构建命令会生成新的值。
 APK 打包后可从 `app/build/outputs/build-info/<变体名>/build-info.json` 读取同次构建的
 `buildId`，文件结构和归档方式见 [构建说明](11-构建测试与本地发布.md#打包时导出-buildid)。
 
@@ -211,29 +210,30 @@ val config = PerformanceConfig(
 
 ### 3.4 `FpsConfig`
 
-FPS 由顶层 `PerformanceConfig.fps.enabled` 独立控制，不依赖 Jank 是否可用。SDK 自动监听页面生命周期，在 API 24 及以上的
-主进程硬件加速 Window 中采集 FrameMetrics。静止期间没有 FrameMetrics 回调，不会生成
-零帧或低 FPS 记录；同一运行中的相同场景按 `scene + algorithmVersion + refreshRateHz`
-合并，服务端接收 `frame_scene_summary` v2。
+FPS 由顶层 `PerformanceConfig.fps.enabled` 独立控制，不依赖 Jank 是否可用，并同时控制 `frame-metrics-v1` 前台渲染挂起汇总（`foreground_suspension_summary`）的采集与上传。SDK 自动监听页面生命周期，在 API 24 及以上的主进程硬件加速 Window 中采集 FrameMetrics。静止期间没有 FrameMetrics 回调，不会生成零帧或低 FPS 记录；同一运行中的相同场景按 `scene + algorithmVersion + refreshRateHz` 合并，服务端接收 `frame_scene_summary` 与 `foreground_suspension_summary` v2。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `enabled` | `true` | 是否启用 FPS 采集和上传 |
+| `enabled` | `true` | 是否启用 FPS 与 `frame-metrics-v1` 前台渲染挂起采集和上传 |
 | `sampleRate` | `1.0` | 聚合入口设备采样率，范围 `0.0..1.0` |
 | `logLevel` | `OFF` | `OFF`、`SUMMARY` 或 `VERBOSE` |
 | `snapshotIntervalMillis` | `5000` | 当前运行快照落盘间隔 |
-| `uploadIntervalMillis` | `30000` | 封存 FPS 事件上传间隔 |
+| `uploadIntervalMillis` | `30000` | 封存 FPS/挂起事件上传间隔 |
 | `batchSize` | `20` | 单批最多事件数，范围 `1..50` |
 | `maxBatchBytes` | `512 KiB` | 单批 JSON 大小，范围 `16 KiB..1 MiB` |
-| `queueDiskQuotaBytes` | `20 MiB` | FPS 封存队列上限，不能小于单批大小 |
-| `eventTtlMillis` | `7 天` | FPS 事件保留时间 |
+| `queueDiskQuotaBytes` | `20 MiB` | FPS/挂起封存队列上限，不能小于单批大小 |
+| `eventTtlMillis` | `7 天` | FPS/挂起事件保留时间 |
 
-日志等级示例：
+日志等级与页面场景覆盖示例：
 
 ```kotlin
 val config = PerformanceConfig(
     fps = FpsConfig(logLevel = FpsLogLevel.VERBOSE),
 )
+
+// 页面运行期间可覆盖 FPS 场景名；传 null 恢复默认 Activity 完整类名。
+PerformanceSdk.current()?.setFpsScene(this, "checkout")
+PerformanceSdk.current()?.setFpsScene(this, null)
 ```
 
 `SUMMARY` 的摘要字段包括场景、刷新率、有效刷新帧数、活跃渲染时长、原始 FPS、归一化
@@ -241,7 +241,7 @@ FPS、平均/最大帧耗时和回调丢失计数。回调丢失计数仅用于�
 FPS 计算。`VERBOSE` 会打印原始帧耗时、帧预算、有效耗时及首绘/无效数据/迟到回调的
 过滤原因；日志不会输出 App Key、匿名设备标识或完整事件正文。
 
-完整的 `fps-v1` 公式、静止区间处理、刷新率切桶规则和典型日志见
+完整的 `fps-v1` 与 `frame-metrics-v1` 公式、静止区间处理、刷新率切桶规则和典型日志见
 [FPS 算法说明](17-FPS算法说明.md)。
 
 ### 3.5 `MemoryConfig`
@@ -262,7 +262,7 @@ FPS 计算。`VERBOSE` 会打印原始帧耗时、帧预算、有效耗时及首
 | `maxBatchBytes` | `512 KiB` | 单批 JSON 大小，范围 `16 KiB..1 MiB` |
 | `queueDiskQuotaBytes` | `20 MiB` | current、封存事件和失败隔离文件共用额度，保护唯一 current |
 | `eventTtlMillis` | `90 天` | 历史按原 lastSampledAt 计算，恰好边界过期；活动 current 不因历史 TTL 删除 |
-| `maxAttempts` | `10` | 网络或服务端可重试失败的最大次数 |
+| `maxAttempts` | `10` | 网络或服务端可重试失败的最大次数，范围 `1..100` |
 
 三项分别累计观测最大值，相等保留首次上下文，至少一项有效才保存当前轮；缺失不写零。首个有效快照固定原事件 ID、身份、版本/buildId。本轮只写 current，新进程启动先封存到 events 才补报；同进程 SDK 重建不封存。服务端 accepted/duplicate 确认后才删除历史。网络/408/429/5xx 退避、永久错误与重试上限隔离保持不变。自定义客户端 TTL 不改变服务端独立 90 天接收窗口。可靠存储详见[内存专题](13-内存指标采集与上传.md)，10/30 秒默认来自同设备候选实验，完整路径、功耗及观测边界见[设备实验](20-设备验证与采样实验.md#运行期内存峰值验证)。
 
@@ -287,19 +287,27 @@ Activity 泄漏与 `MemoryConfig` 的 PSS/VSS/Java heap 指标采集相互独立
 
 旧版 APM 的 Activity 前后台重检间隔、次数、首次延迟和调试器开关已移除。重检默认值由 KOOM 管理，应用通过 APM 无法直接配置；默认策略、分析子进程准备和关闭语义见[泄漏专题](14-Activity内存泄漏检测与OOM触发.md)。
 
-场景可以在页面运行期间覆盖：
-
-```kotlin
-PerformanceSdk.current()?.setFpsScene(this, "checkout")
-// 恢复默认的 Activity 完整类名
-PerformanceSdk.current()?.setFpsScene(this, null)
-```
-
 ### 3.7 `AnrConfig`
 
-`PerformanceConfig.anr` 的 `enabled` 和 `uploadEnabled` 均默认为 `false`。显式传入 `AnrConfig(enabled = true)` 可仅本地采集；再设置 `uploadEnabled = true` 才通过配置好的共享会话上报。状态由 `PerformanceSdk.anrInitResult` 提供。`uploadIntervalMillis` 默认 30000 毫秒且必须为正。默认保留至多 20 份已完成报告，正文总计 20 MiB，有效期 7 天，分别可用 `maxReportCount`、`maxStorageBytes`、`maxReportAgeMillis` 调整。数量须为 1–200，字节数与保留时间须大于零。独立接入示例见 [ANR 接入](../../../docs/client-integration/anr-local-collection.md)。
+`PerformanceConfig.anr` 控制 Matrix 系统信号 ANR 采集与独立上报，状态由 `PerformanceSdk.anrInitResult` 提供。独立接入示例见 [ANR 接入](../../../docs/client-integration/anr-local-collection.md)。
 
-`AnrConfig.sampleRate` 默认 `1.0`，范围 `0.0..1.0`，由聚合入口执行。上报间隔控制本地报告上传检查，ANR 的系统判定规则独立。
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | 是否在受支持的主进程（API 23+、arm64-v8a）启用 ANR 采集；显式开启即可仅本地采集 |
+| `uploadEnabled` | `false` | 是否通过共享会话上报已登记的 `SIGNAL_ANR`，须与 `enabled=true` 同时开启 |
+| `sampleRate` | `1.0` | 聚合入口设备采样率，范围 `0.0..1.0` |
+| `uploadIntervalMillis` | `30000` | 后台上传检查间隔（毫秒），必须为正数；不改变系统 ANR 判定规则 |
+| `maxReportCount` | `20` | 最多保留的已完成本地报告数，范围 `1..200` |
+| `maxStorageBytes` | `20 MiB` | 已完成报告正文总字节数上限，必须为正数 |
+| `maxReportAgeMillis` | `7 天` | 已完成报告的最长保留时间（毫秒），必须为正数 |
+
+### 3.8 健康观测（`healthEnabled`）
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PerformanceConfig.healthEnabled` | `false` | 是否在主进程启用独立的 `HealthReporter` 前台与启动观测；仅宿主可显式开启，不受远程开关直接控制 |
+
+开启后，`HealthReporter` 仅在主进程（`sessionId == processId`）启动，按启动和上海自然日可见去重，上报 `health_observation` v2 记录 JVM/Native/ANR 监控生效状态。授权撤回时可调用 `PerformanceSdk.revokeHealth()` 停止观测、取消在途请求并异步清空本地 `apm-health` 队列。授权与撤权口径见[前台观测接入](../../../docs/client-integration/README.md#前台活跃与监控覆盖)，持久化策略见[独立观测](08-网络通信与持久化队列.md#独立观测)。
 
 ## 远程配置与设备采样
 
@@ -313,17 +321,17 @@ ANR、Jank、FPS、内存峰值和内存泄漏使用持久化的 `anonymousDevic
 
 SDK 初始化时会自动解析并复用以下信息：
 
-- Crash、ANR、Jank、FPS、内存和内存泄漏 report 默认从同一 Application 获取元数据，复用公共派生 `buildId`、环境和渠道。
+- Crash、ANR、Jank、FPS、内存、内存泄漏 report 与健康观测默认从同一 Application 获取元数据，复用 `ServiceConfig.buildId`（未设置时为默认派生 `versionName-versionCode`）、环境和渠道。
 - SDK 首次初始化时为当前 Android 进程生成规范小写 UUID v4 `sessionId`/`processId`：主进程的
-  `processId` 与 `sessionId` 相同，子进程独立生成；Crash、ANR、Jank、FPS、内存和泄漏 report metadata
+  `processId` 与 `sessionId` 相同，子进程独立生成；Crash、ANR、Jank、FPS、内存、健康观测和泄漏 report metadata
   复用这组身份，队列重试不重新生成。
-- Crash 可覆盖其事件元数据，Jank 可单独覆盖 `buildId`；FPS 使用 Application 元数据和公共派生 `buildId`。
+- `CrashConfig` 可覆盖 Crash 自身事件元数据，`JankConfig.buildId` 可单独覆盖 Jank 的 `buildId`；FPS、内存、ANR、健康观测和内存泄漏 report 使用 Application 元数据和共享 `ServiceConfig.buildId`（或默认派生值）。
 - 匿名设备 ID 持久化保存，各采集模块复用同一个 ID；仅启用 `memoryLeak` 时也会加载该 ID。
-- 各上报模块共用网络会话、超时参数和 App Key 认证信息；内存请求固定发送 `X-Schema-Version: 2`，内存泄漏 report 使用 multipart。
+- 各上报模块共用网络会话、超时参数和 App Key 认证信息；Crash、ANR、FPS、内存与健康观测批次请求发送 `X-Schema-Version: 2`，内存泄漏 report 使用 multipart。
 - Jank 的 `mappingId` 不参与自动推导，默认保持为空。
 
-`PerformanceSdk.sessionId` 和 `PerformanceSdk.processId` 是只读属性，供示例或业务构造 JankEvent
-时复用。SDK 会拒绝 sessionId 与当前实例不一致的 JankEvent；事件字段差异以[服务端协议对照](09-服务端对接与数据协议.md)为准。
+`PerformanceSdk.sessionId` 和 `PerformanceSdk.processId` 是只读属性，供示例或业务构造 `JankEvent`
+时复用；事件字段契约以[服务端协议对照](09-服务端对接与数据协议.md)为准。
 
 ## 5. 初始化结果和异常
 
@@ -341,52 +349,49 @@ check(first === second)
 不同 App Key 或不同配置重复初始化会抛出 `IllegalStateException`。App Key 比较使用内部
 指纹，不会在异常消息中记录原文。调用 `close()` 后可以重新初始化。
 
-### 5.2 失败阶段
+### 5.2 失败阶段与异常处理
 
-配置校验或真正的组件初始化失败时，会抛出
-`PerformanceInitializationException`，通过 `stage` 区分阶段：
+空白 App Key 以及各配置数据类构造时的参数越界会直接抛出 `IllegalArgumentException`。
 
-- `VALIDATION`：配置或限制非法。
-- `METADATA`：Application 元数据解析失败。
-- `NETWORK`：共享网络客户端创建失败。
-- `CRASH`：Crash Reporter 创建失败。
-- `JANK`：Rhea 或 Jank Reporter 创建失败。
-- `FPS`：FPS 队列或 Activity 生命周期 reporter 创建失败。
-- `MEMORY`：内存队列或采样 reporter 创建失败。
-- `MEMORY_LEAK`：Activity 泄漏检测器或 KOOM 联动初始化失败。
+`PerformanceInitializationStage` 定义 7 个阶段枚举值（原 `FPS`/`MEMORY` 已合并为 `METRICS`），供 `PerformanceInitializationException` 区分初始化阶段：
 
-初始化失败会回滚已经启动的 Crash handler、Jank Reporter、Rhea 采集和调度器，不留下半初始化
-状态。空白 App Key 会立即抛出 `IllegalArgumentException`。
+- `VALIDATION`：配置或限制校验阶段。
+- `METADATA`：Application 元数据解析失败（`PerformanceSdk.initialize` 包装抛出并释放已建会话）。
+- `NETWORK`：共享网络会话创建失败（`PerformanceSdk.initialize` 包装抛出）。
+- `CRASH`：Crash 组件阶段。
+- `JANK`：Jank 组件阶段。
+- `METRICS`：Metrics（FPS 与内存峰值）组件阶段。
+- `MEMORY_LEAK`：Activity 泄漏检测与 KOOM 联动阶段。
 
-### 5.3 Rhea 不支持设备
+组件 `prepare`/`start` 阶段如发生未捕获异常，`PerformanceRuntime` 会按已启动逆序调用 `close()` 回滚资源，并原样向上抛出该异常，不留下半初始化状态。ANR 组件和 `HealthReporter` 启动异常由 `PerformanceSdk` 捕获并记录后降级，不会导致整个 SDK 初始化失败（ANR 可通过 `anrInitResult` 观察到 `FAILED`）。
 
-当 Rhea 返回 `UNSUPPORTED_DEVICE` 或 `NOT_MAIN_PROCESS` 时，初始化不会整体失败：
+### 5.3 Jank 降级与失败状态
+
+`JankComponent.start` 将 Rhea 返回状态映射为 `JankInitStatus` 并保存在 `PerformanceSdk.jankInitResult` 中，不会因 `UNSUPPORTED_DEVICE`、`NOT_MAIN_PROCESS` 或 `FAILED`（含 `INVALID_CONFIG`、`NATIVE_INIT_FAILED`、`MODE_CONFLICT` 等非就绪错误）而使整个 SDK 初始化失败：
 
 - `PerformanceSdk.isJankAvailable` 为 `false`。
-- Crash 仍然继续捕获和上传。
-- `jankInitResult` 保留实际的 Rhea 状态，便于记录诊断信息。
-
-`INVALID_CONFIG`、`NATIVE_INIT_FAILED`、`MODE_CONFLICT` 等其他状态仍会按 Jank 初始化失败处理。
+- Crash 及其他已启用组件继续正常运行。
+- `jankInitResult` 保留映射后的状态（如 `UNSUPPORTED_DEVICE`、`NOT_MAIN_PROCESS`、`FAILED`）、`reporterReady` 及脱敏 `errorCode`，便于排查。
 
 ## 6. 运行时控制
 
 ```kotlin
 val sdk = PerformanceSdk.current() ?: return
 
-// 查看 Jank 是否可用。
+// 查看 Jank 初始化结果与可用性。
+val jankStatus = sdk.jankInitResult
 if (sdk.isJankAvailable) {
     sdk.flushAsync()
 }
 
-// FPS 仅在 API 24+、主进程和硬件加速窗口可用时采集。
+// FPS 仅在 API 24+、主进程和硬件加速窗口可用时采集；可按页面覆盖场景名。
 if (sdk.isFpsAvailable) {
-    Log.d("Performance", "pendingFps=${sdk.pendingFpsEventCount()}")
+    sdk.setFpsScene(activity, "checkout")
     sdk.flushAsync()
 }
 
-// 内存指标只在主进程可用时采样；可查看队列并手动触发上传检查。
+// 内存指标只在主进程可用时采样；可手动触发后台上传检查。
 if (sdk.isMemoryAvailable) {
-    Log.d("Performance", "pendingMemory=${sdk.pendingMemoryEventCount()}")
     sdk.flushAsync()
 }
 
@@ -396,12 +401,16 @@ val result = sdk.exportAndEnqueue(event) { exportResult ->
     Log.d("Performance", "queued=${exportResult.queued}")
 }
 
+// 若用户撤回前台健康观测授权，立即停止并异步清理本地待发观测。
+sdk.revokeHealth()
+
 // 不再需要 SDK 时关闭；关闭后可以重新初始化。
 sdk.close()
 ```
 
-`flush()` 是 `flushAsync()` 的便捷入口别名，实际上传仍由后台调度器执行，也不跳过队列重试时间。
-Crash、Jank 和 FPS 封存队列会在启动、支持的网络恢复回调和周期调度时继续处理；当前没有接入 WorkManager。
+全量入口 `PerformanceSdk` 提供 `flushAsync()`、`revokeHealth()`、`jankInitResult`、`anr`、`anrInitResult`、`setFpsScene(...)`、`exportAndEnqueue(...)` 与 `close()`，不直接暴露 `flush()` 或 `pending*Count()`；如需读取单模块待上传数量，请通过对应独立模块的运行句柄（如 `CrashHandle.pendingEventCount()`、`JankHandle.pendingArtifactCount()`、`MetricsHandle.pendingFpsEventCount()` / `pendingMemoryEventCount()`）查询。
+
+`flushAsync()` 异步触发所有已启动组件（含健康观测、Crash、ANR、Jank 与 Metrics）的后台刷新，不阻塞调用线程，也不跳过队列重试时间。Crash、Jank 和 FPS 封存队列会在启动、支持的网络恢复回调和周期调度时继续处理；当前没有接入 WorkManager。
 
 FPS 的 flush 只保存 Store 已合并数据的快照并上传封存队列，不主动结算 Helper 当前桶，
 也不封存当前会话。页面暂停时只结算到 Store；SDK close 或下次初始化恢复时才封存。
@@ -454,8 +463,3 @@ monitor.unregister(listener)
 实际改变配置会清空两类记录，从下一条完整消息生效。历史快照默认可附带执行中消息；
 近期清空前已开始的消息不计入新统计周期。状态、回调配对与反射降级详见
 [Looper 专题](06-Looper消息监控与超时回溯.md)。
-## Activity 泄漏检测与 KOOM dump
-
-`MemoryLeakConfig` 的公开字段见 3.6。`LeakComponent` 创建报告上传器，并通过 `OOMMonitorInitTask` 启动 KOOM 会话；Activity 与内存压力检测、转储和分析均由 KOOM 完成。分析成功后 APM 将完整 JSON 与元数据入队并上传。进程级新转储额度不会因 SDK 关闭而重置。
-
-当前 SDK 仅上传 `metadata` 和 `report` 两个 JSON part；报告队列的容量和重试边界见[网络与队列](08-网络通信与持久化队列.md)，字段和错误语义见[平台内存报告 API](../../../docs/api/memory-leak-reports-api.md)。

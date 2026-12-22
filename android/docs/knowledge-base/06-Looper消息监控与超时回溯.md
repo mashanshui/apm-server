@@ -1,10 +1,8 @@
 # Looper 消息监控与超时回溯
 
-
-## 模块归属
+[返回导航](README.md)
 
 共享 `LooperMonitor`、`LooperDispatchCore` 和 `LooperPrinterHook` 位于 `performance-core`，不依赖 JNI；`MessageCollect` 和 `MessageTimeoutMonitor` 仍位于 `performance-metrics`。ANR 通过 Core 订阅，不依赖 Metrics。跨 Android 版本和厂商 ROM 的兼容仍需独立验收。
-[返回导航](README.md)
 
 ## 三个组件的分工
 
@@ -14,7 +12,7 @@
 | `MessageCollect` | start / getHistoryMessageQueue / destroy | 合并短消息、记录长消息与空闲间隔，读取时追加当前和 pending 消息 |
 | `MessageTimeoutMonitor` | INSTANCE 加显式监听注册；destroy | 协程检查执行中消息是否达到 5 秒，输出主线程堆栈 |
 
-`App` 触发 `LooperMonitor.sMainMonitor` 创建；`TestJankActivity` 在 `onResume` 注册卡顿示例监听，首页不注册。应用没有自动调用 `MessageCollect.start` 或注册 `MessageTimeoutMonitor`；启用 ANR 时会另行取得受管监听。
+`App` 触发 `LooperMonitor.sMainMonitor` 创建；首页 `MainActivity` 和卡顿测试页 `TestJankActivity` 均不注册示例监听。应用没有自动调用 `MessageCollect.start` 或注册 `MessageTimeoutMonitor`；启用 ANR 时会通过 `LooperMonitor.subscribe` 取得受管监听。
 
 ## Looper 回调机制
 
@@ -36,7 +34,7 @@
 
 `close()` 幂等取消待安装任务、移除 IdleHandler、清空监听和记录并移除实例缓存；只有反射确认当前 Printer 就是自身包装才恢复原 Printer。第三方后来设置的 Printer 不会被覆盖；遗留在其链中的旧包装关闭后仅透传。主线程共享实例通常只在整个监控功能退出时关闭，Activity 仅注销自己的监听。
 
-参考来源为外部检出 `F:/AndroidStudioProjects/matrix/matrix/matrix-android/matrix-trace-canary/src/main/java/com/tencent/matrix/trace/core/LooperMonitor.java`（Tencent Matrix，BSD-3-Clause）；本项目独立实现，不引入 Matrix 依赖或已废弃监听接口。
+参考来源为外部 Tencent Matrix 的 `LooperMonitor` 实现（BSD-3-Clause）；本项目独立实现，不引入 Matrix 依赖或已废弃监听接口。
 
 ## 逐条历史与近期统计
 
@@ -74,7 +72,7 @@ destroy → 取消协程作用域
 
 Jank 演示在消息结束后计算精确消息区间并导出；超时监控在消息仍执行时抓取当下堆栈。两条路径各自存在，当前没有自动融合。`MessageCollect` 历史不进入 ZIP 或服务端；ANR 使用独立聚合器在确认事件中保存有界调度快照，见 [ANR 专题](18-ANR客户端采集与本地报告.md)。
 
-示例 `TestJankActivity` 持有 listener，在 `onPause` 注销、取消待执行计算并关闭尚未结束的 Rhea timing；每条正常消息结束都会关闭计时，仅超过 60ms 时输出诊断并导出；Printer 恢复丢失结束边界后，下次开始会先收尾旧会话。MessageCollect 的聚合历史与监控器逐条历史独立存储，不自动启动或相互替代。
+示例 `TestJankActivity` 不注册 `LooperMonitor` 监听，而是直接围绕单次主线程测试负载用单调时钟构造 `JankEvent` 并调用 `PerformanceSdk.exportAndEnqueue`（详见[Jank 专题](04-Jank监控与堆栈产物.md)和[示例应用](10-示例应用与调试路径.md#jank-演示)）。`MessageCollect` 的聚合历史与 `LooperMonitor` 的逐条历史独立存储，不自动启动或相互替代。
 
 ## 源码与验证依据
 
@@ -85,4 +83,4 @@ Jank 演示在消息结束后计算精确消息区间并导出；超时监控在
 - [MessageTimeoutMonitor](../../performance-metrics/src/main/java/com/shanshui/performance/MessageTimeoutMonitor.kt)
 - [TestJankActivity](../../app/src/main/java/com/shanshui/performance/TestJankActivity.kt)
 
-[LooperMonitorTest](../../performance-core/src/test/java/com/shanshui/performance/LooperMonitorTest.kt)、[受管订阅设备测试](../../app/src/androidTest/java/com/shanshui/performance/LooperManagedSubscriptionInstrumentedTest.kt) 和 [LooperLifecycleInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/LooperLifecycleInstrumentedTest.kt) 分别覆盖核心状态、订阅所有权与页面生命周期。实际执行结果见 [构建测试](11-构建测试与本地发布.md)；MessageCollect 聚合/pending、超时算法和跨版本反射兼容不属于这些用例的证明范围。
+[LooperMonitorTest](../../performance-core/src/test/java/com/shanshui/performance/LooperMonitorTest.kt)、[受管订阅设备测试](../../app/src/androidTest/java/com/shanshui/performance/LooperManagedSubscriptionInstrumentedTest.kt) 和 [LooperLifecycleInstrumentedTest](../../app/src/androidTest/java/com/shanshui/performance/LooperLifecycleInstrumentedTest.kt) 分别覆盖核心状态、订阅所有权与页面生命周期。覆盖范围与执行结果见[自动化测试](19-自动化测试与主机基线.md)和[设备验证](20-设备验证与采样实验.md#设备与跨端证据入口)；`MessageCollect` 聚合/pending、超时算法和跨版本反射兼容不属于这些用例的证明范围。

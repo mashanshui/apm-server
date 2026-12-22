@@ -2,118 +2,91 @@
 
 ## 页面与请求入口
 
-接口路径、HTTP 方法、字段和错误语义统一查[正式 API](../../../docs/api/README.md)。从[路由表](03-页面路由与交互.md#路由表)定位页面后，按下表查找请求和状态处理。
+接口路径、HTTP 方法、字段和错误语义统一查[正式 API](../../../docs/api/README.md)。从[路由表](03-页面路由与交互.md#路由表)定位页面后，按下表查找请求源码与正式契约（公共传输与错误解析统一经过 [http.ts](../../src/api/http.ts)）：
 
 | 场景 | 请求源码 | 正式契约 |
 |---|---|---|
-| 登录与应用 | [认证](../../src/api/authApi.ts)、[应用](../../src/api/appApi.ts) | [会话与应用](../../../docs/api/app-api.md) |
-| 用户分析 | [列表和时间线](../../src/views/UserAnalysisView.vue)、[详情跳转](../../src/api/userAnalysis.ts) | [用户分析](../../../docs/api/user-analysis-api.md) |
-| SDK 配置 | [读取、发布和恢复](../../src/api/sdkConfig.ts) | [配置管理](../../../docs/api/sdk-remote-config-api.md#控制台管理接口) |
-| Crash 与 ANR | [Crash](../../src/api/crashApi.ts)、[ANR](../../src/api/anrApi.ts) | [Crash](../../../docs/api/crash-api.md)、[ANR](../../../docs/api/anr-api.md) |
-| 卡顿、FPS 与挂起率 | [卡顿](../../src/api/jankApi.ts) | [卡顿指标](../../../docs/api/jank-server-api.md) |
-| 内存峰值与异常报告 | [峰值](../../src/api/memoryApi.ts)、[报告](../../src/api/memoryLeakApi.ts) | [峰值](../../../docs/api/memory-metrics-api.md)、[报告](../../../docs/api/memory-leak-reports-api.md) |
-| 符号表与查询 Token | [符号表](../../src/api/symbolApi.ts)、[Token](../../src/api/queryTokenApi.ts) | [符号表](../../../docs/api/symbol-api.md)、[Token](../../../docs/api/query-token-api.md) |
-| 单事件分析 | [分析任务](../../src/api/analysisApi.ts) | [分析](../../../docs/api/analysis-api.md) |
-
-## 页面如何消费响应
-
-SDK 配置的已发布快照与编辑草稿分开处理。填入测试预设只修改草稿，发布或恢复默认后再以服务端返回的版本刷新页面。设备生效时机见[发布与验收](../../../docs/client-integration/sdk-remote-config.md#从控制台发布与验收)。
-
-`memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护查询参数白名单；`useMemoryLeakReports` 将问题与趋势请求独立加载、取消和重试，避免趋势失败覆盖列表结果。报告详情读取单份报告，复用事件身份组件展示返回的三个 ID。筛选进入 URL，应用切换沿用 `jankNavigation` 的路由状态保留逻辑。正式字段、统计口径和错误语义见[内存泄漏报告 API](../../../docs/api/memory-leak-reports-api.md)。
-
-内存页面独立请求概览和趋势，按各项峰值的上下文筛选。前端将字节换算为 MiB，区分零值和缺失值，不把趋势桶重新汇总成概览。
-
-符号表使用 `src/api/symbolApi.ts` 调用 `listVersions` 获取版本分页和旧记录数，`list` 查询文件明细或通过 `unversioned=true` 读取旧记录，`versionProgress` 一次读取 JVM 与 Native 进度。首次上传使用 multipart，单文件替换和删除携带 `expectedRevision`。`http.ts` 对 `FormData` 不设置 JSON `Content-Type`，继续携带同源 Session/CSRF；`ApiError.details` 保存冲突响应的当前元数据，页面据此展示摘要并等待明确确认。Crash 详情只包含单份 stack、当前三态、归组和实际来源；API 明确拒绝旧双份字段、旧状态与无来源的成功响应，不作转换。SO 使用 native-batches 接口，完整确认包含每个预期身份/修订号或不存在项；SO 请求不发送应用 buildId，旧无版本页不查询进度。认证失效立即取消列表、上传与进度请求并丢弃迟到响应，清空可见状态；重新认证后可重新加载。
-
-Crash 详情另有独立 `diagnostics` 对象或 null；`src/types/crashDiagnostics.ts` 和 `src/api/crashDiagnostics.ts` 校验分区、Java 字符串 ID、Native 系统 TID、空帧、独立状态及 raw_frames/retrace_text。Native 主栈仅接受 native_stack，按模块引用、位宽、精确地址、逐帧状态、实际来源及主栈计数联合校验；未知状态/格式或损坏结构显示协议错误，不把旧响应猜成空现场，零值保留。主 stack 和版本 3 分析证据不嵌入诊断。
+| 登录与应用管理 | [authApi.ts](../../src/api/authApi.ts)、[appApi.ts](../../src/api/appApi.ts) | [会话与应用](../../../docs/api/app-api.md) |
+| 应用总览 | [HealthOverviewView.vue](../../src/views/HealthOverviewView.vue)（直连 `http.ts`） | [应用总览](../../../docs/api/health-overview-api.md) |
+| 版本质量对比 | [VersionAnalysisView.vue](../../src/views/VersionAnalysisView.vue)、[versionAnalysis.ts](../../src/views/versionAnalysis.ts)（直连 `http.ts`） | [版本质量对比](../../../docs/api/version-comparison-api.md) |
+| 用户分析 | [UserAnalysisView.vue](../../src/views/UserAnalysisView.vue)（直连 `http.ts`）、[userAnalysis.ts](../../src/api/userAnalysis.ts) | [用户分析](../../../docs/api/user-analysis-api.md) |
+| SDK 远程配置 | [sdkConfig.ts](../../src/api/sdkConfig.ts) | [配置管理](../../../docs/api/sdk-remote-config-api.md#控制台管理接口) |
+| Crash 与诊断校验 | [crashApi.ts](../../src/api/crashApi.ts)、[crashDiagnostics.ts](../../src/api/crashDiagnostics.ts) | [Crash](../../../docs/api/crash-api.md) |
+| ANR | [anrApi.ts](../../src/api/anrApi.ts) | [ANR](../../../docs/api/anr-api.md) |
+| 卡顿、FPS 与挂起率 | [jankApi.ts](../../src/api/jankApi.ts) | [卡顿指标](../../../docs/api/jank-server-api.md) |
+| 内存峰值与泄漏报告 | [memoryApi.ts](../../src/api/memoryApi.ts)、[memoryLeakApi.ts](../../src/api/memoryLeakApi.ts) | [峰值](../../../docs/api/memory-metrics-api.md)、[报告](../../../docs/api/memory-leak-reports-api.md) |
+| 符号表管理 | [symbolApi.ts](../../src/api/symbolApi.ts) | [符号表](../../../docs/api/symbol-api.md) |
+| 只读查询 Token | [queryTokenApi.ts](../../src/api/queryTokenApi.ts) | [查询 Token](../../../docs/api/query-token-api.md) |
+| 单事件本地分析 | [analysisApi.ts](../../src/api/analysisApi.ts) | [单事件分析](../../../docs/api/analysis-api.md) |
 
 ## 请求约定
 
-- API 基地址来自 `VITE_API_BASE_URL`，未配置时使用当前站点相对路径。
-- 应用 ID、指纹和事件 ID 等路径段统一使用 `encodeURIComponent`。
-- 所有请求发送 `Accept: application/json`。
-- 默认 `credentials: include` 携带同源 Session Cookie。
-- `POST`/`PATCH` 等状态变更请求从 `XSRF-TOKEN` Cookie 读取 Token，并发送 `X-XSRF-TOKEN`；登录、退出和应用写请求不绕过 CSRF。
-- Crash 与卡顿请求只在 URL 路径绑定当前应用，不发送 `X-App-Id` 或 `X-User-App-Ids`。
-- 前端绝不发送 Android 上报使用的 `X-App-Key`。
-- `App` 和 Pinia 应用 Store 只包含只读 `packageName`，不包含 `appKey`；独立凭据响应只由设置页局部状态消费。
-- `queryTokenApi.ts` 只使用 Session/CSRF 管理 Token；创建返回的完整值只由 `QueryTokenPanel.vue` 局部状态消费，不进入 Pinia、URL 或 Web Storage。创建失败不自动重试，应用切换与 401 时取消请求并丢弃迟到结果。正式契约见[查询 Token API](../../../docs/api/query-token-api.md)。
-- 创建请求类型为可选 `name`、可选 `description` 和必填 `packageName`；空名称/描述由服务端分别默认到包名/null。
-- 空字符串、`undefined` 和 `null` 不进入查询参数。
-- Crash 查询参数集中在 `crashApi.ts`；卡顿公共参数与指标参数分别由 `jankApi.ts` 的白名单构造器维护，指标请求不接受指纹或游标。
-- 内存查询参数由 `memoryApi.ts` 和 `memoryQuery.ts` 的白名单共同维护；只允许 PSS/VSS/Java 堆、小时/日、前后台和已发布筛选，不接受 FD、32/64 位或多维下钻参数。
+- **基地址与编码**：API 基地址来自 `VITE_API_BASE_URL`，未配置时使用当前站点相对路径。应用 ID、指纹、签名、版本和事件 ID 等路径段统一使用 `pathSegment`（`encodeURIComponent`）。
+- **请求头与凭据**：所有请求发送 `Accept: application/json` 与 `credentials: include`（携带同源 Session Cookie）。对非 `FormData` 请求体自动设置 `Content-Type: application/json`；对 `FormData`（如符号表上传）不强制设置 JSON `Content-Type`。
+- **CSRF 机制与登录后衔接**：所有状态变更请求（除 `GET`/`HEAD`/`OPTIONS` 外的 `POST`/`PATCH`/`PUT`/`DELETE`）在发起时实时从 `XSRF-TOKEN` Cookie 读取最新值并写入 `X-XSRF-TOKEN`，不缓存登录前旧值，登录、退出及各类写操作均不绕过 CSRF。
+- **路径隔离与凭据约束**：所有应用分析与管理请求只在路径绑定 `appId`，不发送 `X-App-Id`、`X-User-App-Ids` 或 Android 上报头 `X-App-Key`。应用创建请求仅 `packageName` 必填，`name`/`description` 可选；应用更新（`AppUpdateRequest`）由 `appApi.update` 原样序列化，`null` 明确清空描述，省略字段不补空。应用凭据、查询 Token 与 Worker 凭据的隔离边界统一见[凭据与外部查询](07-部署安全与运行边界.md#凭据与外部查询)。
+- **参数白名单**：空字符串、`undefined` 和 `null` 不进入查询参数。Crash、ANR、卡顿（公共与指标拆分）、内存运行峰值（剔除 FD/32-64 位/多维参数）和内存泄漏报告（按 issues/trend/reports/allReports 区分）分别在对应 API 模块维护查询参数白名单。
+
+## 响应校验与页面消费
+
+- **Crash 与诊断协议校验**：`crashApi.ts` 严格校验 `pending`/`failed`/`symbolicated` 三态、归组（`temporary` 必须带 `buildId`）、单份 `stack` 与成功实际来源，拒绝旧双份字段或无来源成功响应并抛出 `PROTOCOL_INVALID`。`crashDiagnostics.ts` 校验诊断分区、Java 字符串 ID、Native 系统 TID、空帧与 `raw_frames`/`retrace_text`；Native 主栈仅接受 `native_stack` 并按模块引用、位宽、精确地址、逐帧状态与计数联合校验，未知或损坏结构报协议错误而不猜成空现场，合法零值保留。
+- **单事件分析协议**：`analysisApi.ts` 的 `requireCurrentTasks` 和 `requireCurrentRuns` 仅接受证据版本 3（未准备时可为 `null`）与报告版本 4，显式拒绝旧版本以及 `snapshotId`、`commitSha`、`opencodeVersion` 等旧快照/执行器字段并抛出 `PROTOCOL_INVALID`（`status: 502`）；旧版 `analysis-builds` 客户端与类型已删除。完整交互与自报字段语义见[单事件本地分析](local-analysis.md)。
+- **内存峰值与泄漏报告**：内存概述与运行峰值页独立请求 summary、trend 和 runs，字节换算为 MiB 并区分合法 0 与 `null`，不把趋势桶重新汇总为概览。`memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护参数白名单；`useMemoryLeakReports` 将问题与趋势独立加载、取消和重试。内存页面切换应用时，由 `AppLayout.vue` 直接回到目标应用对应入口（概述/运行峰值/泄漏问题/全部报告）并清除原事件与筛选参数，同时由 `router.afterEach` 清空 `memorySource` 会话映射（`jankNavigation.ts` 仅保留对卡顿页的兼容映射，内存分支已被 `AppLayout.vue` 优先分支覆盖）。
+- **符号表**：`symbolApi.ts` 提供版本分页（`listVersions`）、文件明细及旧无版本查询（`list`）、联合进度（`versionProgress`）、单文件替换/删除（携带 `expectedRevision`）和 SO 整批提交（不发送应用 `buildId`，完整确认含预期不存在项）。冲突响应元数据保存在 `ApiError.details`，供页面展示摘要并等待用户确认。
+- **SDK 远程配置**：已发布快照与本地编辑草稿分离，填入测试预设只修改本地草稿，保存发布（`PUT`）或恢复默认（`DELETE`）后以服务端返回版本刷新页面。
 
 ## 类型边界
 
-`src/types/crash.ts` 定义 Crash 契约；`src/types/jank.ts` 定义卡顿总览、趋势、Issue、事件、采样片段、调用树、堆栈字典、FPS、挂起率、多维、统一指标趋势和筛选类型；`src/types/symbol.ts` 定义 mapping/SO 元数据、文件与版本游标列表、版本覆盖、JVM 与 Native 进度和 SO 整批快照/确认/结果类型。Crash/Jank 事件详情的 `processId` 为可空字符串，用于兼容迁移前历史记录；前端不生成替代值。卡顿详情采样质量只使用服务端派生的 `expectedSampleCount`、`parsedSampleCount` 和 `missingSampleCount`，不保留 attempted/successful/dropped。统一趋势点只填充当前指标对应的 FPS 或秒/小时前台时长字段；挂起率点的 `validRecords` 表示有效设备日数。后端响应字段变化时，应在同一改动中：
+`src/types/` 下的 12 个类型文件全部手工维护，与后端 JSON 契约同步（当前无 OpenAPI 自动生成）：
 
-1. 核对后端 API 文档和 JSON 语义。
-2. 更新 TypeScript 类型。
-3. 更新 API 客户端或页面消费逻辑。
-4. 补充或调整测试。
-5. 同步本知识库中受影响的主题页。
+| 类型文件 | 覆盖契约 |
+|---|---|
+| `src/types/auth.ts` | 当前登录用户（`CurrentUser`）与登录请求 |
+| `src/types/app.ts` | 应用角色、只读应用元数据（含 `packageName`，不含 `appKey`）、创建与部分更新请求 |
+| `src/types/crash.ts` | Crash 统计、趋势、问题、事件、三态/归组、单份 `CrashStack`（JVM/Native/Retrace）与筛选 |
+| `src/types/crashDiagnostics.ts` | 诊断采集状态/原因、通用分区元数据及线程/日志/内存/FD/进程结构 |
+| `src/types/anr.ts` | ANR 筛选、分页、概述、问题、事件详情、消息调度快照与 Java 还原结构 |
+| `src/types/jank.ts` | 卡顿总览、趋势、Issue、事件、采样质量（服务端派生期望/已解析/缺失计数）、调用树、堆栈字典、FPS、挂起率（`validRecords` 为有效设备日数）、多维与统一指标趋势 |
+| `src/types/memory.ts` | 运行峰值指标枚举、百分位、汇总、趋势、Top 20 运行（`MemoryRuns`）与筛选 |
+| `src/types/memoryLeak.ts` | 内存泄漏问题、引用链节点、趋势、报告列表/详情与筛选 |
+| `src/types/symbol.ts` | mapping/SO 元数据、版本覆盖、游标分页、JVM/Native 联合进度及 SO 整批快照/确认/结果 |
+| `src/types/sdkConfig.ts` | 6 组 SDK 远程配置参数结构、已发布版本与更新响应 |
+| `src/types/queryToken.ts` | 只读查询 Token 公开元数据、一次性创建响应与分页 |
+| `src/types/analysis.ts` | 单事件分析任务（证据版本 3）、Run 与版本 4 报告、Worker 元数据 |
 
-当前类型是手工维护，并非由 OpenAPI 自动生成；仓库当前也没有已发布 OpenAPI 契约。因此不能只改类型而不做运行时验证。
+说明：Crash/ANR/Jank 事件详情的 `processId` 为可空字符串以兼容历史记录，前端不伪造替代值；应用总览与版本分析的响应接口局部定义于 `HealthOverviewView.vue` 与 `src/views/versionAnalysis.ts`。后端字段变更时需同步核对 API 文档、TypeScript 类型、消费逻辑、测试与知识库。
 
 ## 错误模型
 
-`ApiError` 保存 HTTP 状态、服务端错误码、用户可读消息和是否建议重试；`CrashApiError`、`JankApiError` 是兼容导出别名。
+`ApiError`（定义于 `http.ts`）保存 `status`、`code`、`message`、`retryable` 与 `details`（存放后端 `errors` 数组，如符号表冲突候选与字段校验明细）。各领域兼容导出别名包括 `CrashApiError`、`JankApiError`、`MemoryApiError` 与 `MemoryLeakApiError`。
 
 | 场景 | 当前行为 |
 |---|---|
-| 网络不可达 | `NETWORK_ERROR`，提示检查后端是否启动，可重试 |
-| 404 | 使用安全兜底文案，不区分不存在和无权访问 |
-| 401 | 归一为会话过期事件；清理 Session/App Store 并跳转 `/login`，保留站内回跳 |
-| 403 | 保留服务端角色不足提示，应用设置页显示只读 |
-| 409 | `PACKAGE_NAME_CONFLICT` 绑定到包名字段 |
-| 5xx 或 408 | 默认标记为可重试 |
-| 非 JSON 错误体 | 使用 HTTP 状态生成兜底消息 |
-| 成功响应不是有效 JSON | `INVALID_RESPONSE` |
-| 主动取消 | 保留 `AbortError`，不显示为普通失败 |
+| 网络不可达 | `NETWORK_ERROR`，提示检查后端是否启动，默认可重试 |
+| 401 | 派发 `apm:auth-expired`（除非设置 `skipAuthExpiry`），清理 Session/App Store、取消在途请求并跳转 `/login`（保留安全回跳） |
+| 分析路径 `APP_NOT_FOUND` 或 `403 FORBIDDEN` | `http.ts` 对未中止的分析读取路径（`crashes`/`anrs`/`janks`/`jank-metrics`/`memory-metrics`/`memory-leaks`/`user-analysis`）派发 `apm:analysis-denied`（携带编码后的 `appId`），由 `App.vue` 卸载当前分析页、清理 `prepareTarget()` 与 `clearMemorySources()` 并提示权限失效 |
+| 普通 403 | 保留服务端角色不足提示，管理页展示只读态 |
+| 404 | 使用安全兜底文案，不区分资源不存在与无权访问 |
+| 409 | `PACKAGE_NAME_CONFLICT` 绑定到包名字段；符号表冲突通过 `ApiError.details` 展示待确认摘要 |
+| 5xx 或 408 | 默认标记 `retryable = true` |
+| 非 JSON 错误体 / 非法 JSON 成功体 | 分别回退为 HTTP 状态兜底消息或 `INVALID_RESPONSE` |
+| 契约/版本不兼容 | 抛出 `status: 502`、`code: 'PROTOCOL_INVALID'` |
+| 主动取消 | 保留 `AbortError`，不按普通失败提示 |
 
 ## 查询状态管理
 
-Pinia 只管理跨页面的认证和应用状态；路由查询参数保存可分享的 Crash/卡顿筛选状态，composable 保存单页请求状态：
+Pinia 仅管理跨页面认证与应用列表（`useSessionStore`、`useAppStore`），不持久化凭据，也不缓存业务分析查询结果；常规筛选存于 URL，单页请求状态由 composable 或页面局部管理：
 
-- `useSessionStore` 管理用户、初始化、登录、退出、401 过期清理，不持久化密码、Session 或 Token。
-- `useAppStore` 管理应用列表、搜索、当前应用、创建、更新和会话失效清理。
-
-- `useCrashOverview` 管理统计和趋势。`CrashIssuePanel` 调用 `crashApi.issuePage`，将问题行和全局分母一起替换。页码查询不发送游标与页长。
-- `useCrashIssueEvents` 分别请求固定指纹的问题摘要和上报游标页。`useCrashPage` 按事件 ID 去重，切换事件时不重建列表。
-- Crash 详情页直接管理单事件请求状态；收到 401 会话失效事件或有效会话退出时立即中止请求、递增请求令牌并清除详情，拒绝迟到响应。页面仍挂载时禁止重新加载，建立新会话后重新请求。
-- `jankQuery.ts` 维护卡顿公共/指标筛选的默认值（FPS 最近 24 小时；挂起率任一时间端点缺失或为空时以同一时刻重建 `[todayUtcStart - 6d, todayUtcStart + 1d)` 并回写两端，显式合法窗口保留毫秒精度与夏令时偏移）、白名单和 URL 往返；切换到挂起率时强制 `day`、清空 `scene`，并把 `scene` 维度回退到 `deviceModel`。
-- `useJankQuery.ts` 提供独立区域的加载/错误/数据状态、`AbortController`、请求令牌和游标按稳定键去重；`useJankIssues.ts`、`useJankIssueEvents.ts` 和 `useJankMetrics.ts` 分别组合问题、Issue 和指标页面请求，其中 `useJankMetrics.ts` 对挂起率趋势单独设置 `limit=500`（汇总、维度与 FPS 仍为 50）。
-- `useMemoryMetrics.ts` 将 summary 与 trend 分成两个请求区域，各自维护加载/错误/重试和 `AbortController`；旧响应按查询令牌丢弃。`MemoryMetricsView.vue` 将时间和筛选保存到 URL，百分位切换只改变显示列，不触发重新聚合。
-
-当前不把 Crash 或卡顿查询结果写入全局 Store；如果未来需要跨页面缓存、预取或失效策略，再评估专用请求缓存库。
-
-详情页通过 `EventIdentityFields.vue` 消费三个身份字段。组件复制完整原值，不修改大小写、不截断剪贴板内容；空值显示统一占位并禁用按钮，剪贴板拒绝只显示失败反馈。点击有效 ID 时，`api/userAnalysis.ts` 在内存中暂存应用、发生时间与选中字段，目标应用仅消费一次。刷新不恢复身份，身份不写到 URL。
-
-`UserAnalysisView.vue` 默认查询最近七天上报时间的六类事件，按需加入 FPS、前台挂起和内存峰值。切换视图或提交新条件时重置游标，续页沿用已提交条件。缺少身份时不发时间线请求。按设备和启动组合合并各页记录，保留收起状态。切换应用取消旧请求，丢弃迟到结果并恢复默认列表。
-
-凭据响应受服务端 `no-store, private` 保护。前端不把完整 Key 写入 Pinia、URL、路由 state、`localStorage`、`sessionStorage`、日志或错误对象；会话失效事件会立即清理设置页局部 Key。
+- **Crash**：`useCrashOverview` 管理统计与趋势，底部 `CrashIssuePanel` 独立请求页码列表；`useCrashIssueEvents` 与 `useCrashPage` 分别管理固定指纹摘要和按事件 ID 去重的上报游标页。Crash 详情页收到 401 或退出时立即中止请求、递增请求令牌并清空详情。
+- **ANR**：`src/utils/anrQuery.ts` 维护 ANR 的 URL 筛选（默认最近 24 小时、应用版本、OS、机型、判定来源）、Matrix 来源中文标签（`anrSourceLabel`）以及合法页码与排序恢复（`anrPage`）；概述/列表与双栏详情均以 `AbortController` 与请求代次隔离迟到响应。
+- **卡顿与游标恢复**：`jankQuery.ts` 维护公共/指标筛选默认值（FPS 最近 24 小时；挂起率缺失端点重建 `[todayUtcStart - 6d, todayUtcStart + 1d)`）与白名单。`useJankQuery.ts` 提供独立区域状态与 `createJankCursorQuery`（原样保存不透明游标与首次响应完整小数秒时间窗，仅同组上报续页复用）；收到 `INVALID_CURSOR` 后失效旧游标并暴露显式“重新查询”替换列表；超时/资源错误由 `jankApi` 提示缩小范围且保留其他成功区域。`useJankMetrics.ts` 对挂起率趋势单独设 `limit=500`。
+- **内存峰值与泄漏**：`useMemoryMetrics.ts` 将 summary 与 trend 拆分为独立区域，运行列表由 `MemoryRunsPanel.vue` 独立管理并消费 URL `bucketStart`。`memorySource.ts` 仅在内存中为“详情与原列表设备筛选不同”的场景保存最多 32 条随机索引引用，避免把原设备摘要复制到来源参数，跨应用导航完成或失权时由 `clearMemorySources()` 清空。
+- **用户分析与身份预填**：详情页 `EventIdentityFields.vue` 点击单个身份时暂存 `IdentityTarget`，内存高值运行/泄漏报告的 `MemoryTimelineButton.vue` 点击时暂存 `MemoryTarget`（设备摘要 + 进程 ID + `historical` 标记）。两者均由 `src/api/userAnalysis.ts` 在模块内存中单次消费（`takeTarget(appId)` 禁止跨应用复用，刷新不保留且不写入 URL）。`UserAnalysisView.vue` 进入事件详情前仅将非身份筛选写入 `history.state.analysisQuery`，返回同应用时恢复筛选，含身份或时间线视图时不自动放大范围。
+- **应用总览与版本分析**：`HealthOverviewView.vue` 维护单次请求的 `AbortController`；`VersionAnalysisView.vue` 通过 `versionAnalysis.ts` 的 `usePanel` 独立管理列表、对比与问题变化三块面板的冻结 URL、取消与重试。
+- **符号表进度**：仅存在详情页内存中，按应用、版本、请求代次和 `AbortController` 隔离迟到响应；5 分钟轮询截止计入请求耗时，超时保留最后结果供手动刷新。
 
 ## 数据展示约束
 
-- `null` 比例表示不可计算，不能格式化为 0。
-- 合法的数值 0 必须正常显示。
+- `null` 比例表示不可计算，禁止格式化为 0；合法的数值 0 必须正常显示。
 - 页面只展示服务端返回的脱敏数据，不在浏览器尝试恢复敏感原文。
 - `dataSource` 只是联调标识，不是权限或数据正确性的证明。
-
-## 分析任务与报告类型
-
-AnalysisTask 仅任务/事件/证据元数据，含 evidenceSchemaVersion；Worker 仅应用身份。新报告版本 4 绑定 evidenceId/runId，repair/verification/sourceRefs 均标明宿主自报，currentCheck 只核对提交时引用位置。snapshotId、修改前后摘要和 workspaceUnchanged 仅供版本 3 历史展示。analysis-builds 客户端与类型已删除，详见 [本地分析](local-analysis.md)。
-
-## 登录后 CSRF 衔接
-
-统一 HTTP 客户端每次写请求读取当前 XSRF-TOKEN Cookie；登录成功下发新 Cookie 后，首次编辑应用直接使用新值，不缓存登录前 Token，不增加 Pinia 或 Web Storage 的凭据状态。authApi.test.ts 使用真实客户端及 Session Store，模拟登录响应更新 Cookie，验证随后的 PATCH 请求头和凭据不持久化；真实后端行为见[后端测试](../../../backend/docs/knowledge-base/06-测试与质量保障.md#按能力查证据)。
-
-## 应用 PATCH 类型
-
-AppUpdateRequest 使用 name?: string、description?: string | null，appApi.update 原样序列化输入，不为省略字段补空；null 明确清空描述。AppSettingsView 保留完整表单提交，显示/编辑的值来自当前应用，不增加 Token 状态。appApi.test.ts 覆盖字段遗漏、null/空串、空对象和完整表单，原设置页保存回归仍通过。契约见[部分更新](../../../docs/api/app-api.md#应用部分更新)。
-
-## 卡顿游标与预算错误
-
-createJankCursorQuery 原样保存不透明游标，以及首次响应 from/to 的完整小数秒；仅同组上报续页沿用响应时间窗，网页问题列表使用页码和全局排序。应用/筛选切换从第一页清空状态，取消信号和请求代次隔离旧响应。INVALID_CURSOR 使旧游标失效并暴露显式恢复；重新查询替换列表，不自动追加第一页。超时/资源错误由 jankApi 提示缩小范围，其他成功区域保留。已提交窗口、页码和排序写入 URL，游标仅保留在内存，不新增凭据持久化。
-
-Crash API 解析验证三态/归组、单份 stack 及成功实际来源；Issue temporary 必须带 buildId，事件摘要和详情的 buildId 保持非空；mapping 上传的默认范围不改变事件查询契约。前端不转换旧详情；分析列表和 Run 校验仅接受证据 3/报告 4，不渲染旧报告。符号表进度仅存在详情页内存，以应用、版本、请求代次和 AbortController 隔离迟到响应。切换标签共享版本进度，切换版本取消旧请求。五分钟截止计入请求耗时，超时保留最后结果供手动刷新。类型切换清空文件、模块目标和全部冲突快照，SO API 不发送应用 buildId，完整确认包含预期不存在项，状态更新次数不作为完成事件数。

@@ -10,11 +10,13 @@
 
 | 路径 | 用途 |
 |---|---|
-| src/index.ts | HTTP 入口、逐请求预检、Host/Origin 校验及健康检查 |
-| src/apm.ts | 固定后端客户端、响应流上限和错误分类 |
-| src/server.ts | 19 个工具、白名单 schema、UTC 时间窗和证据片段 |
-| tests/ | 官方 SDK 协议及工具契约测试 |
-| Dockerfile | 独立无数据库凭据的运行镜像 |
+| `src/index.ts` | HTTP 入口、逐请求预检、Host/Origin 校验及健康检查 |
+| `src/apm.ts` | 固定后端客户端、响应流上限和错误分类 |
+| `src/server.ts` | 19 个工具、白名单 schema、UTC 时间窗和证据片段 |
+| `src/crashDiagnostics.ts` | Native/Java Crash 详情、逐帧解析状态与来源结构校验 |
+| `scripts/` | 验收辅助脚本（含 `scripts/verify-memory-runtime-peaks.mjs`，通过官方 MCP 客户端与 Agent HTTP 对照内存运行峰值固定集） |
+| `tests/` | 官方 SDK 协议及工具契约测试 |
+| `Dockerfile` | 独立无数据库凭据的运行镜像 |
 
 ## 锁定版本
 
@@ -45,10 +47,6 @@ Inspector CLI 2.8.0 可用 --transport http --protocol-era modern --header "Auth
 
 请求体最大 64 KiB，后端响应最大 8 MiB，最终工具结果最大 256 KiB。每个 HTTP 请求预检 Token，工具实际查询再次验证；不自动重试，禁用重定向。/healthz 检查固定后端的 /actuator/health，依赖不可用时返回 503。Compose 只让 MCP 接入内部 backend 网络，对外由 Nginx /mcp 代理。当前允许 HTTP 调试接入，不检查 HTTPS 代理标记；两个查询开关默认关闭，必须显式开启。HTTP 上传输的 Bearer 可被链路观察者读取，因此仅在受控环境使用；受信 HTTPS 网关仍需后续完成生产化验收。不得把 MCP 容器端口直接映射到公网。回滚时同时关闭 MCP_ENABLED 与 APM_AGENT_QUERY_ENABLED，保留 Token 列表和撤销。
 
-## 当前 Crash 堆栈契约
+## Crash 详情校验与分片边界
 
-Crash 详情包含独立主 `stack:{format,content}` 和 `diagnostics`，未采集诊断为 null；JVM 使用 raw_chain 或 retrace_text，Native 统一使用 native_stack。Native 帧携带独立状态、内联链及 SO 来源，关联 Java 栈使用独立 mapping 来源；主栈成功可与辅助线程等待共存。地址不转为 JavaScript 数字，Native 线程按系统 TID、Java 线程按 Java ID 区分。首次成功来源固定；Native 不提供分析任务。Issue 显示 temporary 与 buildId 或 resolved；分页不是快照。Native 后台处理与跨端验证边界见[平台状态](../docs/knowledge-base/00-当前实现与验证边界.md#当前能力矩阵)。
-
-MCP 的 Crash 大片段名称为 `stack` 和 `diagnostics`，摘要不夹带两者正文。续读绑定对应 JSON 字节摘要，内容变化返回 EVIDENCE_CHANGED。未知状态或格式返回 QUERY_BACKEND_INVALID_RESPONSE。冻结分析证据版本 3 仍只包含主异常片段，报告版本 4 未扩展；授权查询现场与冻结证据不是同一份材料。
-
-混合 Native 与 Java 来源的分片读取示例见 [MCP API](../docs/api/mcp-api.md#当前-crash-堆栈契约)。主栈 SO 来源位于每帧的 `resolution.source`，关联 Java 的 mapping 来源位于 `javaStack.source`；辅助线程通过 `diagnostics` 获取。
+`src/crashDiagnostics.ts` 与 `src/server.ts` 对后端返回的 Crash 主栈及诊断结构执行白名单校验，未知状态或格式返回 `QUERY_BACKEND_INVALID_RESPONSE`。大载荷通过 `stack` 与 `diagnostics` 分片按字节摘要续读（内容变更返回 `EVIDENCE_CHANGED`），不把大段正文混入事件摘要。完整 Crash 堆栈字段、Native/Java 来源及分片示例统一维护在 [MCP API](../docs/api/mcp-api.md#当前-crash-堆栈契约)。

@@ -1,6 +1,6 @@
 # Agent 只读查询 HTTP API
 
-内存指标查询返回运行期观测峰值分布和runCount，按最后持久化采样时间归属，scene/foreground分别匹配各指标峰值上下文；下次启动补报后才可见，不兼容sampleCount别名。客户端联合验收仍待完成。
+内存指标查询返回运行期观测峰值分布和 `runCount`，按最后持久化采样时间归属，`scene`/`foreground` 分别匹配各指标峰值上下文；下次启动补报后才可见，不兼容 `sampleCount` 别名。客户端隔离联合验收已通过，见[内存峰值联合验收](../validation/memory-runtime-peaks/README.md)。
 
 当前实现提供独立的 /api/agent/v1 GET 入口。调用方使用 Authorization: Bearer <应用查询Token>；appId 由 Token 推导，请求路径和查询参数都不接收调用方指定的应用 ID。Android 上报 X-App-Key、网页 Session 和 Cookie 不能替代 Token；同时携带 X-App-Key 会被拒绝。同一个 Token 可供 MCP 和其他受信查询客户端复用。
 
@@ -16,7 +16,7 @@
 | 内存指标 | /memory-metrics/summary、/memory-metrics/trend | PSS/VSS/Java 堆 |
 | SDK 内存异常 | /memory-leaks/issues、/memory-leaks/trend | 问题页、趋势 |
 
-共 19 个入口。字段、状态、公式与单位继续沿用 [Crash](crash-api.md)、[卡顿](jank-server-api.md)、[内存指标](memory-metrics-api.md)及[内存异常](memory-leak-reports-api.md)的业务契约。所有查询拒绝未知或重复参数；详情不接受查询参数。列表默认 limit=20、最大 100，内存异常问题页沿用 page/pageSize。Crash 和 Jank 游标绑定首次绝对时间窗、入口与完整筛选条件，失效返回 INVALID_CURSOR，客户端应重新从第一页开始。
+共 19 个入口。字段、状态、公式与单位继续沿用 [Crash](crash-api.md)、[卡顿](jank-server-api.md)、[内存指标](memory-metrics-api.md)及[内存异常](memory-leak-reports-api.md)的业务契约。范围边界：Crash 和 Jank 仅提供游标分页（不提供网页页码分页）；当前未开放 ANR、应用总览、版本分析、用户分析、内存高峰值运行（`runs`）及内存异常报告列表/详情。所有查询拒绝未知或重复参数；详情不接受查询参数。列表默认 `limit=20`、最大 100，内存异常问题页沿用 `page`/`pageSize`。Crash 和 Jank 游标绑定首次绝对时间窗、入口与完整筛选条件，失效返回 `INVALID_CURSOR`，客户端应重新从第一页开始。
 
 请求示例：GET /api/agent/v1/crashes/overview?from=2026-09-27T00%3A00%3A00Z&to=2026-09-28T00%3A00%3A00Z，携带 Authorization: Bearer <应用查询Token>。
 
@@ -42,8 +42,8 @@ APM_AGENT_QUERY_ENABLED=false 是默认状态；启用后才可查询和创建�
 
 Jank 的 limit 仅影响 Issue/事件页，默认 20/最大 100 保持；相同筛选下总览与趋势和网页逐字段一致。内存泄漏页码合法范围 1～2147483647，趋势超量桶在存储前拒绝，问题页保留完整路径及全范围分母。预算错误保持 408/422/503，不返回截断成功，验证见[查询验收](../../backend/docs/knowledge-base/backend-api-query-validation.md)。
 
-## 当前 Crash 堆栈契约
+## Crash 详情 HTTP 契约
 
-Crash 详情返回单份主 `stack:{format,content}` 及独立 `diagnostics`：JVM 的 pending/failed 主栈为 raw_chain、symbolicated 为 retrace_text；Native 统一为 native_stack。Native 主辅帧与 Java 栈分别返回处理状态和实际来源，地址保留十六进制字符串，未采集诊断为 null。实际字段和限制见 [Crash API](crash-api.md#查询接口)。首次成功固定，Native 不能创建分析任务；工作树已接入后台自动调度，真实设备和生产环境端到端验收尚未完成。Native Issue 始终按 temporary 与 buildId 隔离，分页不是快照。
+`GET /api/agent/v1/crashes/events/{eventId}` 与网页详情复用同一应用授权、资源预算和单份主 `stack:{format,content}` + 独立 `diagnostics` 结构（JVM 与 Native 的 `format`、帧级还原来源及地址保留规则详见 [Crash API](crash-api.md#查询接口)）。首次成功来源固定，Native Issue 按 `temporary` 与 `buildId` 隔离，分页不是快照，且 Native 不支持创建分析任务；真实设备与生产环境端到端验收仍待完成。
 
-MCP 的 Crash 大片段为 `stack` 与 `diagnostics`，摘要不夹带堆栈或诊断正文。续读摘要绑定对应片段的完整 JSON 字节；后台内容变化时返回 EVIDENCE_CHANGED，须重新开始。未知状态或堆栈格式返回 QUERY_BACKEND_INVALID_RESPONSE。网页和 Agent 查询可见授权诊断；分析任务的版本 3 冻结证据仍只含主异常片段，版本 4 报告未扩展。19 个工具和应用授权不变。
+MCP 对 `stack` 与 `diagnostics` 的摘要省略、Base64 分片续读及 `EVIDENCE_CHANGED` 错误契约见 [MCP 工具 API](mcp-api.md#crash-大片段分片契约)。

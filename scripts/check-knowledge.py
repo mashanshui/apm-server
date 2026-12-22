@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import subprocess
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -178,6 +179,54 @@ def check_contracts(errors):
     for client in (ROOT / "frontend/src/api").glob("*.ts"):
         if not client.name.endswith(".test.ts") and client.name not in index:
             errors.append(f"前端请求入口缺少 {client.name}")
+    # 检查直连 requestJson 的前端视图入口，防止绕过 src/api/ 的新页面漏登记。
+    for view in (ROOT / "frontend/src/views").iterdir():
+        if view.is_file() and not view.name.endswith(".test.ts") and "requestJson(" in read(view):
+            if view.name not in index:
+                errors.append(f"前端请求入口缺少直连视图 {view.name}")
+    # 检查前端 src/config 目录是否在架构文档登记。
+    if (ROOT / "frontend/src/config").is_dir() and "src/config" not in read(WEB / "02-架构与代码组织.md"):
+        errors.append("前端架构文档缺少 src/config 目录说明")
+    # 检查后端顶层业务模块是否全部在工程结构文档登记。
+    backend_root = ROOT / "backend/src/main/java/com/shanshui/apmserver"
+    backend_arch = read(BACKEND / "01-工程结构与模块边界.md")
+    for module in sorted(p.name for p in backend_root.iterdir() if p.is_dir()):
+        if not re.search(rf"\b{re.escape(module)}\b", backend_arch):
+            errors.append(f"后端工程结构文档缺少顶层模块 {module}")
+    # 检查 Android ServiceConfig.DEFAULT_BASE_URL 与配置指南一致（跳过注释行）。
+    sdk_config = read(ROOT / "android/performance-sdk/src/main/java/com/shanshui/performance/PerformanceConfig.kt")
+    default_url = re.search(r'^\s*const val DEFAULT_BASE_URL = "([^"]+)"', sdk_config, re.M)
+    service_guide = read(ANDROID / "16-SDK配置指南.md").partition("### 3.1 `ServiceConfig`")[2].split("### ", 1)[0]
+    documented_url = re.search(r"\| `baseUrl` \| `([^`]+)` \|", service_guide)
+    if not default_url or not documented_url or default_url[1] != documented_url[1]:
+        errors.append("ServiceConfig.DEFAULT_BASE_URL 与 Android SDK 配置指南不一致")
+    logging.info("已完成前后端入口、后端模块及 Android 配置协议核对")
+
+
+def check_doc_hygiene(errors):
+    """检查文档目录是否意外被 Git 跟踪了本地编辑器配置或二进制构建产物。"""
+    # 仅在 Git 工作区执行只读索引检查，脱离 Git 时跳过。
+    result = subprocess.run(
+        ["git", "ls-files", "docs", "backend/docs", "frontend/docs", "android/docs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        logging.warning("无法读取 Git 跟踪清单，跳过文档目录卫生检查")
+        return
+    # 禁止提交到文档目录的二进制制品扩展名。
+    forbidden_suffixes = (".aar", ".jar", ".apk")
+    # 逐条核对文档目录下的已跟踪文件路径。
+    tracked = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    for rel in tracked:
+        parts = Path(rel).parts
+        if ".obsidian" in parts:
+            errors.append(f"文档目录不应跟踪本地 Obsidian 配置 {rel}")
+        if rel.lower().endswith(forbidden_suffixes):
+            errors.append(f"文档目录不应跟踪二进制构建产物 {rel}")
+    logging.info("已完成 %d 个文档跟踪文件的目录卫生检查", len(tracked))
 
 
 def check_decisions(errors):
@@ -202,7 +251,7 @@ def main():
     """汇总检查结果，校验失败时返回非零退出码。"""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     errors = []  # 一次列出全部可定位问题
-    for check in (check_links, check_migrations, check_contracts, check_decisions):
+    for check in (check_links, check_migrations, check_contracts, check_decisions, check_doc_hygiene):
         try:
             check(errors)
         except (OSError, UnicodeError, ValueError) as failure:

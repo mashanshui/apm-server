@@ -1,6 +1,8 @@
 # 卡顿指标性能基线
 
-本文记录服务端固定规模的 JVM 内存仓库基线，不代表真实 ClickHouse 集群容量或移动端采集开销。
+本文记录服务端固定规模的 JVM 内存仓库基线与 `004` 应用身份固定集验证结果，不代表真实 ClickHouse 集群容量或移动端采集开销。
+
+> **覆盖边界**：本基线仅覆盖 2026-08-27 JVM 内存参考基准与 `004` 固定集（`fps-v1` / `suspension-v1`），**不包含**后续新增的 ClickHouse `019` 卡顿摘要表、`020` 指标查重投影与 `frame-metrics-v1` 前台挂起率算法。最新改版性能测量与百万历史行查重投影验证分别见[卡顿改版性能边界](../../../docs/validation/jank-redesign.md#性能边界)和[020 查重验证](../../../docs/validation/frame-metrics-suspension.md#查重验证)。
 
 ## 测试范围
 

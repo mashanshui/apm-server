@@ -1,5 +1,7 @@
 # SDK 模块化拆分说明
 
+[返回导航](README.md)
+
 2026-09-22 起，`nativelib` 不再是 Gradle 生产模块。原单体实现按职责拆分，加入 ANR 后当前共有九个 Android Library。旧目录已删除，配置指南和 FPS 算法说明迁入本知识库。
 
 ## 模块边界
@@ -65,4 +67,4 @@ APM 的 `MemoryLeakConfig` 已移除 Activity 重检参数，当前公开的采�
 
 迁移验证使用 Maven Local 的独立 APM/KOOM 验证版本。独立 Leak、全量 SDK、仅 Crash 和仅 Metrics 发布坐标消费者的 Release APK、依赖图及清单已核验；Leak 和全量传递解析 KOOM，精简消费者不引入 KOOM。独立 Leak 混淆消费者在 Pixel_6/API 35/arm64 模拟器以受控线程压力完成真实分析和 APM 回调入队。
 
-独立 KOOM 的 Activity 泄漏、APM 示例及隔离 HTTP 服务的验证范围见[构建测试](20-设备验证与采样实验.md#设备与跨端证据入口)。这些本地版本和模拟器结果不证明远程发布、默认 Activity 重检时序、实体设备或生产服务验收。
+独立 KOOM 的 Activity 泄漏、APM 示例及隔离 HTTP 服务的验证范围见[设备验证](20-设备验证与采样实验.md#设备与跨端证据入口)。这些本地版本和模拟器结果不证明远程发布、默认 Activity 重检时序、实体设备或生产服务验收。

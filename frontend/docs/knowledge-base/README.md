@@ -6,9 +6,9 @@
 
 ## 阅读入口与工程边界
 
-本页只维护导航和源码入口。页面能力与限制见[产品范围](01-产品范围与当前状态.md)和[页面交互](03-页面路由与交互.md)，前端验证方法与最近完整基线见[测试页](06-测试与质量保障.md)；跨端验收和本地/云端部署结论统一见[平台状态](../../../docs/knowledge-base/00-当前实现与验证边界.md)。
+前端工程不单独设立 `00-` 总览页：前端产品范围与当前状态在[产品范围与当前状态](01-产品范围与当前状态.md)维护，前端测试方法、覆盖清单与浏览器证据见[测试与质量保障](06-测试与质量保障.md)；跨端能力矩阵和本地/云端环境核验统一见平台[当前实现与验证边界](../../../docs/knowledge-base/00-当前实现与验证边界.md)（后端与 Android 侧分别对应[后端总览](../../../backend/docs/knowledge-base/00-当前实现与验证边界.md)与[Android 总览](../../../android/docs/knowledge-base/00-项目概览与能力状态.md)）。
 
-前端是独立的 Vue 3 + TypeScript + Vite 单页应用，通过统一 HTTP 客户端访问后端；采用深色吸顶侧栏与浅色主工作区的 PC 控制台、统一浅色主题 ECharts 图表与 SVG 采样估算火焰图。认证、数据访问和状态边界由[架构页](02-架构与代码组织.md)及[数据模型页](04-API数据模型与状态管理.md)维护。
+前端是独立的 Vue 3 + TypeScript + Vite 单页应用，通过统一 HTTP 客户端访问后端；采用深色吸顶侧栏与浅色主工作区的 PC 控制台、统一浅色主题 ECharts 图表与 SVG 采样估算火焰图。认证、数据访问和状态边界由[架构与代码组织](02-架构与代码组织.md)及[API、数据模型与状态管理](04-API数据模型与状态管理.md)维护。
 
 ## 知识导航
 
@@ -32,22 +32,25 @@
 
 ## 当前代码入口
 
-- 应用入口：`src/main.ts`、`src/App.vue`
-- 路由：`src/router/index.ts`
-- 页面：`src/views/`
-- 复用组件：`src/components/`
-- 查询编排：`src/composables/`
-- 各页面请求源码与契约见[页面与请求入口](04-API数据模型与状态管理.md#页面与请求入口)，公共会话处理见 [http.ts](../../src/api/http.ts)。
+| 目录 / 文件 | 职责说明 |
+|---|---|
+| `src/main.ts`、`src/App.vue`、`src/style.css` | Vue 应用挂载、根路由出口、分析页失权卸载与全局样式 |
+| `src/router/index.ts` | 全部路由定义、Session 认证守卫、构建期开关拦截与跨应用内存来源清理 |
+| `src/views/` | 各业务路由页面及局部辅助模块（如 `src/views/versionAnalysis.ts`） |
+| `src/components/` | 控制台布局壳层、筛选条、图表、诊断分区、对比与上传弹窗等复用组件 |
+| `src/composables/` | 页面查询编排、并发取消、请求令牌与游标分页状态 |
+| `src/api/` | 统一 HTTP 客户端 [http.ts](../../src/api/http.ts) 及各域 API 封装，完整映射见[页面与请求入口](04-API数据模型与状态管理.md#页面与请求入口) |
+| `src/stores/` | Pinia 实例（`pinia.ts`）、登录会话状态（`session.ts`）与可访问应用状态（`apps.ts`） |
+| `src/types/` | 与后端 JSON 契约手工同步的各业务域 TypeScript 类型定义 |
+| `src/config/sdkConfigSchema.ts` | SDK 远程配置 6 组 42 项参数的元数据、校验边界、帮助文案与测试预设 |
+| `src/utils/` | URL 查询往返、本地时间范围、图表主题与展示、诊断与符号格式化、卡顿证据与内存来源管理 |
+| `package.json`、`vite.config.ts`、`vitest.config.ts` | 依赖基线、本地 `/api` 代理、生产构建与 Vitest 配置 |
 
-- 用户/应用状态：`src/stores/pinia.ts`、`src/stores/session.ts`、`src/stores/apps.ts`
-- 查询参数、应用切换、报告展示、图表主题、证据/图表布局与格式化：`src/utils/query.ts`、`src/utils/jankQuery.ts`、`src/utils/memoryQuery.ts`、`src/utils/memoryLeakQuery.ts`、`src/utils/memoryLeakReport.ts`、`src/utils/jankNavigation.ts`、`src/utils/jankEvidence.ts`、`src/utils/jankMetricChart.ts`、`src/utils/chartTheme.ts`、`src/utils/format.ts`
-- 构建和测试：`package.json`、`vite.config.ts`、`vitest.config.ts`
+本地单事件分析核心代码位于 `src/api/analysisApi.ts`、`src/types/analysis.ts`、`src/components/CrashAnalysisPanel.vue` 与 `src/components/AnalysisAdminPanel.vue`，详见[单事件本地分析](local-analysis.md)。
 
 ## 后端工程入口
 
 后端位于仓库根目录的 `backend/`，内部实现与构建测试见[后端知识库](../../../backend/docs/knowledge-base/README.md)。整体架构仍以[平台知识库](../../../docs/knowledge-base/README.md)为准；前端继续只消费根目录 API 契约。
-
-本地单事件分析代码入口：`src/api/analysisApi.ts`、`src/types/analysis.ts`、`src/components/CrashAnalysisPanel.vue`、`src/components/AnalysisAdminPanel.vue`。
 
 ## 维护原则
 

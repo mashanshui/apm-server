@@ -17,7 +17,7 @@
 | SDK 远程配置 | [SDK 远程配置 API](sdk-remote-config-api.md) | 应用级读写、参数边界、App Key 拉取及 ETag 协商 |
 | 应用查询凭据 | [应用查询 Token 管理 API](query-token-api.md) | 只读应用 Token 创建、分页列表、撤销、期限及一次展示 |
 | Agent 查询 | [Agent 只读查询 HTTP API](agent-query-api.md) | Token 复用、19 个 GET 入口、配额和错误 |
-| 本地分析 | [单事件分析 API](analysis-api.md) | 单事件当前代码任务、应用 Worker、快照、有限修复结果与停止审计 |
+| 本地分析 | [单事件分析 API](analysis-api.md) | 单事件当前代码任务、冻结证据、应用 Worker、租约、有限修复结果与停止审计 |
 | MCP | [APM 查询 MCP 工具 API](mcp-api.md) | 19 个只读工具、结构化证据、片段续读和结果边界 |
 | Crash | [Crash API 与统计公式](crash-api.md) | JVM/Native 批量上报、总览、趋势、Issue、事件详情和统计状态 |
 | Crash | [Crash 上报错误码](crash-error-codes.md) | 批次级/事件级错误、部分接受和重试语义 |
