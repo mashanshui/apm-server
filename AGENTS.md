@@ -31,8 +31,8 @@
 | [固定数据集](docs/datasets/README.md) | 跨端固定样本与人工统计期望 |
 | [验收资料](docs/validation/README.md) | 独立跨端验收、分析阶段证据及截图 |
 
-- 知识库及 API、客户端、示例、测试说明和导航等配套文档统一通过 [knowledge-sync skill](.agents/skills/knowledge-sync/SKILL.md) 手动更新。仅在用户明确要求更新文档，或 OpenSpec 归档流程显式调用时执行；普通开发不自动同步文档，必要实现测试仍随代码变更执行。
-- OpenSpec 归档遵循 [config.yaml](openspec/config.yaml) 中的操作指导：完成原有检查及选定的规格同步后、移动变更目录前调用并等待 knowledge-sync；更新或必要校验未完成时停止归档，保留变更目录。该配置是 Agent 行为指导，直接运行 CLI 归档不会自动调用 skill。
+- 知识库及 API、客户端、示例、测试说明和导航等配套文档统一通过 [knowledge-sync skill](.agents/skills/knowledge-sync/SKILL.md) 更新。仅在用户明确要求更新文档，或 OpenSpec 归档完成后由生命周期动作显式调用时执行；普通开发不自动同步文档，必要实现测试仍随代码变更执行。
+- OpenSpec 归档按 [config.yaml](openspec/config.yaml) 的 `change.archive.completed` 生命周期配置执行。Agent 在变更目录成功移入归档后，使用实际归档路径自动调用并等待 `$knowledge-sync`。同步失败时保留归档，单独报告原因并给出重试方式。直接运行 CLI 归档不会触发该动作。
 - 执行 knowledge-sync 时，按上述归属核对受影响主题、示例、测试说明和待确认事项。API 路由、请求响应、错误码或统计口径变化时核对 API 文档、相关测试及知识库；客户端字段、队列、批量、重试或接入流程变化时核对客户端文档。
 - API 与客户端文档相互链接，各自维护所属视角；知识库不重复完整契约或客户端步骤。docs/ 根目录只保留分类导航，新增资料加入对应目录；共享样例与夹具保留在 docs/examples/ 和 docs/fixtures/。
 - 新文档加入所属入口导航，并通过平台总入口或相关主题建立索引；移动或重命名时更新所有 Markdown 引用并检查本地链接。
