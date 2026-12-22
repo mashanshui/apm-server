@@ -10,7 +10,7 @@ data class CrashConfig(
     val versionCode: Int? = null,
     /** 可选构建标识覆盖。 */
     val buildId: String? = null,
-    /** 可选应用包名覆盖。 */
+    /** 可选堆栈应用帧包名前缀覆盖；不改变上报事件的 packageName。 */
     val applicationPackage: String? = null,
     /** 单批事件数量上限。 */
     val batchSize: Int = 20,

@@ -150,7 +150,7 @@ val performanceDependencyBoundaries = mapOf(
     "performance-core" to emptySet(),
     "performance-transport" to setOf("performance-core"),
     "performance-crash" to setOf("performance-core", "performance-transport"),
-    "performance-anr" to setOf("performance-core"),
+    "performance-anr" to setOf("performance-core", "performance-transport"),
     "performance-jank" to setOf("performance-core", "performance-transport"),
     "performance-metrics" to setOf("performance-core", "performance-transport"),
     "performance-leak" to setOf("performance-core", "performance-transport"),
