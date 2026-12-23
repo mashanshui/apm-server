@@ -1,3 +1,6 @@
+import { verifyTrackingReload } from './issueTrackingTestSupport'
+import { issueTrackingApi } from '../api/issueTrackingApi'
+import { useAppStore } from '../stores/apps'
 import { createPinia, setActivePinia } from 'pinia'
 import { reactive } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -12,6 +15,7 @@ const routeState = vi.hoisted(() => ({ params: { appId: 'app-1', eventId: 'event
 const route = reactive(routeState)
 /** 记录同一历史项内的事件切换。 */
 const replace = vi.hoisted(() => vi.fn())
+vi.mock('../api/issueTrackingApi', () => ({ issueTrackingApi: { get: vi.fn(), members: vi.fn(), put: vi.fn() } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }), routerKey: Symbol('router'), useRoute: () => route, RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('../api/anrApi', () => ({ anrApi: { event: vi.fn(), overview: vi.fn(), events: vi.fn() } }))
 enableAutoUnmount(afterEach)
@@ -52,10 +56,64 @@ describe('ANR 详情', () => {
     vi.mocked(anrApi.event).mockResolvedValue(detail())
   })
 
+  /** 销毁并重建详情页后，重新从接口获取保存的处理信息。 */
+  it('提交正式组处理结果后重载保留状态、负责人、版本、备注和历史', async () => {
+    // 正式主线程组的版本来自本次现场元数据。
+    const item = detail()
+    item.group = { ...item.group, status: 'formal', fingerprintVersion: 'anr-v1' }
+    vi.mocked(anrApi.event).mockResolvedValue(item)
+    await verifyTrackingReload(AnrEventDetailView, { appId: 'app-1', module: 'anr',
+      fingerprintVersion: 'anr-v1', fingerprint: item.group.fingerprint }, item.metadata)
+  })
+
+  /** 切换正式组内上报保留草稿，权限变化和会话失效清除编辑入口。 */
+  it('正式组处理记录跨上报共享并按应用角色授权', async () => {
+    // 当前应用可写。
+    useAppStore().apps = [{ appId: 'app-1', role: 'DEVELOPER' } as never]
+    // 模拟正式问题。
+    const fingerprint = 'a'.repeat(64)
+    // 仅正式主线程组可以跟踪。
+    const item = detail()
+    item.group = { ...item.group, status: 'formal', fingerprintVersion: 'anr-v1', fingerprint }
+    vi.mocked(anrApi.event).mockResolvedValue(item)
+    // 路由指纹可能已过期。
+    Reflect.set(route.params, 'fingerprint', 'b'.repeat(64))
+    vi.mocked(issueTrackingApi.get).mockResolvedValue({
+      module: 'anr', fingerprintVersion: 'anr-v1', fingerprint, status: 'OPEN', version: 0, tracked: false,
+      assignee: null, fixedAppVersion: null, fixedVersionCode: null, fixedBuildId: null, note: null,
+      updatedAt: null, updatedBy: null, resolvedAt: null, history: [], historyTotal: 0,
+    })
+    vi.mocked(issueTrackingApi.members).mockResolvedValue([])
+    // 使用真实面板和响应式路由。
+    const wrapper = mount(AnrEventDetailView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' },
+    } } })
+    await flushPromises()
+    expect(issueTrackingApi.get).toHaveBeenCalledWith(expect.objectContaining({ fingerprint }), expect.any(AbortSignal))
+    await wrapper.get('.tracking textarea').setValue('保留草稿')
+    Reflect.set(route.params, 'fingerprint', fingerprint)
+    route.params.eventId = 'event-2'
+    route.fullPath += '?eventId=event-2'
+    await flushPromises()
+    expect(issueTrackingApi.get).toHaveBeenCalledTimes(1)
+    expect(wrapper.get<HTMLTextAreaElement>('.tracking textarea').element.value).toBe('保留草稿')
+    useAppStore().apps[0].role = 'VIEWER'
+    await flushPromises()
+    expect(wrapper.get('.tracking').text()).toContain('只读')
+    expect(wrapper.find('.tracking form').exists()).toBe(false)
+    window.dispatchEvent(new Event('apm:auth-expired'))
+    await flushPromises()
+    expect(wrapper.find('.tracking').exists()).toBe(false)
+    wrapper.unmount()
+    Reflect.deleteProperty(route.params, 'fingerprint')
+  })
+
   /** 原始文本安全呈现，并保留截断、缺失、权限失败和零值。 */
   it('展示原文、分区状态和零值', async () => {
     const wrapper = mount(AnrEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
+    expect(wrapper.text()).toContain('暂不支持跨版本问题跟踪')
+    expect(issueTrackingApi.get).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('<script>raw</script>')
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.text()).toContain('采集内容已截断')

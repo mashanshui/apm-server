@@ -1,3 +1,5 @@
+import { verifyTrackingReload } from './issueTrackingTestSupport'
+import { issueTrackingApi } from '../api/issueTrackingApi'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { reactive } from 'vue'
@@ -13,6 +15,7 @@ const routeMock = reactive({
   fullPath: '/apps/app-1/crashes/events/event-1',
 })
 
+vi.mock('../api/issueTrackingApi', () => ({ issueTrackingApi: { get: vi.fn(), members: vi.fn(), put: vi.fn() } }))
 vi.mock('vue-router', () => ({
   useRoute: () => routeMock,
   useRouter: () => ({ replace: vi.fn() }),
@@ -61,6 +64,54 @@ describe('CrashEventDetailView', () => {
     mockedCrashApi.event.mockResolvedValue(eventResponse())
   })
 
+  /** 销毁并重建详情页后，重新从接口获取保存的处理信息。 */
+  it('提交正式组处理结果后重载保留状态、负责人、版本、备注和历史', async () => {
+    // 正式 JVM 样本带有可用于修复锚点的构建标识。
+    const item = eventResponse({ fingerprint: 'a'.repeat(64) })
+    mockedCrashApi.event.mockResolvedValue(item)
+    await verifyTrackingReload(CrashEventDetailView, { appId: 'app-1', module: 'jvm',
+      fingerprintVersion: 'resolved-v1', fingerprint: item.fingerprint }, item)
+  })
+
+  /** 切换正式组内上报保留草稿，权限变化和会话失效清除编辑入口。 */
+  it('正式组处理记录跨上报共享并按应用角色授权', async () => {
+    // 当前应用可写。
+    useAppStore().apps = [{ appId: 'app-1', role: 'DEVELOPER' } as never]
+    // 模拟正式问题。
+    const fingerprint = 'a'.repeat(64)
+    mockedCrashApi.event.mockResolvedValue(eventResponse({ fingerprint }))
+    // 路由指纹可能已过期。
+    Reflect.set(routeMock.params, 'fingerprint', 'b'.repeat(64))
+    vi.mocked(issueTrackingApi.get).mockResolvedValue({
+      module: 'jvm', fingerprintVersion: 'resolved-v1', fingerprint, status: 'OPEN', version: 0, tracked: false,
+      assignee: null, fixedAppVersion: null, fixedVersionCode: null, fixedBuildId: null, note: null,
+      updatedAt: null, updatedBy: null, resolvedAt: null, history: [], historyTotal: 0,
+    })
+    vi.mocked(issueTrackingApi.members).mockResolvedValue([])
+    // 使用真实面板和响应式路由。
+    const wrapper = mount(CrashEventDetailView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' },
+    } } })
+    await flushPromises()
+    expect(issueTrackingApi.get).toHaveBeenCalledWith(expect.objectContaining({ fingerprint }), expect.any(AbortSignal))
+    await wrapper.get('.tracking textarea').setValue('保留草稿')
+    Reflect.set(routeMock.params, 'fingerprint', fingerprint)
+    routeMock.params.eventId = 'event-2'
+    routeMock.fullPath += '?eventId=event-2'
+    await flushPromises()
+    expect(issueTrackingApi.get).toHaveBeenCalledTimes(1)
+    expect(wrapper.get<HTMLTextAreaElement>('.tracking textarea').element.value).toBe('保留草稿')
+    useAppStore().apps[0].role = 'VIEWER'
+    await flushPromises()
+    expect(wrapper.get('.tracking').text()).toContain('只读')
+    expect(wrapper.find('.tracking form').exists()).toBe(false)
+    window.dispatchEvent(new Event('apm:auth-expired'))
+    await flushPromises()
+    expect(wrapper.find('.tracking').exists()).toBe(false)
+    wrapper.unmount()
+    Reflect.deleteProperty(routeMock.params, 'fingerprint')
+  })
+
   /** 详情展示固定还原结果，不再提供原始堆栈切换。 */
   it('shows the fixed symbolication result without a raw toggle', async () => {
     const wrapper = mount(CrashEventDetailView, { global: { stubs: {
@@ -93,6 +144,8 @@ describe('CrashEventDetailView', () => {
     }))
     const wrapper = mount(CrashEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
+    expect(wrapper.text()).toContain('暂不支持跨版本问题跟踪')
+    expect(issueTrackingApi.get).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('SIGSEGV')
     expect(wrapper.text()).toContain('主栈：已还原 0 · 等待 1')
     expect(wrapper.text()).toContain('缺少匹配的 SO 符号文件')

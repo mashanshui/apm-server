@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
+import type { IssueKey } from '../types/issueTracking'
+import { useAppStore } from '../stores/apps'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
 import CopyableValue from '../components/CopyableValue.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
@@ -34,6 +37,22 @@ const appId = computed(() => String(route.params.appId))
 const eventId = computed(() => String(route.params.eventId || route.query.eventId || ''))
 /** 当前事件现场。 */
 const event = ref<AnrEventDetail | null>(null)
+/** 仅同应用、同路由正式组加载下一条上报时保留已确认的身份。 */
+const trackingIssue = computed<IssueKey | null>((previous) => {
+  // 直达事件及重新归组以实际返回值为准。
+  const item = event.value
+  if (!item) {
+    return loading.value && previous?.appId === appId.value && previous.fingerprint === route.params.fingerprint
+      ? previous : null
+  }
+  return item.group.status === 'formal' && item.group.fingerprintVersion === 'anr-v1'
+    && /^[a-f0-9]{64}$/.test(item.group.fingerprint)
+    ? { appId: appId.value, module: 'anr', fingerprintVersion: 'anr-v1', fingerprint: item.group.fingerprint } : null
+})
+/** 只读取当前应用的成员角色。 */
+const apps = useAppStore()
+/** 应用切换时旧角色不生效。 */
+const analysisRole = computed(() => apps.apps.find(app => app.appId === appId.value)?.role ?? null)
 /** 详情读取状态。 */
 const loading = ref(false)
 /** 当前诊断错误。 */
@@ -267,6 +286,8 @@ onBeforeUnmount(() => {
         <p v-if="notice" class="notice notice-warning">{{ notice }}</p>
         <p v-if="event" class="subtitle">事件 ID {{ eventId }}
           <CopyableValue button-only label="事件 ID" :value="eventId" /></p>
+        <IssueTrackingPanel v-if="!authInvalidated && (event || trackingIssue)" v-show="!!event"
+          :issue="trackingIssue" :role="analysisRole" :sample="event?.metadata ?? undefined" />
         <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
         <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load" />
         <StatusMessage v-else-if="loading" kind="loading" message="正在加载 ANR 详情…" />

@@ -1,5 +1,9 @@
 package com.shanshui.apmserver.identity.internal.persistence;
 
+import com.shanshui.apmserver.identity.internal.domain.UserStatus;
+import java.util.List;
+import java.util.Set;
+import org.springframework.data.domain.Pageable;
 import com.shanshui.apmserver.identity.internal.domain.AppMember;
 import com.shanshui.apmserver.identity.internal.domain.AppMemberId;
 import com.shanshui.apmserver.identity.internal.domain.AppRole;
@@ -14,4 +18,34 @@ public interface AppMemberRepository extends JpaRepository<AppMember, AppMemberI
 
     @Query("select m.role from AppMember m where m.id.appId = :appId and m.id.userId = :userId")
     Optional<AppRole> findRole(@Param("appId") UUID appId, @Param("userId") UUID userId);
+
+    /** 仅投影成员显示字段。 */
+    String MEMBERS = """
+            select u.id as userId, u.displayName as displayName, m.role as role, u.status as status
+            from AppMember m join AppUser u on m.id.userId = u.id where m.id.appId = :appId
+            """;
+
+    /** 在数据库内排序和截断候选集合。 */
+    @Query(MEMBERS + """
+            and u.status = 'ACTIVE'
+            order by case m.role when 'OWNER' then 0 when 'ADMIN' then 1 when 'DEVELOPER' then 2 else 3 end,
+                u.displayName, u.id
+            """)
+    List<MemberRow> active(@Param("appId") UUID appId, Pageable page);
+
+    /** 单次查询当前应用中指定的成员。 */
+    @Query(MEMBERS + " and u.id in :ids")
+    List<MemberRow> resolve(@Param("appId") UUID appId, @Param("ids") Set<UUID> ids);
+
+    /** 查询结果只在身份模块内部使用。 */
+    interface MemberRow {
+        /** 用户标识。 */
+        UUID getUserId();
+        /** 公开名称。 */
+        String getDisplayName();
+        /** 应用角色。 */
+        AppRole getRole();
+        /** 账号状态。 */
+        UserStatus getStatus();
+    }
 }

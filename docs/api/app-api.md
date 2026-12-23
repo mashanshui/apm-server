@@ -16,7 +16,7 @@ APM_BOOTSTRAP_ADMIN_DISPLAY_NAME=平台管理员
 APM_APP_KEY_ENCRYPTION_KEY=<Base64 编码的 32 字节随机值>
 ```
 
-Flyway 按顺序执行当前工作树 V1～V24。V3 在移除旧项目表并创建应用表前，会要求 `project`、`project_member`、`project_ingest_credential` 为空；非空时明确失败，不做兼容迁移或静默删除。V4 新增应用级符号表当前版本和审计，V5 新增[应用查询 Token](query-token-api.md)；V6～V14 维护[单事件本地分析](analysis-api.md)的历史结构及当前契约。V15 新增 Crash 后台任务和首次成功发布，V16 将单条发布载荷上限调整为 4 MiB；V17～V19 增加版本化 mapping、SO 元数据、版本工作及分页索引，V20 增加 Native 工作类型与发布约束，V21 固定待确认快照的失败单元计数，V22 增加 ANR 还原发布与扫描状态。升级符号处理结构前须排空未确认发布和有效租约，详见[符号表 API](symbol-api.md)和[迁移说明](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md)。V23 增加[应用级 SDK 远程配置](sdk-remote-config-api.md)。V24 增加符号表版本聚合与旧无版本查询索引。已发布迁移文件不改写。
+Flyway 按顺序执行当前工作树 V1～V25。V3 在移除旧项目表并创建应用表前，会要求 `project`、`project_member`、`project_ingest_credential` 为空；非空时明确失败，不做兼容迁移或静默删除。V4 新增应用级符号表当前版本和审计，V5 新增[应用查询 Token](query-token-api.md)；V6～V14 维护[单事件本地分析](analysis-api.md)的历史结构及当前契约。V15 新增 Crash 后台任务和首次成功发布，V16 将单条发布载荷上限调整为 4 MiB；V17～V19 增加版本化 mapping、SO 元数据、版本工作及分页索引，V20 增加 Native 工作类型与发布约束，V21 固定待确认快照的失败单元计数，V22 增加 ANR 还原发布与扫描状态。升级符号处理结构前须排空未确认发布和有效租约，详见[符号表 API](symbol-api.md)和[迁移说明](../../backend/docs/knowledge-base/03-持久化与数据库迁移.md)。V23 增加[应用级 SDK 远程配置](sdk-remote-config-api.md)。V24 增加符号表版本聚合与旧无版本查询索引。V25 新增[正式归组问题跟踪与只追加审计表](issue-tracking-api.md)。已发布迁移文件不改写。
 
 `APM_APP_KEY_ENCRYPTION_KEY` 没有旧变量回退，必须稳定注入并备份；丢失后已保存的 appKey 无法解密查看。生产环境不得使用仓库示例值，应通过密钥服务或受保护的环境变量注入，并将 `APM_SESSION_COOKIE_SECURE=true`。
 
@@ -57,6 +57,7 @@ macOS 本地全栈推荐使用 `scripts/start-dev.sh`。脚本读取仓库根目
 | `GET` | `/api/v1/apps/{appId}` | 查看应用基础信息、当前角色和时间元数据 |
 | `PATCH` | `/api/v1/apps/{appId}` | `OWNER`/`ADMIN` 修改显示名称和描述；身份字段不可修改 |
 | `GET` | `/api/v1/apps/{appId}/ingest-credential` | `OWNER`/`ADMIN` 按需查看包名和完整 appKey；禁止缓存 |
+| `GET` | `/api/v1/apps/{appId}/members` | 所有应用成员查看当前应用内最多 200 名活跃成员（`userId`/`displayName`/`role`/`assignable`，不含邮箱等敏感字段）；禁止缓存，供[问题跟踪](issue-tracking-api.md)指派与历史展示 |
 
 创建请求保留三个字段，其中只有 `packageName` 必填：
 
@@ -114,7 +115,7 @@ X-XSRF-TOKEN: <当前 Cookie 值>
 
 ## 权限与兼容边界
 
-所有成员可读取应用和查询数据，只有 `OWNER`/`ADMIN` 可修改名称、描述和查看 appKey。`/api/v1/projects/*` 不再映射到新接口；旧 `projectId`、`appPackageName`、`projectKey` 及未知字段均按请求错误处理。
+所有成员可读取应用、成员列表和查询数据，只有 `OWNER`/`ADMIN` 可修改名称、描述和查看 appKey；`OWNER`/`ADMIN`/`DEVELOPER` 可维护正式归组[问题跟踪](issue-tracking-api.md)状态与创建单事件分析。`/api/v1/projects/*` 不再映射到新接口；旧 `projectId`、`appPackageName`、`projectKey` 及未知字段均按请求错误处理。
 
 Crash、卡顿和指标查询统一使用 `/api/v1/apps/{appId}/...`，网页只依赖 Session 与 `app_member` 成员关系。`X-App-Id`、`X-User-App-Ids` 等请求头不参与授权；浏览器也不会发送 Android 上报用的 `X-App-Key`。
 

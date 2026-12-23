@@ -17,4 +17,7 @@ public interface AppAccessControl {
 
     /** 要求 Owner、Admin 或 Developer 创建单事件分析，Viewer 只读。 */
     void requireAnalysis(java.util.UUID appId, Authentication authentication);
+
+    /** 要求应用内具备问题处理权限。 */
+    void requireIssueManage(UUID appId, Authentication authentication);
 }

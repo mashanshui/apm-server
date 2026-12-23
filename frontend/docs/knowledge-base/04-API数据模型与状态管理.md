@@ -13,6 +13,7 @@
 | SDK 远程配置 | [sdkConfig.ts](../../src/api/sdkConfig.ts) | [配置管理](../../../docs/api/sdk-remote-config-api.md#控制台管理接口) |
 | Crash 与诊断校验 | [crashApi.ts](../../src/api/crashApi.ts)、[crashDiagnostics.ts](../../src/api/crashDiagnostics.ts) | [Crash](../../../docs/api/crash-api.md) |
 | ANR | [anrApi.ts](../../src/api/anrApi.ts) | [ANR](../../../docs/api/anr-api.md) |
+| 问题跟踪与成员候选 | [issueTrackingApi.ts](../../src/api/issueTrackingApi.ts) | [问题跟踪](../../../docs/api/issue-tracking-api.md) |
 | 卡顿、FPS 与挂起率 | [jankApi.ts](../../src/api/jankApi.ts) | [卡顿指标](../../../docs/api/jank-server-api.md) |
 | 内存峰值与泄漏报告 | [memoryApi.ts](../../src/api/memoryApi.ts)、[memoryLeakApi.ts](../../src/api/memoryLeakApi.ts) | [峰值](../../../docs/api/memory-metrics-api.md)、[报告](../../../docs/api/memory-leak-reports-api.md) |
 | 符号表管理 | [symbolApi.ts](../../src/api/symbolApi.ts) | [符号表](../../../docs/api/symbol-api.md) |
@@ -37,7 +38,7 @@
 
 ## 类型边界
 
-`src/types/` 下的 12 个类型文件全部手工维护，与后端 JSON 契约同步（当前无 OpenAPI 自动生成）：
+`src/types/` 下的 13 个类型文件全部手工维护，与后端 JSON 契约同步（当前无 OpenAPI 自动生成）：
 
 | 类型文件 | 覆盖契约 |
 |---|---|
@@ -46,6 +47,7 @@
 | `src/types/crash.ts` | Crash 统计、趋势、问题、事件、三态/归组、单份 `CrashStack`（JVM/Native/Retrace）与筛选 |
 | `src/types/crashDiagnostics.ts` | 诊断采集状态/原因、通用分区元数据及线程/日志/内存/FD/进程结构 |
 | `src/types/anr.ts` | ANR 筛选、分页、概述、问题、事件详情、消息调度快照与 Java 还原结构 |
+| `src/types/issueTracking.ts` | 正式问题身份（`IssueKey`）、四态枚举、成员候选（`IssueMember`）、全量更新表单（`IssueUpdate`）、快照与审计历史（`IssueTracking`） |
 | `src/types/jank.ts` | 卡顿总览、趋势、Issue、事件、采样质量（服务端派生期望/已解析/缺失计数）、调用树、堆栈字典、FPS、挂起率（`validRecords` 为有效设备日数）、多维与统一指标趋势 |
 | `src/types/memory.ts` | 运行峰值指标枚举、百分位、汇总、趋势、Top 20 运行（`MemoryRuns`）与筛选 |
 | `src/types/memoryLeak.ts` | 内存泄漏问题、引用链节点、趋势、报告列表/详情与筛选 |
@@ -63,11 +65,11 @@
 | 场景 | 当前行为 |
 |---|---|
 | 网络不可达 | `NETWORK_ERROR`，提示检查后端是否启动，默认可重试 |
-| 401 | 派发 `apm:auth-expired`（除非设置 `skipAuthExpiry`），清理 Session/App Store、取消在途请求并跳转 `/login`（保留安全回跳） |
+| 401 | 对未中止请求派发 `apm:auth-expired`（除非设置 `skipAuthExpiry`），清理 Session/App Store、取消在途请求并跳转 `/login`（保留安全回跳）；已中止的迟到 401 不触发登出 |
 | 分析路径 `APP_NOT_FOUND` 或 `403 FORBIDDEN` | `http.ts` 对未中止的分析读取路径（`crashes`/`anrs`/`janks`/`jank-metrics`/`memory-metrics`/`memory-leaks`/`user-analysis`）派发 `apm:analysis-denied`（携带编码后的 `appId`），由 `App.vue` 卸载当前分析页、清理 `prepareTarget()` 与 `clearMemorySources()` 并提示权限失效 |
-| 普通 403 | 保留服务端角色不足提示，管理页展示只读态 |
+| 普通 403 | 保留服务端角色不足提示，管理页与问题处理面板展示只读态或权限刷新提示 |
 | 404 | 使用安全兜底文案，不区分资源不存在与无权访问 |
-| 409 | `PACKAGE_NAME_CONFLICT` 绑定到包名字段；符号表冲突通过 `ApiError.details` 展示待确认摘要 |
+| 409 | `PACKAGE_NAME_CONFLICT` 绑定到包名字段；符号表冲突通过 `ApiError.details` 展示待确认摘要；`ISSUE_TRACKING_CONFLICT` 在问题处理面板保留用户草稿并提示重新加载最新状态 |
 | 5xx 或 408 | 默认标记 `retryable = true` |
 | 非 JSON 错误体 / 非法 JSON 成功体 | 分别回退为 HTTP 状态兜底消息或 `INVALID_RESPONSE` |
 | 契约/版本不兼容 | 抛出 `status: 502`、`code: 'PROTOCOL_INVALID'` |

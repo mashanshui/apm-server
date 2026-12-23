@@ -476,7 +476,8 @@ class ManagementSchemaIntegrationTests {
         var entityManagerFactory = new LocalContainerEntityManagerFactoryBean();
         entityManagerFactory.setDataSource(dataSource);
         entityManagerFactory.setPackagesToScan("com.shanshui.apmserver.identity.internal.domain",
-                "com.shanshui.apmserver.symbol.internal.domain");
+                "com.shanshui.apmserver.symbol.internal.domain",
+                "com.shanshui.apmserver.issuetracking.internal.persistence");
         entityManagerFactory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         var properties = new Properties();
         properties.setProperty("hibernate.hbm2ddl.auto", "validate");

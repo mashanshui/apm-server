@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -382,5 +383,162 @@ class AppApiIntegrationTests {
             memberRepository.save(new AppMember(new AppMemberId(appId, userId), role, now));
         }
         return login(email, password);
+    }
+
+    /** 查看者可以读取本应用公开成员，跨应用和匿名请求被拦截。 */
+    @Test
+    void listsOnlyCurrentMembers() throws Exception {
+        // 两个应用仅共享创建者。
+        MockHttpSession owner = login();
+        // 验证应用隔离。
+        UUID app = createApp(owner, "com.example.members");
+        // 另一应用无查看者成员关系。
+        UUID other = createApp(owner, "com.example.other");
+        // 只读账号。
+        MockHttpSession viewer = createMemberAndLogin(app, AppRole.VIEWER, "reader");
+        // 成员资源路径。
+        String path = "/api/v1/apps/{appId}/members";
+        mockMvc.perform(get(path, app)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path, other).session(viewer)).andExpect(status().isNotFound());
+        mockMvc.perform(get(path, app).session(viewer)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].role").value("OWNER"))
+                .andExpect(jsonPath("$[0].assignable").value(true))
+                .andExpect(jsonPath("$[0].length()").value(4))
+                .andExpect(jsonPath("$[1].displayName").value("reader"))
+                .andExpect(jsonPath("$[1].assignable").value(false));
+    }
+
+    /** 生成正式归组路径。 */
+    private String tracking(UUID app) {
+        return "/api/v1/apps/" + app + "/issues/jvm/resolved-v1/" + "a".repeat(64) + "/tracking";
+    }
+
+    /** 使用已登录会话和真实 CSRF 过滤链提交表单。 */
+    private ResultActions saveIssue(MockHttpSession session, String path, long version, String state, String fields)
+            throws Exception {
+        return mockMvc.perform(put(path).session(session).with(SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedVersion\":" + version + ",\"status\":\"" + state + "\"" + fields + "}"));
+    }
+
+    /** H2 自动建表验证权限、隔离、快照与幂等；生产迁移另由 PostgreSQL 容器验证。 */
+    @Test
+    void tracksFormalIssues() throws Exception {
+        // 当前应用及另一应用共享所有者。
+        var owner = login();
+        // 目标应用。
+        var app = createApp(owner, "com.example.issues");
+        // 同指纹跨应用隔离。
+        var other = createApp(owner, "com.example.isolated");
+        // 当前问题。
+        var path = tracking(app);
+        // 两种不同权限。
+        var viewer = createMemberAndLogin(app, AppRole.VIEWER, "issue-reader");
+        // 可写成员。
+        var dev = createMemberAndLogin(app, AppRole.DEVELOPER, "issue-dev");
+        // 候选人列表按角色排序。
+        var members = objectMapper.readTree(mockMvc.perform(get("/api/v1/apps/{id}/members", app).session(dev))
+                .andReturn().getResponse().getContentAsString());
+        // 全量表单含负责人和修复锚点。
+        var fields = ",\"assigneeUserId\":\"" + members.get(1).get("userId").asString()
+                + "\",\"fixedAppVersion\":\"1.0\",\"fixedVersionCode\":1,\"fixedBuildId\":\"b\",\"note\":\" abc \"";
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path).session(viewer)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.tracked").value(false)).andExpect(jsonPath("$.status").value("OPEN"));
+        mockMvc.perform(put(path).session(dev).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        saveIssue(viewer, path, 0, "OPEN", "").andExpect(status().isForbidden());
+        saveIssue(dev, tracking(other), 0, "OPEN", "").andExpect(status().isNotFound());
+        mockMvc.perform(get(tracking(other)).session(dev)).andExpect(status().isNotFound());
+        saveIssue(dev, path, 0, "OPEN", ",\"assigneeUserId\":\"" + members.get(2).get("userId").asString() + "\"")
+                .andExpect(status().isBadRequest());
+        saveIssue(owner, tracking(other), 0, "OPEN", fields).andExpect(status().isBadRequest());
+        saveIssue(dev, path, 0, "OPEN", ",\"extra\":1").andExpect(status().isBadRequest());
+        saveIssue(dev, path.replace("resolved-v1", "tmp-v1"), 0, "OPEN", "").andExpect(status().isBadRequest());
+        mockMvc.perform(get(path.replace("resolved-v1", "tmp-v1")).session(dev)).andExpect(status().isBadRequest());
+        // 幂等提交前后的时间和历史都不能改变。
+        var created = saveIssue(dev, path, 0, "IN_PROGRESS", fields).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.note").value("abc"))
+                .andExpect(jsonPath("$.assignee.displayName").value("issue-dev"))
+                .andExpect(jsonPath("$.history[0].actor.displayName").value("issue-dev"))
+                .andExpect(jsonPath("$.history[0].after.fixedBuildId").value("b"))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(created, saveIssue(owner, path, 1, "IN_PROGRESS", fields.replace(" abc ", "abc"))
+                .andReturn().getResponse().getContentAsString());
+        saveIssue(owner, path, 1, "RESOLVED", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolvedAt").isNotEmpty()).andExpect(jsonPath("$.assignee").doesNotExist());
+        saveIssue(dev, path, 1, "IGNORED", "").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ISSUE_TRACKING_CONFLICT"));
+        saveIssue(dev, path, 2, "OPEN", "").andExpect(jsonPath("$.resolvedAt").doesNotExist())
+                .andExpect(jsonPath("$.history[0].before.resolvedAt").isNotEmpty());
+        saveIssue(dev, path, 3, "IGNORED", "").andExpect(status().isOk());
+        mockMvc.perform(get(path).session(viewer)).andExpect(jsonPath("$.historyTotal").value(4))
+                .andExpect(jsonPath("$.history[0].after.status").value("IGNORED"));
+        mockMvc.perform(get(tracking(other)).session(owner)).andExpect(jsonPath("$.version").value(0));
+        mockMvc.perform(get(path.replace("jvm/resolved-v1", "anr/anr-v1")).session(owner))
+                .andExpect(jsonPath("$.version").value(0));
+    }
+
+    /** 禁用的开发者仍有应用成员关系，但不出现在候选中，也不能通过直接请求被指派。 */
+    @Test
+    void rejectsDisabledIssueAssigneeWithoutChangingHistory() throws Exception {
+        // 应用所有者有合法的写权限。
+        var owner = login();
+        // 独立的测试应用。
+        var app = createApp(owner, "com.example.issue.disabled");
+        // 保留可写角色以单独验证账号状态。
+        UUID disabled = UUID.randomUUID();
+        // 注册时间与角色创建时间保持一致。
+        Instant now = Instant.now();
+        userRepository.save(new AppUser(disabled, disabled + "@example.com", "禁用成员", "unused",
+                UserStatus.DISABLED, now, now));
+        memberRepository.save(new AppMember(new AppMemberId(app, disabled), AppRole.DEVELOPER, now));
+        mockMvc.perform(get("/api/v1/apps/{id}/members", app).session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].role").value("OWNER"));
+        // 已有版本不得因失败的指派而发生变化。
+        String path = tracking(app);
+        saveIssue(owner, path, 0, "OPEN", "").andExpect(status().isOk());
+        saveIssue(owner, path, 1, "IN_PROGRESS", ",\"assigneeUserId\":\"" + disabled + "\"")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ISSUE_TRACKING"));
+        mockMvc.perform(get(path).session(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OPEN")).andExpect(jsonPath("$.assignee").doesNotExist())
+                .andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.history.length()").value(1));
+    }
+
+    /** 同时争用首次创建与下一版本，再验证长历史截断。 */
+    @Test
+    void racesIssueWrites() throws Exception {
+        // 两个独立会话提交相同版本。
+        var owner = login();
+        // 正式 ANR 与 JVM 复用同一写入链路。
+        var app = createApp(owner, "com.example.races");
+        // 管理员具备写权限。
+        var admin = createMemberAndLogin(app, AppRole.ADMIN, "issue-admin");
+        // 目标历史超过一页。
+        var path = tracking(app).replace("jvm/resolved-v1", "anr/anr-v1");
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            for (long version : java.util.List.of(0L, 1L)) {
+                // 两个请求同步起跑，内容均不同于上一版本。
+                var start = new java.util.concurrent.CyclicBarrier(2);
+                // 并发请求结果。
+                var results = java.util.List.of(owner, admin).stream().map(session -> pool.submit(() -> {
+                    start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    return saveIssue(session, path, version, session == owner ? "OPEN" : "IGNORED",
+                            ",\"note\":\"" + version + "\"").andReturn().getResponse().getStatus();
+                })).toList();
+                assertEquals(java.util.Set.of(200, 409), java.util.Set.of(results.get(0).get(), results.get(1).get()));
+            }
+        }
+        for (int version = 2; version < 51; version++) {
+            saveIssue(owner, path, version, "OPEN", ",\"note\":\"" + version + "\"").andExpect(status().isOk());
+        }
+        mockMvc.perform(get(path).session(owner)).andExpect(jsonPath("$.historyTotal").value(51))
+                .andExpect(jsonPath("$.history.length()").value(50))
+                .andExpect(jsonPath("$.history[0].after.note").value("50"));
     }
 }

@@ -96,7 +96,8 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
 
   if (!response.ok) {
     const error = await readError(response)
-    if (error.status === 401 && !options.skipAuthExpiry) {
+    // 读取错误体期间请求也可能被取消，旧响应不能使新会话失效。
+    if (error.status === 401 && !options.skipAuthExpiry && !options.signal?.aborted) {
       window.dispatchEvent(new CustomEvent('apm:auth-expired'))
     }
     // 仅分析读取的应用级失权需要撤销整页。事件缺失、管理操作和已取消的旧查询不影响当前页面。

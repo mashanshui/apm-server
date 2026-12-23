@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
+import type { IssueKey } from '../types/issueTracking'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
 import CopyableValue from '../components/CopyableValue.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
@@ -81,6 +83,18 @@ const canAnalyze = computed(() => ['OWNER', 'ADMIN', 'DEVELOPER'].includes(analy
 const canManageAnalysis = computed(() => ['OWNER', 'ADMIN'].includes(analysisRole.value ?? ''))
 /** 当前单次现场。 */
 const event = ref<CrashEventDetailResponse | null>(null)
+/** 仅同应用、同路由正式组加载下一条上报时保留已确认的身份。 */
+const trackingIssue = computed<IssueKey | null>((previous) => {
+  // 直达事件及重新归组以实际返回值为准。
+  const item = event.value
+  if (!item) {
+    return loading.value && previous?.appId === appId.value && previous.fingerprint === route.params.fingerprint
+      ? previous : null
+  }
+  return item.crashKind === 'jvm' && item.groupingKind === 'resolved' && item.symbolicationStatus === 'symbolicated'
+    && item.fingerprintVersion === 'resolved-v1' && /^[a-f0-9]{64}$/.test(item.fingerprint)
+    ? { appId: appId.value, module: 'jvm', fingerprintVersion: 'resolved-v1', fingerprint: item.fingerprint } : null
+})
 /** 单次请求状态。 */
 const loading = ref(false)
 /** 详情错误。 */
@@ -235,6 +249,8 @@ onBeforeUnmount(() => {
             <RouterLink :to="{ name: 'crash-issue-events', params: { appId, fingerprint: event.fingerprint },
               query: { ...filtersToQuery(filters), ...source, eventId } }">查看当前归组</RouterLink>
           </div>
+          <IssueTrackingPanel v-if="!authInvalidated && (event || trackingIssue)" v-show="!!event"
+            :issue="trackingIssue" :role="analysisRole" :sample="event ?? undefined" />
           <StatusMessage
             v-if="error"
             kind="error"

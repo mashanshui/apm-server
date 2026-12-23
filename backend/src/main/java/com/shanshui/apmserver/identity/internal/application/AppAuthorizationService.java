@@ -38,4 +38,10 @@ public class AppAuthorizationService implements AppAccessControl {
     public void requireAnalysis(java.util.UUID appId, Authentication authentication) {
         membershipService.requireAnalysis(appId, currentUserService.requireId(authentication));
     }
+
+    /** 每次写入重新校验问题处理权限。 */
+    @Override
+    public void requireIssueManage(java.util.UUID appId, Authentication authentication) {
+        membershipService.requireIssueManage(appId, currentUserService.requireId(authentication));
+    }
 }
