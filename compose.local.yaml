@@ -1,4 +1,4 @@
-# 本机开发覆盖云端端口映射，数据库与网页仅监听回环地址。
+# 本机开发覆盖端口映射和 ClickHouse 诊断日志配置。
 services:
   postgres:
     ports: !override
@@ -6,6 +6,13 @@ services:
   clickhouse:
     ports: !override
       - "127.0.0.1:8123:8123"
+    volumes:
+      - ./docker/clickhouse-local.xml:/etc/clickhouse-server/config.d/90-apm-local.xml:ro
+  backend:
+    # 本地可为 R8 校验大型 mapping 提供额外堆内存。
+    mem_limit: ${APM_LOCAL_BACKEND_MEMORY_LIMIT:-768m}
   web:
     ports: !override
       - "127.0.0.1:${WEB_PORT:-8080}:80"
+      # 真机联调时在 .env.local 指定电脑的局域网 IPv4。
+      - "${WEB_LAN_IP:-127.0.0.1}:${WEB_PORT:-8080}:80"

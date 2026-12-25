@@ -1,0 +1,12 @@
+<clickhouse>
+    <!-- 本机保留低频数据库指标，供排查持续型资源异常。 -->
+    <metric_log>
+        <collect_interval_milliseconds>30000</collect_interval_milliseconds>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </metric_log>
+    <!-- 按级别和保留期控制后台合并产生的文本日志。 -->
+    <text_log>
+        <level>warning</level>
+        <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
+    </text_log>
+</clickhouse>
