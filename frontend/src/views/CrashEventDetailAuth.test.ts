@@ -37,7 +37,7 @@ describe('Crash 详情会话失效集成', () => {
     document.body.innerHTML = '<div id="app"></div>'
     /** 使用真实 Session Store 模拟当前已登录用户。 */
     const session = useSessionStore(pinia)
-    session.user = { id: 'user-1', email: 'test@example.invalid', displayName: '测试用户' }
+    session.user = { id: 'user-1', email: 'test@example.invalid', platformAdmin: false, displayName: '测试用户' }
     session.initialized = true
     /** 控制旧请求在 Session 失效后才返回。 */
     let completeOld!: (value: CrashEventDetailResponse) => void

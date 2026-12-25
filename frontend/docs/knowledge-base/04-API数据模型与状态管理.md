@@ -6,7 +6,7 @@
 
 | 场景 | 请求源码 | 正式契约 |
 |---|---|---|
-| 登录与应用管理 | [authApi.ts](../../src/api/authApi.ts)、[appApi.ts](../../src/api/appApi.ts) | [会话与应用](../../../docs/api/app-api.md) |
+| 登录、用户与应用管理 | [authApi.ts](../../src/api/authApi.ts)、[appApi.ts](../../src/api/appApi.ts)、[platformUserApi.ts](../../src/api/platformUserApi.ts)、[appMemberApi.ts](../../src/api/appMemberApi.ts) | [会话、用户与应用管理](../../../docs/api/app-api.md) |
 | 应用总览 | [HealthOverviewView.vue](../../src/views/HealthOverviewView.vue)（直连 `http.ts`） | [应用总览](../../../docs/api/health-overview-api.md) |
 | 版本质量对比 | [VersionAnalysisView.vue](../../src/views/VersionAnalysisView.vue)、[versionAnalysis.ts](../../src/views/versionAnalysis.ts)（直连 `http.ts`） | [版本质量对比](../../../docs/api/version-comparison-api.md) |
 | 用户分析 | [UserAnalysisView.vue](../../src/views/UserAnalysisView.vue)（直连 `http.ts`）、[userAnalysis.ts](../../src/api/userAnalysis.ts) | [用户分析](../../../docs/api/user-analysis-api.md) |
@@ -38,16 +38,18 @@
 
 ## 类型边界
 
-`src/types/` 下的 13 个类型文件全部手工维护，与后端 JSON 契约同步（当前无 OpenAPI 自动生成）：
+`src/types/` 下的 15 个类型文件全部手工维护，与后端 JSON 契约同步（当前无 OpenAPI 自动生成）：
 
 | 类型文件 | 覆盖契约 |
 |---|---|
-| `src/types/auth.ts` | 当前登录用户（`CurrentUser`）与登录请求 |
+| `src/types/auth.ts` | 当前登录用户（`CurrentUser`，含 `platformAdmin`）与登录请求 |
+| `src/types/platformUser.ts` | 平台用户状态（`UserStatus`）、公开用户信息（`PlatformUser`）、分页结构（`ManagementPage`）与筛选条件 |
 | `src/types/app.ts` | 应用角色、只读应用元数据（含 `packageName`，不含 `appKey`）、创建与部分更新请求 |
+| `src/types/appMember.ts` | 应用成员管理记录（`AppMember`，含邮箱、角色、账号状态与加入时间）与筛选条件 |
 | `src/types/crash.ts` | Crash 统计、趋势、问题、事件、三态/归组、单份 `CrashStack`（JVM/Native/Retrace）与筛选 |
 | `src/types/crashDiagnostics.ts` | 诊断采集状态/原因、通用分区元数据及线程/日志/内存/FD/进程结构 |
 | `src/types/anr.ts` | ANR 筛选、分页、概述、问题、事件详情、消息调度快照与 Java 还原结构 |
-| `src/types/issueTracking.ts` | 正式问题身份（`IssueKey`）、四态枚举、成员候选（`IssueMember`）、全量更新表单（`IssueUpdate`）、快照与审计历史（`IssueTracking`） |
+| `src/types/issueTracking.ts` | 正式问题身份（`IssueKey`）、四态枚举、成员候选（`IssueMember`）、全量更新表单（`IssueUpdate`）、快照与审计历史（`IssueTracking`）以及修复核验结构与文案映射（`FixVerification`、`fixLabels`、`fixReasons`） |
 | `src/types/jank.ts` | 卡顿总览、趋势、Issue、事件、采样质量（服务端派生期望/已解析/缺失计数）、调用树、堆栈字典、FPS、挂起率（`validRecords` 为有效设备日数）、多维与统一指标趋势 |
 | `src/types/memory.ts` | 运行峰值指标枚举、百分位、汇总、趋势、Top 20 运行（`MemoryRuns`）与筛选 |
 | `src/types/memoryLeak.ts` | 内存泄漏问题、引用链节点、趋势、报告列表/详情与筛选 |
@@ -69,7 +71,7 @@
 | 分析路径 `APP_NOT_FOUND` 或 `403 FORBIDDEN` | `http.ts` 对未中止的分析读取路径（`crashes`/`anrs`/`janks`/`jank-metrics`/`memory-metrics`/`memory-leaks`/`user-analysis`）派发 `apm:analysis-denied`（携带编码后的 `appId`），由 `App.vue` 卸载当前分析页、清理 `prepareTarget()` 与 `clearMemorySources()` 并提示权限失效 |
 | 普通 403 | 保留服务端角色不足提示，管理页与问题处理面板展示只读态或权限刷新提示 |
 | 404 | 使用安全兜底文案，不区分资源不存在与无权访问 |
-| 409 | `PACKAGE_NAME_CONFLICT` 绑定到包名字段；符号表冲突通过 `ApiError.details` 展示待确认摘要；`ISSUE_TRACKING_CONFLICT` 在问题处理面板保留用户草稿并提示重新加载最新状态 |
+| 409 | `PACKAGE_NAME_CONFLICT` 绑定到包名字段；符号表冲突通过 `ApiError.details` 展示待确认摘要；`ISSUE_TRACKING_CONFLICT` 在问题处理面板保留用户草稿并提示重新加载最新状态；用户与成员管理冲突（`USER_EMAIL_CONFLICT`/`USER_DISABLED`/`APP_MEMBER_CONFLICT`/`SELF_DISABLE_NOT_ALLOWED`/`SELF_MEMBER_OPERATION_NOT_ALLOWED`/`LAST_ACTIVE_OWNER_REQUIRED`）保留当前表单或弹窗并展示服务端原因 |
 | 5xx 或 408 | 默认标记 `retryable = true` |
 | 非 JSON 错误体 / 非法 JSON 成功体 | 分别回退为 HTTP 状态兜底消息或 `INVALID_RESPONSE` |
 | 契约/版本不兼容 | 抛出 `status: 502`、`code: 'PROTOCOL_INVALID'` |
@@ -84,7 +86,7 @@ Pinia 仅管理跨页面认证与应用列表（`useSessionStore`、`useAppStore
 - **卡顿与游标恢复**：`jankQuery.ts` 维护公共/指标筛选默认值（FPS 最近 24 小时；挂起率缺失端点重建 `[todayUtcStart - 6d, todayUtcStart + 1d)`）与白名单。`useJankQuery.ts` 提供独立区域状态与 `createJankCursorQuery`（原样保存不透明游标与首次响应完整小数秒时间窗，仅同组上报续页复用）；收到 `INVALID_CURSOR` 后失效旧游标并暴露显式“重新查询”替换列表；超时/资源错误由 `jankApi` 提示缩小范围且保留其他成功区域。`useJankMetrics.ts` 对挂起率趋势单独设 `limit=500`。
 - **内存峰值与泄漏**：`useMemoryMetrics.ts` 将 summary 与 trend 拆分为独立区域，运行列表由 `MemoryRunsPanel.vue` 独立管理并消费 URL `bucketStart`。`memorySource.ts` 仅在内存中为“详情与原列表设备筛选不同”的场景保存最多 32 条随机索引引用，避免把原设备摘要复制到来源参数，跨应用导航完成或失权时由 `clearMemorySources()` 清空。
 - **用户分析与身份预填**：详情页 `EventIdentityFields.vue` 点击单个身份时暂存 `IdentityTarget`，内存高值运行/泄漏报告的 `MemoryTimelineButton.vue` 点击时暂存 `MemoryTarget`（设备摘要 + 进程 ID + `historical` 标记）。两者均由 `src/api/userAnalysis.ts` 在模块内存中单次消费（`takeTarget(appId)` 禁止跨应用复用，刷新不保留且不写入 URL）。`UserAnalysisView.vue` 进入事件详情前仅将非身份筛选写入 `history.state.analysisQuery`，返回同应用时恢复筛选，含身份或时间线视图时不自动放大范围。
-- **应用总览与版本分析**：`HealthOverviewView.vue` 维护单次请求的 `AbortController`；`VersionAnalysisView.vue` 通过 `versionAnalysis.ts` 的 `usePanel` 独立管理列表、对比与问题变化三块面板的冻结 URL、取消与重试。
+- **应用总览与版本分析**：`HealthOverviewView.vue` 维护单次请求的 `AbortController`；`VersionAnalysisView.vue` 通过 `versionAnalysis.ts` 的 `usePanel` 独立管理列表、对比与问题变化三块面板的冻结 URL、取消与重试，并由 `src/utils/versionReturn.ts` 的 `versionOrigin`/`parseVersionOrigin` 仅按白名单标量键序列化与校验版本分析返回上下文（`source=versions` + `v_*`），返回目标始终固定为当前路由 `appId` 对应的 `versions` 页面，不解析任意外部路径并在应用切换时丢弃。
 - **符号表进度**：仅存在详情页内存中，按应用、版本、请求代次和 `AbortController` 隔离迟到响应；5 分钟轮询截止计入请求耗时，超时保留最后结果供手动刷新。
 
 ## 数据展示约束

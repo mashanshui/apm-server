@@ -113,7 +113,7 @@ describe('SymbolVersionDetailView', () => {
       updatedAt: '2026-09-19T00:00:00Z',
     }]
     const session = useSessionStore()
-    session.user = { id: 'u-1', email: 'a@example.com', displayName: '管理员' }
+    session.user = { id: 'u-1', email: 'a@example.com', platformAdmin: false, displayName: '管理员' }
     routeState.params.appId = 'app-1'
     routeState.query = { appVersion: '1.1' }
     vi.resetAllMocks()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseVersionOrigin, versionOrigin } from '../utils/versionReturn'
 import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
 import type { IssueKey } from '../types/issueTracking'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
@@ -37,6 +38,10 @@ const route = useRoute()
 const router = useRouter()
 /** 当前应用身份。 */
 const appId = computed(() => String(route.params.appId))
+/** 返回链接只由当前应用和合法的对比快照构造。 */
+const versionBack = computed(() => parseVersionOrigin(route.query, appId.value))
+/** 切换现场时仅延续校验后的快照。 */
+const versionSource = computed(() => versionBack.value ? versionOrigin(versionBack.value.query) : {})
 /** 直达路径优先，问题路径允许指定上报。 */
 const eventId = computed(() => String(route.params.eventId || route.query.eventId || ''))
 /** 直达时从事件确定指纹。 */
@@ -54,7 +59,7 @@ const pane = ref<HTMLElement>()
 /** 进入详情时的原始位置。 */
 const origin = computed(() => parseIssueOrigin(route.query))
 /** 切换现场或调整筛选后仍在地址中保留原始位置。 */
-const source = computed(() => origin.value ? issueOrigin(origin.value.filters, origin.value.paging) : {})
+const source = computed(() => origin.value ? issueOrigin(origin.value.filters, origin.value.paging) : versionSource.value)
 /** 面包屑只向列表传递页码。 */
 const overviewTarget = computed(() => ({ name: 'crash-overview', params: { appId: appId.value },
   query: filtersToQuery(origin.value?.filters ?? filters.value) }))
@@ -230,7 +235,8 @@ onBeforeUnmount(() => {
         <h1>问题详情</h1>
         <code>{{ fingerprint }}</code>
         <CopyableValue button-only label="指纹" :value="fingerprint" />
-        <AnalysisReturn :app-id="appId">
+        <RouterLink v-if="versionBack" class="button" :to="versionBack">返回版本分析</RouterLink>
+        <AnalysisReturn v-else :app-id="appId">
           <RouterLink v-if="origin && !origin.paging" class="button" :to="overviewTarget">返回概述</RouterLink>
           <RouterLink v-else class="button" :to="listTarget">返回问题列表</RouterLink>
         </AnalysisReturn>
@@ -250,7 +256,7 @@ onBeforeUnmount(() => {
               query: { ...filtersToQuery(filters), ...source, eventId } }">查看当前归组</RouterLink>
           </div>
           <IssueTrackingPanel v-if="!authInvalidated && (event || trackingIssue)" v-show="!!event"
-            :issue="trackingIssue" :role="analysisRole" :sample="event ?? undefined" />
+            :issue="trackingIssue" :version-source="versionSource" :role="analysisRole" :sample="event ?? undefined" />
           <StatusMessage
             v-if="error"
             kind="error"

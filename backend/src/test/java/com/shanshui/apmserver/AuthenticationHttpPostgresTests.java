@@ -295,4 +295,53 @@ class AuthenticationHttpPostgresTests {
         @GetMapping("/api/v1/auth/login")
         void create(HttpServletRequest request) { request.getSession(true); }
     }
+
+    /** 真实 PostgreSQL 上验证 V26 长邮箱索引及两个浏览器的物理会话删除。 */
+    @Test
+    void clearsAllJdbcSessionsOnCredentialChange() throws Exception {
+        // 独立管理员终端。
+        var jar = cookies();
+        var admin = client(jar);
+        send(admin, "GET", "/api/v1/session", null, null);
+        assertEquals(200, login(admin, cookie(jar, "XSRF-TOKEN")).statusCode());
+        // 认证后刷新令牌。
+        String csrf = cookie(jar, "XSRF-TOKEN");
+        // 完整邮箱超过旧索引列宽。
+        String email = UUID.randomUUID() + "@" + "a".repeat(50) + "." + "b".repeat(32) + ".org";
+        var created = send(admin, "POST", "/api/v1/admin/users", """
+                {"email":"%s","displayName":"测试","password":"test-credential"}
+                """.formatted(email), csrf);
+        assertEquals(201, created.statusCode());
+        // 目标账号操作路径。
+        String path = "/api/v1/admin/users/" + mapper.readTree(created.body()).path("id").asText();
+        for (boolean reset : new boolean[]{true, false}) {
+            // 每一轮都使用两个全新客户端，第二轮用新密码登录。
+            var clients = new HttpClient[2];
+            for (int i = 0; i < clients.length; i++) {
+                // 浏览器各自维护 Cookie。
+                var browser = cookies();
+                clients[i] = client(browser);
+                send(clients[i], "GET", "/api/v1/session", null, null);
+                assertEquals(200, send(clients[i], "POST", "/api/v1/auth/login", """
+                        {"email":"%s","password":"%s"}
+                        """.formatted(email, reset ? "test-credential" : "new-credential"),
+                        cookie(browser, "XSRF-TOKEN")).statusCode());
+            }
+            assertEquals(2, sessions.findByPrincipalName(email).size());
+            if (reset) {
+                assertEquals(204, send(admin, "POST", path + "/reset-password", """
+                        {"password":"new-credential"}
+                        """, csrf).statusCode());
+            } else {
+                assertEquals(200, send(admin, "PATCH", path + "/status", """
+                        {"status":"DISABLED"}
+                        """, csrf).statusCode());
+            }
+            assertEquals(0, jdbc.queryForObject("select count(*) from spring_session where principal_name = ?",
+                    Integer.class, email));
+            for (var client : clients) {
+                assertError(send(client, "GET", "/api/v1/session", null, null), 401, "AUTH_REQUIRED");
+            }
+        }
+    }
 }

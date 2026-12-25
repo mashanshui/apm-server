@@ -1,4 +1,4 @@
-import { verifyTrackingReload } from './issueTrackingTestSupport'
+import { notApplicable, verifyTrackingReload } from './issueTrackingTestSupport'
 import { issueTrackingApi } from '../api/issueTrackingApi'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
@@ -9,6 +9,12 @@ import { useAppStore } from '../stores/apps'
 import { useSessionStore } from '../stores/session'
 import { crashApi, requireCurrentCrash } from '../api/crashApi'
 
+import CrashReports from '../components/CrashReports.vue'
+import FilterBar from '../components/FilterBar.vue'
+import { RouterLinkStub } from '@vue/test-utils'
+/** 记录详情内部导航。 */
+const navigation = { replace: vi.fn(), push: vi.fn() }
+/** 当前地址。 */
 const routeMock = reactive({
   params: { appId: 'app-1', eventId: 'event-1' },
   query: {},
@@ -18,7 +24,7 @@ const routeMock = reactive({
 vi.mock('../api/issueTrackingApi', () => ({ issueTrackingApi: { get: vi.fn(), members: vi.fn(), put: vi.fn() } }))
 vi.mock('vue-router', () => ({
   useRoute: () => routeMock,
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => navigation,
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
@@ -58,10 +64,35 @@ describe('CrashEventDetailView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    routeMock.query = {}
     routeMock.params.appId = 'app-1'
     routeMock.params.eventId = 'event-1'
     routeMock.fullPath = '/apps/app-1/crashes/events/event-1'
     mockedCrashApi.event.mockResolvedValue(eventResponse())
+  })
+
+  /** 版本来源经过切换和刷新仍能恢复原问题页。 */
+  it('切换同组上报后返回版本分析第 2 页', async () => {
+    // 独立于详情的冻结版本窗口。
+    const context = {source:'versions',v_base:'B',v_target:'T',v_baseFrom:'100',v_baseTo:'200',
+      v_targetFrom:'200',v_targetTo:'300',v_ip:'2',v_tracking:'unhandled',v_category:'regression',v_is:'events'}
+    routeMock.query = context
+    // 记录用户切换和筛选触发的导航。
+    const wrapper = mount(CrashEventDetailView, {global:{stubs:{
+      AppLayout:{template:'<div><slot/></div>'},RouterLink:RouterLinkStub,
+    }}})
+    await flushPromises()
+    wrapper.getComponent(CrashReports).vm.$emit('select','event-2')
+    expect(navigation.replace.mock.calls[0][0].query).toMatchObject({...context,eventId:'event-2'})
+    const bar = wrapper.getComponent(FilterBar)
+    bar.vm.$emit('submit',{...bar.props('modelValue'),appVersion:'next'})
+    expect(navigation.push.mock.calls[0][0].query).toMatchObject({...context,appVersion:'next'})
+    routeMock.query = navigation.push.mock.calls[0][0].query
+    await flushPromises()
+    expect(wrapper.findAllComponents(RouterLinkStub).find(link=>link.text()==='返回版本分析')!.props('to'))
+      .toEqual({name:'versions',params:{appId:'app-1'},query:{base:'B',target:'T',baseFrom:'100',baseTo:'200',
+        targetFrom:'200',targetTo:'300',ip:'2',tracking:'unhandled',category:'regression',is:'events'}})
+    wrapper.unmount()
   })
 
   /** 销毁并重建详情页后，重新从接口获取保存的处理信息。 */
@@ -83,7 +114,7 @@ describe('CrashEventDetailView', () => {
     // 路由指纹可能已过期。
     Reflect.set(routeMock.params, 'fingerprint', 'b'.repeat(64))
     vi.mocked(issueTrackingApi.get).mockResolvedValue({
-      module: 'jvm', fingerprintVersion: 'resolved-v1', fingerprint, status: 'OPEN', version: 0, tracked: false,
+      module: 'jvm', fingerprintVersion: 'resolved-v1', fingerprint, status: 'OPEN', version: 0, tracked: false, fixVerification: notApplicable,
       assignee: null, fixedAppVersion: null, fixedVersionCode: null, fixedBuildId: null, note: null,
       updatedAt: null, updatedBy: null, resolvedAt: null, history: [], historyTotal: 0,
     })
@@ -327,7 +358,7 @@ describe('CrashEventDetailView', () => {
   it.each(['expired', 'logout'] as const)('ignores late detail after %s', async mode => {
     /** 模拟已登录用户，确保覆盖真实会话从有效到失效的转换。 */
     const session = useSessionStore()
-    session.user = { id: 'user-1', email: 'test@example.invalid', displayName: '测试用户' }
+    session.user = { id: 'user-1', email: 'test@example.invalid', platformAdmin: false, displayName: '测试用户' }
     /** 测试主动延迟返回的旧请求。 */
     let completeOld!: (value: ReturnType<typeof eventResponse>) => void
     mockedCrashApi.event.mockImplementationOnce(() => new Promise(resolve => { completeOld = resolve }))
@@ -354,7 +385,7 @@ describe('CrashEventDetailView', () => {
 
     // 同一组件仍挂载时重新建立会话，只接受新会话发出的请求结果。
     mockedCrashApi.event.mockResolvedValueOnce(eventResponse({ exceptionType: 'synthetic-new-session' }))
-    session.user = { id: 'user-2', email: 'new@example.invalid', displayName: '新用户' }
+    session.user = { id: 'user-2', email: 'new@example.invalid', platformAdmin: false, displayName: '新用户' }
     await flushPromises()
     expect(mockedCrashApi.event).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('synthetic-new-session')

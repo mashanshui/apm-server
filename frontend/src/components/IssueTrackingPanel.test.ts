@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ApiError } from '../api/http'
 import { issueTrackingApi } from '../api/issueTrackingApi'
 import type { IssueTracking } from '../types/issueTracking'
+import { notApplicable } from '../views/issueTrackingTestSupport'
 import IssueTrackingPanel from './IssueTrackingPanel.vue'
 
 enableAutoUnmount(afterEach)
@@ -12,7 +13,9 @@ const issue = { appId: 'app', module: 'anr', fingerprintVersion: 'anr-v1', finge
 /** 当前样本。 */
 const props = { issue, role: 'DEVELOPER', sample: { appVersion: '2', versionCode: 5, buildId: 'b' } }
 /** 默认处理状态。 */
-const value: IssueTracking = { ...issue, tracked: false, version: 0, status: 'OPEN', assignee: null, note: null,
+const value: IssueTracking = { ...issue, tracked: false, version: 0,
+  fixVerification: notApplicable,
+  status: 'OPEN', assignee: null, note: null,
   fixedAppVersion: null, fixedVersionCode: null, fixedBuildId: null, resolvedAt: null, updatedAt: null,
   updatedBy: null, historyTotal: 0, history: [] }
 /** 可指派成员。 */
@@ -123,4 +126,113 @@ it('已解决未填版本码时显示提示并允许保存', async () => {
   }, expect.any(AbortSignal))
   expect(wrapper.text()).toContain('已保存')
   expect(wrapper.text()).toContain('解决时间')
+})
+
+/** 包含可跳转样本的服务端快照。 */
+const resolved: IssueTracking = { ...value, tracked: true, version: 7, status: 'RESOLVED', note: '保存值',
+  fixedVersionCode: 5, fixedAppVersion: '2', fixedBuildId: 'b', assignee: { ...actor, active: true, member: true },
+  fixVerification: { ...notApplicable, status: 'REOCCURRED', reasons: ['HIGHER_VERSION_CODE'], matchedEvents: 3,
+    affectedDevices: 2, ignoredOlderEvents: 1, windowFrom: '2026-12-01T00:00:00Z', windowTo: '2026-12-30T01:00:00Z',
+    sample: { eventId: 'hit', appVersion: '3', versionCode: 6, buildId: 'c', occurredAt: '2026-12-23T00:00:00Z' } } }
+/** 仅替换路由组件。 */
+const global = { stubs: { RouterLink: RouterLinkStub } }
+
+it('从保存快照重开并保留样本返回来源', async () => {
+  vi.mocked(issueTrackingApi.get).mockResolvedValue(resolved)
+  vi.mocked(issueTrackingApi.put).mockResolvedValue({ ...value, version: 8 })
+  // 详情已过滤的来源。
+  const versionSource = { source: 'versions', v_tracking: 'reoccurred' }
+  const panel = mount(IssueTrackingPanel, { props: { ...props, versionSource }, global })
+  await flushPromises()
+  expect(panel.get('summary').text()).toContain('修复后再现')
+  expect(panel.text()).toContain('更高版本码再次命中')
+  expect(panel.text()).toContain('命中 3 次 · 影响 2 台设备')
+  expect(panel.text()).toContain('已忽略旧构建 1 次')
+  expect(panel.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'anr-event-detail',
+    params: { appId: 'app', eventId: 'hit' }, query: versionSource })
+  await panel.get('textarea').setValue('草稿')
+  await panel.get('.reopen').trigger('click')
+  await flushPromises()
+  expect(issueTrackingApi.put).toHaveBeenCalledWith(issue, { expectedVersion: 7, status: 'OPEN', note: '保存值',
+    fixedAppVersion: '2', fixedBuildId: 'b', fixedVersionCode: 5, assigneeUserId: 'u' }, expect.any(AbortSignal))
+  expect(panel.find('.evidence').exists()).toBe(false)
+})
+
+it('待核实时只读成员能查看样本，写入冲突保留草稿', async () => {
+  vi.mocked(issueTrackingApi.get).mockResolvedValue({ ...resolved, fixVerification: { ...resolved.fixVerification,
+    status: 'NEEDS_VERIFICATION', reasons: ['DIFFERENT_BUILD_SAME_VERSION_CODE'] } })
+  vi.mocked(issueTrackingApi.put).mockRejectedValue(new ApiError({ status: 409, message: '冲突' }))
+  // 角色变化会重新加载。
+  const panel = mount(IssueTrackingPanel, { props: { ...props, role: 'VIEWER' }, global })
+  await flushPromises()
+  expect(panel.text()).toContain('修复待核实')
+  expect(panel.text()).toContain('打开命中样本')
+  expect(panel.find('.reopen').exists()).toBe(false)
+  await panel.setProps({ role: 'ADMIN' })
+  await flushPromises()
+  await panel.get('textarea').setValue('未保存')
+  await panel.get('.reopen').trigger('click')
+  await flushPromises()
+  expect(panel.get('[role=alert]').text()).toContain('其他成员')
+  expect(panel.get('textarea').element.value).toBe('未保存')
+})
+
+it.each([['NO_REOCCURRENCE','窗口内未见再现'], ['UNAVAILABLE','核验暂不可用']] as const)(
+  '无命中或不可用均无快捷重开 %s', async (status, label) => {
+    vi.mocked(issueTrackingApi.get).mockResolvedValue({ ...resolved, fixVerification: { ...notApplicable, status } })
+    // 普通编辑仍可用。
+    const panel = mount(IssueTrackingPanel, { props, global })
+    await flushPromises()
+    expect(panel.text()).toContain(label)
+    expect(panel.find('.reopen').exists()).toBe(false)
+    expect(panel.find('form').exists()).toBe(true)
+  })
+
+/** 失效负责人不能静默清除，重开仅带入用户明确选定的替代人。 */
+it.each([
+  ['账号禁用', false, true, null],
+  ['已退出应用', false, false, 'u'],
+  ['降级为只读', true, true, 'u'],
+] as const)('%s 时先更换或清空负责人，再按保存快照重开', async (_, active, member, replacement) => {
+  // 旧身份始终保留在服务端快照中，不能直接重新指派。
+  const assignee = { userId: 'v', displayName: member ? '旧成员' : null, active, member, assignable: false }
+  vi.mocked(issueTrackingApi.get).mockResolvedValue({ ...resolved, assignee })
+  vi.mocked(issueTrackingApi.put).mockResolvedValue({ ...value, version: 8 })
+  // 快捷按钮和普通表单都需保护。
+  const panel = mount(IssueTrackingPanel, { props, global })
+  await flushPromises()
+  expect(panel.text()).toContain('原负责人已无法指派')
+  expect(panel.get<HTMLButtonElement>('.reopen').element.disabled).toBe(true)
+  expect(panel.get<HTMLButtonElement>('button[type=submit]').element.disabled).toBe(true)
+  await panel.get('form').trigger('submit')
+  expect(issueTrackingApi.put).not.toHaveBeenCalled()
+  // 未保存的表单内容不随重开提交。
+  await panel.get('textarea').setValue('临时备注')
+  // 通过原生选择事件覆盖未指派的 null 值。
+  const select = panel.findAll('select')[1]
+  select.element.selectedIndex = replacement === null ? 0 : 2
+  await select.trigger('change')
+  expect(panel.get<HTMLButtonElement>('.reopen').element.disabled).toBe(false)
+  await panel.get('.reopen').trigger('click')
+  await flushPromises()
+  expect(issueTrackingApi.put).toHaveBeenCalledTimes(1)
+  expect(issueTrackingApi.put).toHaveBeenCalledWith(issue, { expectedVersion: 7, status: 'OPEN',
+    assigneeUserId: replacement, note: '保存值', fixedAppVersion: '2', fixedBuildId: 'b', fixedVersionCode: 5 },
+    expect.any(AbortSignal))
+  expect(panel.find('.reopen').exists()).toBe(false)
+})
+
+/** 候选有返回上限，不能以候选缺失判断当前负责人失效。 */
+it('可指派负责人不在前 200 人时沿用保存值', async () => {
+  vi.mocked(issueTrackingApi.get).mockResolvedValue(resolved)
+  vi.mocked(issueTrackingApi.members).mockResolvedValue([])
+  vi.mocked(issueTrackingApi.put).mockResolvedValue({ ...value, version: 8 })
+  // 使用详情接口返回的权限。
+  const panel = mount(IssueTrackingPanel, { props, global })
+  await flushPromises()
+  expect(panel.text()).not.toContain('原负责人已无法指派')
+  await panel.get('.reopen').trigger('click')
+  await flushPromises()
+  expect(issueTrackingApi.put).toHaveBeenCalledWith(issue, expect.objectContaining({ status: 'OPEN', assigneeUserId: 'u' }),
+    expect.any(AbortSignal))
 })

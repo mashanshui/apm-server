@@ -1,4 +1,4 @@
-import { verifyTrackingReload } from './issueTrackingTestSupport'
+import { notApplicable, verifyTrackingReload } from './issueTrackingTestSupport'
 import { issueTrackingApi } from '../api/issueTrackingApi'
 import { useAppStore } from '../stores/apps'
 import { createPinia, setActivePinia } from 'pinia'
@@ -56,6 +56,25 @@ describe('ANR 详情', () => {
     vi.mocked(anrApi.event).mockResolvedValue(detail())
   })
 
+  /** 版本来源经过切换和刷新仍能恢复原问题页。 */
+  it('切换同组上报后返回版本分析第 2 页', async () => {
+    // 独立于详情的冻结版本窗口。
+    const context = {source:'versions',v_base:'B',v_target:'T',v_baseFrom:'100',v_baseTo:'200',
+      v_targetFrom:'200',v_targetTo:'300',v_ip:'2',v_tracking:'unhandled',v_category:'regression',v_is:'events'}
+    route.query = context
+    // 选择另一条现场，再按导航结果重新挂载。
+    const wrapper = renderDetail()
+    await flushPromises()
+    await wrapper.findAll('.report')[3].trigger('click')
+    expect(replace.mock.calls[0][0].query).toMatchObject({...context,eventId:'event-3'})
+    wrapper.unmount()
+    route.query = replace.mock.calls[0][0].query
+    const refreshed = renderDetail()
+    await flushPromises()
+    expect(refreshed.text()).toContain('返回版本分析')
+    expect(refreshed.text()).not.toContain('返回概述')
+  })
+
   /** 销毁并重建详情页后，重新从接口获取保存的处理信息。 */
   it('提交正式组处理结果后重载保留状态、负责人、版本、备注和历史', async () => {
     // 正式主线程组的版本来自本次现场元数据。
@@ -79,7 +98,7 @@ describe('ANR 详情', () => {
     // 路由指纹可能已过期。
     Reflect.set(route.params, 'fingerprint', 'b'.repeat(64))
     vi.mocked(issueTrackingApi.get).mockResolvedValue({
-      module: 'anr', fingerprintVersion: 'anr-v1', fingerprint, status: 'OPEN', version: 0, tracked: false,
+      module: 'anr', fingerprintVersion: 'anr-v1', fingerprint, status: 'OPEN', version: 0, tracked: false, fixVerification: notApplicable,
       assignee: null, fixedAppVersion: null, fixedVersionCode: null, fixedBuildId: null, note: null,
       updatedAt: null, updatedBy: null, resolvedAt: null, history: [], historyTotal: 0,
     })

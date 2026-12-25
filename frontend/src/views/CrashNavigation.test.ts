@@ -33,7 +33,7 @@ beforeEach(() => {
   /** 已登录会话。 */
   const session = useSessionStore(pinia)
   session.initialized = true
-  session.user = { id: 'test', displayName: '测试', email: 'test@example.invalid' }
+  session.user = { id: 'test', platformAdmin: false, displayName: '测试', email: 'test@example.invalid' }
   useAppStore(pinia).apps = ['app', 'other'].map(appId => ({ appId, name: appId, role: 'VIEWER' } as never))
   api.overview.mockResolvedValue({ ...range, stats: { startedSessions: 0, crashEvents: 0, crashedSessions: 0,
     affectedDevices: 0, crashRatePer1000Sessions: null, crashFreeSessionRate: null, status: 'denominator_insufficient' } })
@@ -399,4 +399,35 @@ it('仅在当前应用失权时撤销所有分析区域', async () => {
   expect(page.find('tbody').exists()).toBe(false)
   expect(page.find('.stats-grid').exists()).toBe(false)
   expect(page.text()).toContain('访问权限已失效')
+})
+
+it('版本对比第 2 页进入同组后切换现场、修改筛选并返回原条件重新查询', async () => {
+  // 冻结昨日的上海自然日。
+  const end = Math.floor((Date.now()+28800000)/86400000)*86400000-28800000
+  const original = {base:'B',target:'T',baseFrom:String(end-86400000),targetFrom:String(end-86400000),
+    baseTo:String(end),targetTo:String(end),module:'jvm',category:'regression',tracking:'unhandled',is:'events',io:'desc',ip:'2'}
+  const { versionOrigin } = await import('../utils/versionReturn')
+  api.events.mockResolvedValue({ ...range, fingerprint:'A', events:[record(1),record(2)],nextCursor:null })
+  api.event.mockImplementation(async (_, id) => detail(id))
+  // 验证进入、换报和详情内重新筛选。
+  const page = await open('/issues/A?'+new URLSearchParams({...versionOrigin(original),eventId:'e1'}))
+  await page.findAll('.report-row')[1].trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.query.eventId).toBe('e2')
+  await page.get('#channel').setValue('beta')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(router.currentRoute.value.query.channel).toBe('beta')
+  // 只观察版本页重新发出的请求，不消费真实接口。
+  const requests = vi.spyOn(globalThis,'fetch').mockImplementation(() => new Promise<Response>(() => {}))
+  try {
+    await page.get('.issue-heading a').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('versions'))
+    expect(router.currentRoute.value.query).toEqual(original)
+    await vi.waitFor(() => expect(requests.mock.calls.some(([url]) =>
+      String(url).includes('/compare/issues?') && String(url).includes('trackingStatus=unhandled')
+      && String(url).includes('page=2'))).toBe(true))
+  } finally {
+    requests.mockRestore()
+  }
 })

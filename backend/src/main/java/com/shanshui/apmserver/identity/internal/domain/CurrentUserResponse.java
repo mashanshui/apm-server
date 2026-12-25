@@ -2,9 +2,6 @@ package com.shanshui.apmserver.identity.internal.domain;
 
 import java.util.UUID;
 
-public record CurrentUserResponse(UUID id, String email, String displayName) {
-
-    public static CurrentUserResponse of(UUID id, String email, String displayName) {
-        return new CurrentUserResponse(id, email, displayName);
-    }
+/** 会话公开信息，平台管理标记只用于展示。 */
+public record CurrentUserResponse(UUID id, String email, String displayName, boolean platformAdmin) {
 }

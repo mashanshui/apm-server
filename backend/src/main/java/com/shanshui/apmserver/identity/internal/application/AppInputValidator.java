@@ -48,4 +48,20 @@ public final class AppInputValidator {
         }
         return normalized;
     }
+
+    /** 常规邮箱本地部分和完整域名，拒绝连续点、空标签及首尾连字符。 */
+    private static final Pattern MANAGEMENT_EMAIL = Pattern.compile(
+            "[\\p{L}\\p{N}!#$%&'*+/=?^_`{|}~-]+(?:\\.[\\p{L}\\p{N}!#$%&'*+/=?^_`{|}~-]+)*"
+            + "@(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,61}[\\p{L}\\p{N}])?\\.)+"
+            + "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,61}[\\p{L}\\p{N}])?");
+
+    /** 管理入口要求完整邮箱，避免模糊添加。 */
+    public static String managementEmail(String input) {
+        // 使用与登录一致的大小写规则。
+        String email = normalizeEmail(input);
+        if (!MANAGEMENT_EMAIL.matcher(email).matches()) {
+            throw new InvalidAppInputException("email", "EMAIL_INVALID", "请输入有效的邮箱地址");
+        }
+        return email;
+    }
 }

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FixVerificationBadge from '../components/FixVerificationBadge.vue'
 import AppLayout from '../components/AppLayout.vue'
 import HealthTrend from '../components/HealthTrend.vue'
-import { categories, date, day, midnight, modules, percent, reasons, time, usePanel,
+import { versionOrigin } from '../utils/versionReturn'
+import { categories, fixedVersion, statusLabels, date, day, midnight, modules, percent, reasons, time, usePanel,
   type Bucket,type Delta,type Issue,type Issues,type Module,type Page,type Pair,type Rate,type Version } from './versionAnalysis'
 
 /** 路由快照。 */
@@ -145,7 +147,7 @@ function restore() {
     submitted.value=signature()
   }
   void comparison.load(root+'/compare?'+args)
-  for (const [k,v] of Object.entries({module:'module',category:'category',page:'ip',sortBy:'is',order:'io'}))
+  for (const [k,v] of Object.entries({module:'module',category:'category',trackingStatus:'tracking',page:'ip',sortBy:'is',order:'io'}))
     if (get(v)) args.set(k,get(v))
   void problems.load(root+'/compare/issues?'+args)
 }
@@ -196,12 +198,13 @@ const series=computed(()=>[pair.value?.base,pair.value?.target].map((v,i)=>({
   })||[]
 })))
 /** 样本和同组列表使用该侧窗口。 */
-function detail(issue:Issue,side:'base'|'target',group=false) {
+function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side].eventId) {
   /** 版本及区间。 */
   const v=pair.value![side]
   return {name:(issue.module==='anr'?'anr':'crash')+(group?'-issue-events':'-event-detail'),
-    params:{appId:appId.value,...(group?{fingerprint:issue.fingerprint}:{eventId:issue[side].eventId})},
-    query:{appVersion:v.appVersion,from:new Date(v.summary.from).toISOString(),to:new Date(v.summary.to).toISOString()}}
+    params:{appId:appId.value,...(group?{fingerprint:issue.fingerprint}:{eventId})},
+    query:{...versionOrigin(route.query),...(group?{eventId}:{}),
+      appVersion:v.appVersion,from:new Date(v.summary.from).toISOString(),to:new Date(v.summary.to).toISOString()}}
 }
 </script>
 
@@ -278,7 +281,11 @@ function detail(issue:Issue,side:'base'|'target',group=false) {
         <HealthTrend :labels="pair.base.days.map((d,i)=>date(d.from).slice(5)+(d.from===pair!.target.days[i].from?'':' / '+date(pair!.target.days[i].from).slice(5)))" :series="series" percent/>
       </section>
       <p v-else class="panel">正在加载对比…</p>
-      <p v-if="issueError" role="alert" class="panel">{{issueError}} <button class="button" @click="problems.retry">重试问题</button></p>
+      <p v-if="issueError" role="alert" class="panel">
+        {{issueError}}
+        <button class="button" @click="problems.retry">重试问题</button>
+        <button v-if="get('tracking') && get('tracking')!=='all'" class="button" @click="filter('tracking','')">切回全部状态</button>
+      </p>
       <section v-else-if="issues && pair" class="panel">
         <div class="line"><h2>问题变化</h2><small>历史 {{date(issues.historyFrom)}} 至 {{time(issues.historyTo)}} · 计算于 {{time(issues.generatedAt)}} · 补传及还原后可能变化</small></div>
         <details><summary>判定规则与限制</summary>
@@ -292,18 +299,53 @@ function detail(issue:Issue,side:'base'|'target',group=false) {
         </div>
         <div class="line"><select aria-label="问题模块" :value="get('module')" @change="filter('module',($event.target as HTMLSelectElement).value)">
           <option value="">全部模块</option><option value="jvm">JVM</option><option value="anr">ANR</option><option value="native">Native</option></select>
+          <select aria-label="处理状态" :value="get('tracking')==='all'?'':get('tracking')" @change="filter('tracking',($event.target as HTMLSelectElement).value)">
+            <option value="">全部处理状态</option>
+            <option value="unhandled">未处理（待处理及处理中）</option>
+            <option value="reoccurred">修复后再现</option>
+            <option value="needs_verification">修复待核实</option>
+            <option v-for="(label,status) in statusLabels" :key="status" :value="status">{{label}}</option>
+          </select>
           <select aria-label="问题排序" :value="get('is')" @change="filter('is',($event.target as HTMLSelectElement).value)">
             <option value="">有效影响设备</option><option value="events">目标事件数</option><option value="lastSeenAt">最近发生</option></select>
           <button class="button" @click="filter('io',get('io')==='asc'?'desc':'asc')">{{get('io')==='asc'?'升序 ↑':'降序 ↓'}}</button>
         </div>
         <p v-if="issues.total>10000">仅支持前 500 页，请缩小范围或筛选分类。</p>
         <p v-if="issues.counts.uncomparable">共 {{issues.counts.uncomparable}} 组、{{issues.uncomparableEvents}} 次异常不可跨版本。Native、未还原或临时归组仅展示当前构建的影响，不参与跨版本判断。</p>
-        <p v-if="!issues.total">{{get('category')?'该分类暂无问题':'目标窗口没有相关异常'}}</p>
+        <p v-if="issues.total && !issues.items.length && issues.page>1" class="notice">
+          筛选结果已变化，当前页已无问题。<button class="button" @click="navigate({ip:undefined})">回到第 1 页</button>
+        </p>
+        <p v-else-if="!issues.total && get('tracking') && get('tracking')!=='all'">
+          {{get('category')==='uncomparable'||get('module')==='native'?'不可跨版本问题没有处理状态，切回全部状态查看样本。':'没有符合处理状态的问题。'}}
+          <button class="button" @click="filter('tracking','')">全部状态</button>
+        </p>
+        <p v-else-if="!issues.total">{{get('category')?'该分类暂无问题':'目标窗口没有相关异常'}}</p>
         <p v-else-if="!issues.counts.persistent && !issues.counts.worsened && !issues.counts.new_in_window && !issues.counts.resurfaced">暂无可自动判定的问题</p>
         <article v-for="i in issues.items" :key="i.module+i.target.eventId">
           <div class="line"><strong>{{categories[i.category]}} · {{modules[i.module]}} · {{i.summary||'未归组'}}</strong>
             <span>基准 {{i.category==='uncomparable'?'—':ratio(i.base.rate)}} → 目标 {{ratio(i.target.rate)}}</span>
             <small>{{time(i.target.lastSeenAt)}} {{i.target.rate.numerator===1?'· 单设备':''}}</small></div>
+          <div class="line tracking">
+            <template v-if="i.category!=='uncomparable' && i.tracking.trackable">
+              <span class="state" :class="i.tracking.status">{{statusLabels[i.tracking.status]}}</span>
+              <FixVerificationBadge v-if="i.tracking.status==='RESOLVED'" :result="i.tracking.fixVerification" />
+              <span v-if="i.tracking.assignee">{{i.tracking.assignee.displayName || '原负责人'}}
+                <small v-if="!i.tracking.assignee.member">（已退出）</small>
+                <small v-else-if="!i.tracking.assignee.active">（已禁用）</small>
+              </span>
+              <small v-else>未分配</small>
+              <span v-if="fixedVersion(i.tracking)">修复版本 {{fixedVersion(i.tracking)}}</span>
+              <RouterLink v-if="i.tracking.status==='RESOLVED' && i.tracking.fixVerification?.sample"
+                :to="detail(i,'target',false,i.tracking.fixVerification.sample.eventId)">
+                {{i.tracking.fixVerification.status==='REOCCURRED'?'查看再现样本':'查看待核实样本'}}
+              </RouterLink>
+              <RouterLink :to="detail(i,'target',true)">进入处理</RouterLink>
+            </template>
+            <template v-else>
+              <small>不可跨版本跟踪</small>
+              <RouterLink :to="detail(i,'target')">查看样本</RouterLink>
+            </template>
+          </div>
           <details><summary>查看依据 · {{i.reasons.map(r=>reasons[r]||r).join('、')}}</summary>
             <p>基准 {{date(pair.base.summary.from)}} 至 {{date(pair.base.summary.to-1)}} · 目标 {{date(pair.target.summary.from)}} 至 {{date(pair.target.summary.to-1)}}</p>
             <p>{{i.fingerprintVersion}} · {{i.fingerprint}} · {{signed(i.deltaPoints,' 个百分点')}} · 相对 {{percent(i.relativeChange)}}</p>
@@ -316,7 +358,7 @@ function detail(issue:Issue,side:'base'|'target',group=false) {
               <span>有效覆盖 {{i[k].rate.denominator}} / {{i[k].activeDevices}} 台</span>
               <span>模块正式归组 {{i[k].moduleEvents?percent(i[k].formalEvents/i[k].moduleEvents)+' · '+i[k].formalEvents+'/'+i[k].moduleEvents:'无事件'}}</span>
               <template v-if="i[k].eventId"><RouterLink :to="detail(i,k)">上报样本 · {{i[k].buildId}}</RouterLink>
-                <RouterLink v-if="/^[0-9a-f]{64}$/.test(i.fingerprint)" :to="detail(i,k,true)">同组上报</RouterLink></template>
+                <RouterLink v-if="i.category!=='uncomparable' && i.tracking.trackable && /^[0-9a-f]{64}$/.test(i.fingerprint)" :to="detail(i,k,true)">同组上报</RouterLink></template>
             </div><small>专项含未匹配观测的上报。样本过期或归组迁移后请返回刷新。</small>
           </details>
         </article>
@@ -333,6 +375,11 @@ function detail(issue:Issue,side:'base'|'target',group=false) {
 <style scoped>
 .panel{padding:20px;margin-bottom:16px;min-width:0;overflow-wrap:anywhere}
 .line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
+.tracking a{font-weight:600}.tracking a:first-of-type{margin-left:auto}
+.state{font-size:13px;font-weight:600;color:#815006;background:#fff3d9;padding:3px 9px;border-radius:6px}
+.IN_PROGRESS{color:#144da2;background:#e8f1ff}
+.RESOLVED{color:#136448;background:#e0f6ea}
+.IGNORED{color:#46556d;background:#edf1f7}
 .scroll{overflow:auto}
 table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
 th,td{padding:10px 12px;border-bottom:1px solid #e6ebf2}

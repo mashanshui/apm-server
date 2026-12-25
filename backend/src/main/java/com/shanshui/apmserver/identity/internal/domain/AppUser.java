@@ -78,8 +78,34 @@ public class AppUser {
         return updatedAt;
     }
 
+    /** 更新展示名称并记录修改时间。 */
     public void updateDisplayName(String displayName, Instant updatedAt) {
         this.displayName = displayName;
         this.updatedAt = updatedAt;
+    }
+
+    /** 失效旧登录的单调版本。 */
+    @Column(name = "session_version", nullable = false)
+    private long sessionVersion;
+
+    /** 读取认证快照版本。 */
+    public long getSessionVersion() {
+        return sessionVersion;
+    }
+
+    /** 更新密码摘要并撤销全部旧会话。 */
+    public void resetPassword(String hash, Instant now) {
+        passwordHash = hash;
+        sessionVersion++;
+        updatedAt = now;
+    }
+
+    /** 重新启用不会恢复旧会话。 */
+    public void changeStatus(UserStatus next, Instant now) {
+        if (status != next) {
+            status = next;
+            if (next == UserStatus.DISABLED) sessionVersion++;
+            updatedAt = now;
+        }
     }
 }

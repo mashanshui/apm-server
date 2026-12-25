@@ -26,19 +26,27 @@ export const useAppStore = defineStore('apps', () => {
     }
   }
 
-  async function loadOne(appId: string) {
+  /** 应用切换取消后禁止旧响应写回共享状态。 */
+  async function loadOne(appId: string, signal?: AbortSignal) {
     loading.value = true
     error.value = null
+    /** 在新页面开始读取前同步结束被取消的加载。 */
+    const cancel = () => { loading.value = false }
+    signal?.addEventListener('abort', cancel, { once: true })
     try {
-      currentApp.value = await appApi.get(appId)
+      /** 提交到仓库前先检查调用页面的有效性。 */
+      const detail = signal ? await appApi.get(appId, signal) : await appApi.get(appId)
+      signal?.throwIfAborted()
+      currentApp.value = detail
       const index = apps.value.findIndex((app) => app.appId === appId)
       if (index >= 0) apps.value[index] = currentApp.value
       return currentApp.value
     } catch (requestError) {
-      error.value = errorMessage(requestError)
+      if (!signal?.aborted) error.value = errorMessage(requestError)
       throw requestError
     } finally {
-      loading.value = false
+      signal?.removeEventListener('abort', cancel)
+      if (!signal?.aborted) loading.value = false
     }
   }
 

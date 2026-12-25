@@ -45,8 +45,27 @@ describe('AppLayout', () => {
     useSessionStore().user = {
       id: 'user-1',
       email: 'test@example.com',
-      displayName: '测试用户',
+      platformAdmin: false, displayName: '测试用户',
     }
+  })
+
+  it('按会话显示用户管理并保留成员切换上下文', async () => {
+    mockedAppApi.list.mockResolvedValue(appFixtures)
+    routeMock.name = 'app-members'
+    /** 模拟两个应用的导航。 */
+    const wrapper = mount(AppLayout, {
+      props: { appId: 'mobile-apm' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('用户管理')
+    expect(wrapper.get('.router-link-active').text()).toContain('成员管理')
+    await wrapper.get('.app-switcher select').setValue('other-apm')
+    expect(routerMock.push).toHaveBeenCalledWith({ name: 'app-members', params: { appId: 'other-apm' } })
+    useSessionStore().user!.platformAdmin = true
+    routeMock.name = 'platform-users'
+    await flushPromises()
+    expect(wrapper.get('.router-link-active').text()).toContain('用户管理')
   })
 
   it('loads the app switcher and navigates to the selected app', async () => {
@@ -97,6 +116,19 @@ describe('AppLayout', () => {
       name: 'jank-suspension', params: { appId: 'other-apm' },
       query: {},
     }))
+  })
+
+  /** 版本来源不能跨应用延续。 */
+  it.each([['anr-issue-events','anr-list'],['crash-issue-events','crash-overview']])('从 %s 切换应用清除版本快照', async (name,target) => {
+    routeMock.name = name
+    routeMock.query = {source:'versions',v_base:'B',v_target:'T',v_tracking:'unhandled',v_ip:'2',eventId:'old'}
+    mockedAppApi.list.mockResolvedValue(appFixtures)
+    // 使用真实切换器。
+    const wrapper = mount(AppLayout, {props:{appId:'mobile-apm'},global:{stubs:{RouterLink:true}}})
+    await flushPromises()
+    await wrapper.get('.app-switcher select').setValue('other-apm')
+    expect(routerMock.push).toHaveBeenCalledWith({name:target,params:{appId:'other-apm'}})
+    wrapper.unmount()
   })
 
   /** ANR 详情切换应用后返回目标列表，不携带旧筛选、事件或游标。 */

@@ -39,7 +39,7 @@ class ArchitectureBaselineTests {
             Map.entry("agent", Set.of("identity", "crash", "symbol", "telemetry", "platform")),
             Map.entry("useranalysis", Set.of("identity", "platform")),
             Map.entry("issuetracking", Set.of("identity", "platform")),
-            Map.entry("health", Set.of("identity", "platform")),
+            Map.entry("health", Set.of("identity", "issuetracking", "platform")),
             Map.entry("sdkconfig", Set.of("identity", "platform")),
             Map.entry("platform", Set.of()));
 

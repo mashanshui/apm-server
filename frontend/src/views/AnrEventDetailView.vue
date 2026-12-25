@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseVersionOrigin, versionOrigin } from '../utils/versionReturn'
 import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
 import type { IssueKey } from '../types/issueTracking'
 import { useAppStore } from '../stores/apps'
@@ -33,6 +34,10 @@ const router = useRouter()
 const session = useSessionStore()
 /** 当前授权应用。 */
 const appId = computed(() => String(route.params.appId))
+/** 返回链接只由当前应用和合法的对比快照构造。 */
+const versionBack = computed(() => parseVersionOrigin(route.query, appId.value))
+/** 切换现场时仅延续校验后的快照。 */
+const versionSource = computed(() => versionBack.value ? versionOrigin(versionBack.value.query) : {})
 /** 旧地址优先取路径身份，问题地址取指定上报。 */
 const eventId = computed(() => String(route.params.eventId || route.query.eventId || ''))
 /** 当前事件现场。 */
@@ -123,7 +128,7 @@ async function readPage(cursor: string | undefined, signal: AbortSignal) {
 function select(id: string) {
   if (!scope.value || id === eventId.value) return
   void router.replace({ name: 'anr-issue-events', params: { appId: appId.value, fingerprint: scope.value.fingerprint },
-    query: { ...back.value.query, origin: fromIssues.value ? 'issues' : 'overview', eventId: id } })
+    query: { ...back.value.query, ...versionSource.value, origin: fromIssues.value ? 'issues' : 'overview', eventId: id } })
 }
 
 /** 仅在没有直达身份时选择第一条。 */
@@ -253,7 +258,8 @@ onBeforeUnmount(() => {
   <AppLayout :app-id="appId">
     <header class="page-header">
       <div><h1>ANR 问题详情</h1><p v-if="event" class="subtitle">{{ event.group.summary }} · {{ event.group.fingerprintVersion }}</p></div>
-      <AnalysisReturn :app-id="appId">
+      <RouterLink v-if="versionBack" class="button" :to="versionBack">返回版本分析</RouterLink>
+      <AnalysisReturn v-else :app-id="appId">
         <RouterLink class="button" :to="back">返回{{ fromIssues ? '问题列表' : '概述' }}</RouterLink>
       </AnalysisReturn>
     </header>
@@ -287,7 +293,7 @@ onBeforeUnmount(() => {
         <p v-if="event" class="subtitle">事件 ID {{ eventId }}
           <CopyableValue button-only label="事件 ID" :value="eventId" /></p>
         <IssueTrackingPanel v-if="!authInvalidated && (event || trackingIssue)" v-show="!!event"
-          :issue="trackingIssue" :role="analysisRole" :sample="event?.metadata ?? undefined" />
+          :issue="trackingIssue" :version-source="versionSource" :role="analysisRole" :sample="event?.metadata ?? undefined" />
         <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
         <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load" />
         <StatusMessage v-else-if="loading" kind="loading" message="正在加载 ANR 详情…" />

@@ -3,12 +3,16 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, errorMessage } from '../api/http'
 import { issueTrackingApi } from '../api/issueTrackingApi'
 import type { IssueKey, IssueMember, IssueSnapshot, IssueStatus, IssueTracking, IssueUpdate } from '../types/issueTracking'
+import { fixReasons } from '../types/issueTracking'
+import FixVerificationBadge from './FixVerificationBadge.vue'
 import { formatDateTime } from '../utils/format'
 
 /** 当前问题与所选样本分开传递，换样本不影响草稿。 */
 const props = defineProps<{
   issue: IssueKey | null
   role: string | null
+  /** 详情页已按白名单校验的返回上下文。 */
+  versionSource?: Record<string, string>
   sample?: { appVersion: string; versionCode: number | null; buildId: string | null }
 }>()
 /** 状态文案。 */
@@ -17,12 +21,21 @@ const labels: Record<IssueStatus, string> = { OPEN: '待处理', IN_PROGRESS: '�
 const writable = computed(() => ['OWNER', 'ADMIN', 'DEVELOPER'].includes(props.role ?? ''))
 /** 服务端最新快照。 */
 const current = ref<IssueTracking>()
+/** 当前快照对应的核验结果。 */
+const verification = computed(() => current.value?.status === 'RESOLVED' ? current.value.fixVerification : undefined)
+/** 无样本的缺失版本码也允许人工重开。 */
+const canReopen = computed(() => writable.value && (verification.value?.status === 'REOCCURRED'
+  || verification.value?.status === 'NEEDS_VERIFICATION'))
 /** 独立编辑副本。 */
 const draft = ref<IssueUpdate>()
 /** 当前应用的成员。 */
 const members = ref<IssueMember[]>([])
 /** 仅显示可指派的成员。 */
 const candidates = computed(() => members.value.filter(member => member.assignable))
+/** 原负责人可能不在前 200 个候选中，是否失效以详情快照为准。 */
+const invalidAssignee = computed(() => current.value?.assignee?.assignable === false)
+/** 失效时必须主动清空或改选，不能静默丢失原负责人。 */
+const needsReplacement = computed(() => invalidAssignee.value && draft.value?.assigneeUserId === current.value?.assignee?.userId)
 /** 写请求期间冻结表单。 */
 const saving = ref(false)
 /** 请求错误不覆盖用户输入。 */
@@ -47,7 +60,12 @@ function reset() {
 /** 只从服务器确认过的数据创建下一版草稿。 */
 function accept(value: IssueTracking) {
   current.value = value
-  draft.value = { expectedVersion: value.version, status: value.status, assigneeUserId: value.assignee?.userId ?? null,
+  draft.value = formOf(value)
+}
+
+/** 快捷重开从已保存值生成请求，避免提交未保存的编辑。 */
+function formOf(value: IssueTracking): IssueUpdate {
+  return { expectedVersion: value.version, status: value.status, assigneeUserId: value.assignee?.userId ?? null,
     fixedAppVersion: value.fixedAppVersion, fixedVersionCode: value.fixedVersionCode,
     fixedBuildId: value.fixedBuildId, note: value.note }
 }
@@ -90,18 +108,23 @@ function fillSample() {
 }
 
 /** 保存完整表单；空值明确序列化为 null。 */
-async function save() {
+async function save(reopen = false) {
   if (!controller || !props.issue || !draft.value || saving.value || !writable.value) return
   // 隔离切换问题之后的写入结果。
   const { signal } = controller
+  if (needsReplacement.value || (reopen && (!canReopen.value || !current.value))) return
+  // 失败时保留独立草稿。
+  const payload: IssueUpdate = reopen ? { ...formOf(current.value!), status: 'OPEN' } : draft.value
+  // 重开只允许替换已失效的负责人，其他字段仍来自已保存快照。
+  if (reopen && invalidAssignee.value) payload.assigneeUserId = draft.value.assigneeUserId
   // 原生数字输入框清空时可能产生空字符串。
-  const code = draft.value.fixedVersionCode
+  const code = payload.fixedVersionCode
   saved.value = false
   if (code != null && String(code) !== '' && (!Number.isSafeInteger(code) || code < 1)) {
     error.value = '版本码必须是正整数。'
     return
   }
-  if (draft.value.fixedBuildId && !code) {
+  if (payload.fixedBuildId && !code) {
     error.value = '填写构建标识时请同时填写版本码。'
     return
   }
@@ -109,9 +132,9 @@ async function save() {
   error.value = ''
   try {
     // 不发送展示字段或服务端解决时间。
-    const record = await issueTrackingApi.put(props.issue, { ...draft.value, fixedVersionCode: code || null,
-      fixedAppVersion: draft.value.fixedAppVersion || null, fixedBuildId: draft.value.fixedBuildId || null,
-      note: draft.value.note || null }, signal)
+    const record = await issueTrackingApi.put(props.issue, { ...payload, fixedVersionCode: code || null,
+      fixedAppVersion: payload.fixedAppVersion || null, fixedBuildId: payload.fixedBuildId || null,
+      note: payload.note || null }, signal)
     if (signal.aborted) return
     accept(record)
     saved.value = true
@@ -147,6 +170,7 @@ onBeforeUnmount(() => {
       <strong>问题处理</strong>
       <template v-if="current">
         <span class="badge" :class="{ resolved: current.status === 'RESOLVED' }">{{ labels[current.status] }}</span>
+        <FixVerificationBadge :result="verification" />
         {{ current.assignee?.displayName ?? (current.assignee ? '已退出应用' : '未指派') }}
         <span v-if="current.fixedAppVersion">修复版本 {{ current.fixedAppVersion }}</span>
         <span class="hint">{{ writable ? '编辑' : '只读' }} · {{ current.historyTotal }} 条变更</span>
@@ -157,8 +181,25 @@ onBeforeUnmount(() => {
       {{ error }} <button type="button" class="button" @click="load">重新加载最新状态</button>
     </div>
     <template v-if="current && draft">
-      <form v-if="writable" @submit.prevent="save" @input="saved = false">
+      <section v-if="verification && verification.status !== 'NOT_APPLICABLE'" class="evidence" aria-label="修复核验">
+        <strong>修复核验</strong> <FixVerificationBadge :result="verification" />
+        <p v-if="verification.reasons.length">{{ verification.reasons.map(code => fixReasons[code]).join('、') }}</p>
+        <p>全应用近 30 天 · {{ formatDateTime(verification.windowFrom) }} 至 {{ formatDateTime(verification.windowTo) }}</p>
+        <p v-if="verification.status !== 'UNAVAILABLE'">命中 {{ verification.matchedEvents }} 次 · 影响 {{ verification.affectedDevices }} 台设备
+          <span v-if="verification.ignoredOlderEvents"> · 已忽略旧构建 {{ verification.ignoredOlderEvents }} 次</span>
+        </p>
+        <p v-if="canReopen && invalidAssignee" class="notice notice-warning" role="status">
+          原负责人已无法指派。请在下方选择新负责人或“未指派”，再确认重开。其他字段沿用已保存的内容。
+        </p>
+        <div class="evidence-actions">
+          <RouterLink v-if="verification.sample" :to="{ name: issue.module === 'anr' ? 'anr-event-detail' : 'crash-event-detail',
+            params: { appId: issue.appId, eventId: verification.sample.eventId }, query: versionSource }">打开命中样本</RouterLink>
+          <button v-if="canReopen" class="button reopen" type="button" :disabled="saving || needsReplacement" @click="save(true)">确认重开（转为待处理）</button>
+        </div>
+      </section>
+      <form v-if="writable" @submit.prevent="save()" @input="saved = false">
         <fieldset :disabled="saving">
+          <p v-if="needsReplacement && !canReopen" class="wide notice notice-warning">原负责人已无法指派，请选择新负责人或“未指派”后保存。</p>
           <label>处理状态<select v-model="draft.status">
             <option v-for="(label, status) in labels" :key="status" :value="status">{{ label }}</option>
           </select></label>
@@ -176,7 +217,7 @@ onBeforeUnmount(() => {
           <label class="wide">备注<textarea v-model="draft.note" maxlength="2000" rows="2" placeholder="记录排查进展或修复说明"></textarea></label>
           <div class="wide actions">
             <span role="status">{{ saved ? '已保存' : '' }}</span>
-            <button class="button button-primary" type="submit">{{ saving ? '保存中…' : '保存处理状态' }}</button>
+            <button class="button button-primary" type="submit" :disabled="needsReplacement">{{ saving ? '保存中…' : '保存处理状态' }}</button>
           </div>
         </fieldset>
       </form>
@@ -203,6 +244,11 @@ summary { cursor: pointer; color: var(--text-secondary); }
 summary strong { color: var(--text-strong); font-size: 15px; }
 summary span { margin-inline: 8px; }
 .hint { float: right; color: var(--muted); }
+.evidence { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
+.evidence-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.evidence-actions a { color: var(--primary); font-weight: 600; }
+.evidence-actions a:hover { text-decoration: underline; }
+.evidence-actions:not(:empty) { margin-top: 10px; }
 .resolved { background: #dcfce7; color: #166534; }
 fieldset { padding: 0; margin: 16px 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px; }
 label { min-width: 0; display: grid; gap: 5px; color: var(--text-secondary); }

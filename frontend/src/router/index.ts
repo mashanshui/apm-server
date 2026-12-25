@@ -19,6 +19,18 @@ const router = createRouter({
       component: () => import('../views/AppListView.vue'),
     },
     {
+      path: '/users',
+      name: 'platform-users',
+      meta: { requiresAuth: true },
+      component: () => import('../views/UsersView.vue'),
+    },
+    {
+      path: '/apps/:appId/members',
+      name: 'app-members',
+      meta: { requiresAuth: true, appContext: true },
+      component: () => import('../views/AppMembersView.vue'),
+    },
+    {
       path: '/apps/new',
       name: 'app-create',
       meta: { requiresAuth: true },

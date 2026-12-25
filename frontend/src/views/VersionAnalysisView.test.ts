@@ -1,6 +1,7 @@
 import { beforeEach,expect,it,vi } from 'vitest'
 import { reactive } from 'vue'
 import { flushPromises,mount,RouterLinkStub } from '@vue/test-utils'
+import { parseVersionOrigin } from '../utils/versionReturn'
 import VersionAnalysisView from './VersionAnalysisView.vue'
 import {requestJson} from '../api/http'
 import {date,day,midnight} from './versionAnalysis'
@@ -136,7 +137,7 @@ it('断线、覆盖提示、独立重试和样本链接保留双侧日期',async
   /** 合成代表事件。 */
   const impact={rate:base.crashFree,eventId:'sample',buildId:'build'}
   api.mockResolvedValueOnce({page:2,total:21,counts:{uncomparable:2},uncomparableEvents:7,rules:{},historyFrom:from,historyTo:from+day,
-    items:[{category:'persistent',module:'anr',base:impact,target:impact,fingerprint:'a'.repeat(64),reasons:['persistent'],olderName:'A'}]})
+    items:[{tracking:{trackable:true,status:'IN_PROGRESS',assignee:{displayName:'小林',active:true,member:true},fixedAppVersion:'3.2'},category:'persistent',module:'anr',base:impact,target:impact,fingerprint:'a'.repeat(64),reasons:['persistent'],olderName:'A'}]})
   await page.findAll('button').find(b=>b.text()==='重试问题')!.trigger('click')
   await flushPromises()
   expect(api).toHaveBeenCalledTimes(4)
@@ -146,8 +147,39 @@ it('断线、覆盖提示、独立重试和样本链接保留双侧日期',async
   expect(page.text()).toContain('2 组、7 次异常不可跨版本')
   expect(page.text()).toContain('样本过期')
   const links=page.findAllComponents(RouterLinkStub).map(l=>l.props('to'))
-  expect(links[0]).toMatchObject({name:'anr-event-detail',params:{eventId:'sample'},query:{appVersion:selection.base,from:new Date(from).toISOString()}})
-  expect(links[3]).toMatchObject({name:'anr-issue-events',query:{appVersion:selection.target,to:new Date(from+day).toISOString()}})
+  expect(page.text()).toContain('处理中')
+  expect(page.text()).toContain('小林')
+  expect(page.text()).toContain('修复版本 3.2')
+  expect(links[0]).toMatchObject({name:'anr-issue-events',query:{eventId:'sample',source:'versions',v_ip:'2',v_target:selection.target}})
+  expect(links[1]).toMatchObject({name:'anr-event-detail',params:{eventId:'sample'},query:{appVersion:selection.base,from:new Date(from).toISOString()}})
+  expect(links[4]).toMatchObject({name:'anr-issue-events',query:{appVersion:selection.target,to:new Date(from+day).toISOString()}})
+  for (const link of links) expect(link).toMatchObject({query:{source:'versions',v_ip:'2'}})
+  await page.get('[aria-label="处理状态"]').setValue('unhandled')
+  expect(push).toHaveBeenLastCalledWith({query:{...route.query,tracking:'unhandled',ip:undefined}})
+  /** 仅重载问题区，已缩减页允许恢复。 */
+  const empty={items:[],page:2,total:1,counts:{},rules:{},historyFrom:from,historyTo:from+day}
+  api.mockResolvedValueOnce(empty)
+  route.query={...route.query,tracking:'unhandled'}
+  route.fullPath='/a?tracking=unhandled&ip=2'
+  await flushPromises()
+  expect(api).toHaveBeenCalledTimes(5)
+  expect(api.mock.calls[4][0]).toContain('trackingStatus=unhandled')
+  await page.findAll('button').find(b=>b.text()==='回到第 1 页')!.trigger('click')
+  expect(push.mock.calls.at(-1)![0].query.ip).toBeUndefined()
+  api.mockResolvedValueOnce({...empty,total:0,page:1})
+  route.query={...selection,metric:'anr',tracking:'unhandled',category:'uncomparable'}
+  route.fullPath='/a?category=uncomparable&tracking=unhandled'
+  await flushPromises()
+  expect(page.text()).toContain('切回全部状态查看样本')
+  api.mockResolvedValueOnce({...empty,total:1,page:1,items:[{category:'uncomparable',tracking:{trackable:false},
+    module:'native',base:impact,target:impact,fingerprint:'a'.repeat(64),reasons:['uncomparable']}]})
+  route.query={...selection,metric:'anr',category:'uncomparable'}
+  route.fullPath='/a?category=uncomparable'
+  await flushPromises()
+  expect(page.text()).toContain('不可跨版本跟踪')
+  expect(page.text()).not.toContain('进入处理')
+  expect(page.text()).not.toContain('同组上报')
+  expect(page.findComponent(RouterLinkStub).props('to')).toMatchObject({name:'crash-event-detail',query:{source:'versions'}})
   page.unmount()
 })
 
@@ -178,3 +210,47 @@ it('异期搜索版本保留已填日期，不提前提交比较',async()=>{
   expect(api).toHaveBeenCalledTimes(1)
   page.unmount()
 })
+
+/** 超限后允许清除状态条件，不必重复提交同一批过滤键。 */
+it('问题筛选失败时可切回全部状态并保留版本和分类', async () => {
+  route.query={...selection,tracking:'OPEN',ip:'2',category:'regression'}
+  api.mockResolvedValueOnce({items:[],page:1,total:0}).mockImplementationOnce(()=>new Promise(()=>{}))
+    .mockRejectedValueOnce(new Error('问题跟踪查询超过数量限制'))
+  /** 保持趋势请求在途，问题区仍能独立恢复。 */
+  const page=render()
+  await flushPromises()
+  await page.findAll('button').find(b=>b.text()==='切回全部状态')!.trigger('click')
+  expect(push).toHaveBeenCalledWith({query:{...route.query,tracking:undefined,ip:undefined}})
+  page.unmount()
+})
+
+/** 目标样本独立于统计代表事件，返回时恢复筛选和分页。 */
+it.each([['reoccurred','修复后再现','查看再现样本'], ['needs_verification','修复待核实','查看待核实样本']] as const)(
+  '按核验结论筛选并返回 %s', async (tracking,label,link) => {
+    route.query={...selection,ip:'2',metric:'anr',tracking,category:'persistent',is:'events'}
+    // 同一统计分类与人工状态。
+    const base=version(selection.base,1),target=version(selection.target,3)
+    const changes=Object.fromEntries(['activeDevices','starts','startedDevices','crashFree',...['deviceRate','startRate','coverage','events','matchedEvents','unmatchedEvents'].map(k=>'anr.'+k)]
+      .map(k=>[k,{absolute:null,relative:null,reason:'NO_DATA'}]))
+    // 普通代表事件与核验样本不同。
+    const impact={rate:base.crashFree,eventId:'ordinary',buildId:'build'}
+    api.mockResolvedValueOnce({items:[target,base],page:1,total:2}).mockResolvedValueOnce({base,target,changes})
+      .mockResolvedValueOnce({page:2,total:21,counts:{persistent:21},rules:{},historyFrom:from,historyTo:from+day,
+        items:[{tracking:{trackable:true,status:'RESOLVED',fixVerification:{status:tracking.toUpperCase(),sample:{eventId:'hit'}}},
+          category:'persistent',module:'anr',base:impact,target:impact,fingerprint:'a'.repeat(64),reasons:['persistent']}]})
+    // 完整页面主行。
+    const page=render()
+    await flushPromises()
+    expect(api.mock.calls[2][0]).toContain('trackingStatus='+tracking)
+    expect(page.get('article').text()).toContain('持续')
+    expect(page.get('article .state').text()).toBe('已解决')
+    expect(page.get('article .verification').text()).toBe(label)
+    const to=page.findAllComponents(RouterLinkStub).find(l=>l.text()===link)!.props('to')
+    expect(to).toMatchObject({name:'anr-event-detail',params:{eventId:'hit'},query:{appVersion:selection.target,from:new Date(from).toISOString()}})
+    if (typeof to === 'string') throw new Error('样本必须使用具名路由')
+    expect(parseVersionOrigin(to.query,'a')?.query).toEqual(route.query)
+    await page.get('[aria-label="处理状态"]').setValue('OPEN')
+    await page.get('[aria-label="处理状态"]').setValue(tracking)
+    expect(push).toHaveBeenLastCalledWith({query:{...route.query,ip:undefined}})
+    page.unmount()
+  })

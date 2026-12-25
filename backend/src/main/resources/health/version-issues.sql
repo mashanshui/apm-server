@@ -136,14 +136,16 @@ classified AS (
             be>0,'persistent',lastOlder>0,'resurfaced','new_in_window') AS category
     FROM candidates LEFT JOIN samples USING(module) LEFT JOIN intervals USING(module,gap) CROSS JOIN evidence
 )
-SELECT module,fp,fv,summary,category,if(category='insufficient',failures,[category]) AS reasons,
+@fixCte
+SELECT module,fp,fv,@fixFields summary,category,if(category='insufficient',failures,[category]) AS reasons,
        be,te,bu,tu,bx,tx,ba,ta,bd,td,bf,bt,tf,tt,bs.1 AS bId,bs.2 AS bBuild,ts.1 AS tId,ts.2 AS tBuild,
        bFormal,tFormal,bTotal,tTotal,firstTarget,lastBase,lastOlder,olderName,olderCount,olderVersions,historyDays,
        h0+gapStart*86400000 AS gapFrom,h0+gapEnd*86400000 AS gapTo,ga,gd,
        sumIf(te,category='uncomparable') OVER () AS uncomparableEvents,
        @counts,countIf(@category) OVER () AS total,
        row_number() OVER (ORDER BY (@category) DESC,@sort @order,module,fv,fp,scopeBuild,singleId,formal) AS pos
-FROM classified
+FROM classified @fixJoin
+WHERE @trackingFilter
 QUALIFY pos=1 OR (pos BETWEEN @start AND @end AND pos<=total)
 ORDER BY pos
 SETTINGS enable_materialized_cte=1,max_threads=1,max_block_size=4096,max_bytes_before_external_sort=33554432,

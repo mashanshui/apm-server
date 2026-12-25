@@ -12,7 +12,10 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import com.shanshui.apmserver.identity.internal.security.AccountPasswordEncoder;
+import com.shanshui.apmserver.identity.internal.persistence.AppUserRepository;
+import com.shanshui.apmserver.identity.internal.security.ActiveUserSessionFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -36,7 +39,7 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new AccountPasswordEncoder();
     }
 
     @Bean
@@ -97,7 +100,7 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AppUserRepository users,
                                                    SecurityContextRepository securityContextRepository,
                                                    CookieCsrfTokenRepository csrfRepository,
                                                    SessionAuthenticationStrategy sessionAuthenticationStrategy,
@@ -111,7 +114,7 @@ public class SecurityConfig {
                 return super.resolveCsrfTokenValue(request, token);
             }
         };
-        http
+        http.addFilterBefore(new ActiveUserSessionFilter(users, responseWriter), CsrfFilter.class)
                 .securityContext(security -> security.securityContextRepository(securityContextRepository))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                         .sessionAuthenticationStrategy(sessionAuthenticationStrategy))

@@ -116,6 +116,8 @@ function switchApp(event: Event) {
     ? { name: 'health-overview', params: { appId: nextAppId } }
     : route.name === 'user-analysis'
     ? { name: 'user-analysis', params: { appId: nextAppId } }
+    : route.name === 'app-members'
+    ? { name: 'app-members', params: { appId: nextAppId } }
     : route.name === 'app-sdk-config'
     ? { name: 'app-sdk-config', params: { appId: nextAppId } }
     : symbolsActive.value
@@ -174,6 +176,13 @@ async function logout() {
             </svg>
           </span>
           <span>创建应用</span>
+        </RouterLink>
+        <RouterLink v-if="session.user?.platformAdmin" class="nav-link" :class="{ 'router-link-active': route.name === 'platform-users' }"
+          :to="{ name: 'platform-users' }">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
+          </span>
+          <span>用户管理</span>
         </RouterLink>
 
         <template v-if="props.appId">
@@ -313,6 +322,13 @@ async function logout() {
               </svg>
             </span>
             <span>应用设置</span>
+          </RouterLink>
+          <RouterLink class="nav-link" :class="{ 'router-link-active': route.name === 'app-members' }"
+            :to="{ name: 'app-members', params: { appId: props.appId } }">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6"/></svg>
+            </span>
+            <span>成员管理</span>
           </RouterLink>
           <RouterLink
             class="nav-link"

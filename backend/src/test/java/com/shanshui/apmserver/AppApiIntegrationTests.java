@@ -470,10 +470,16 @@ class AppApiIntegrationTests {
         assertEquals(created, saveIssue(owner, path, 1, "IN_PROGRESS", fields.replace(" abc ", "abc"))
                 .andReturn().getResponse().getContentAsString());
         saveIssue(owner, path, 1, "RESOLVED", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.fixVerification.status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.fixVerification.reasons[0]").value("STORE_UNAVAILABLE"));
+        mockMvc.perform(get(path).session(viewer))
+                .andExpect(jsonPath("$.fixVerification.status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.fixVerification.windowFrom").isNotEmpty())
                 .andExpect(jsonPath("$.resolvedAt").isNotEmpty()).andExpect(jsonPath("$.assignee").doesNotExist());
         saveIssue(dev, path, 1, "IGNORED", "").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ISSUE_TRACKING_CONFLICT"));
         saveIssue(dev, path, 2, "OPEN", "").andExpect(jsonPath("$.resolvedAt").doesNotExist())
+                .andExpect(jsonPath("$.fixVerification.status").value("NOT_APPLICABLE"))
                 .andExpect(jsonPath("$.history[0].before.resolvedAt").isNotEmpty());
         saveIssue(dev, path, 3, "IGNORED", "").andExpect(status().isOk());
         mockMvc.perform(get(path).session(viewer)).andExpect(jsonPath("$.historyTotal").value(4))
@@ -481,6 +487,34 @@ class AppApiIntegrationTests {
         mockMvc.perform(get(tracking(other)).session(owner)).andExpect(jsonPath("$.version").value(0));
         mockMvc.perform(get(path.replace("jvm/resolved-v1", "anr/anr-v1")).session(owner))
                 .andExpect(jsonPath("$.version").value(0));
+    }
+
+    /** 原负责人降级或退出后必须显式更换，清空重开只写一次审计。 */
+    @Test
+    void requiresReplacementForUnassignableOwnerOnReopen() throws Exception {
+        // 应用与最初有写权限的负责人。
+        var owner = login();
+        var app = createApp(owner, "com.example.issue.reopen");
+        var path = tracking(app);
+        var user = UUID.randomUUID();
+        var id = new AppMemberId(app,user);
+        var now = Instant.now();
+        userRepository.save(new AppUser(user,user+"@example.com","原负责人","unused",UserStatus.ACTIVE,now,now));
+        memberRepository.save(new AppMember(id,AppRole.DEVELOPER,now));
+        // 保存的身份不随角色变化自动清除。
+        var fields = ",\"assigneeUserId\":\""+user+"\"";
+        saveIssue(owner,path,0,"RESOLVED",fields).andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignee.assignable").value(true));
+        memberRepository.save(new AppMember(id,AppRole.VIEWER,now));
+        mockMvc.perform(get(path).session(owner)).andExpect(jsonPath("$.assignee.active").value(true))
+                .andExpect(jsonPath("$.assignee.assignable").value(false));
+        saveIssue(owner,path,1,"OPEN",fields).andExpect(status().isBadRequest());
+        memberRepository.deleteById(id);
+        mockMvc.perform(get(path).session(owner)).andExpect(jsonPath("$.assignee.member").value(false))
+                .andExpect(jsonPath("$.assignee.assignable").value(false));
+        saveIssue(owner,path,1,"OPEN",",\"assigneeUserId\":null").andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignee").doesNotExist()).andExpect(jsonPath("$.resolvedAt").doesNotExist())
+                .andExpect(jsonPath("$.historyTotal").value(2)).andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     /** 禁用的开发者仍有应用成员关系，但不出现在候选中，也不能通过直接请求被指派。 */

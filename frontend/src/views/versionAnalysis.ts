@@ -1,3 +1,4 @@
+import type { IssueAssignee, IssueStatus, IssueTracking } from '../types/issueTracking'
 import { ref, shallowRef, onBeforeUnmount } from 'vue'
 import { errorMessage, requestJson } from '../api/http'
 
@@ -50,8 +51,20 @@ type Impact = {
   /** 代表上报。 */ eventId:string,buildId:string,firstSeenAt:number,lastSeenAt:number
   /** 问题规模。 */ affected:number,events:number,rate:Rate,activeDevices:number,formalEvents:number,moduleEvents:number
 }
+/** 处理状态与分类独立展示。 */
+export const statusLabels: Record<IssueStatus,string> = { OPEN:'待处理', IN_PROGRESS:'处理中', RESOLVED:'已解决', IGNORED:'已忽略' }
+/** 摘要沿用详情字段，不携带备注和历史。 */
+type Tracking = {trackable:false} | ({trackable:true; assignee:IssueAssignee|null} & Pick<IssueTracking,
+  'fixVerification'|'tracked'|'status'|'fixedAppVersion'|'fixedVersionCode'|'fixedBuildId'|'resolvedAt'|'updatedAt'>)
+/** 当前问题的修复锚点，可仅填写版本码。 */
+export function fixedVersion(state: Tracking) {
+  if (!state.trackable) return ''
+  return [state.fixedAppVersion, state.fixedVersionCode == null ? null : '版本码 '+state.fixedVersionCode,
+    state.fixedBuildId].filter(Boolean).join(' · ')
+}
 /** 单组结论。 */
 export type Issue = {
+  /** 当前应用的跟踪摘要。 */ tracking:Tracking
   /** 当前归组。 */ module:Module,category:keyof typeof categories,summary:string,fingerprint:string,fingerprintVersion:string
   /** 影响。 */ base:Impact,target:Impact,deltaPoints:number|null,relativeChange:number|null
   /** 历史证据。 */ reasons:string[],firstTarget:number,lastBase:number,lastOlder:number,olderName:string,olderCount:number,olderVersions:number,historyDays:number

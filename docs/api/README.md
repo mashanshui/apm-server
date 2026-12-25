@@ -9,11 +9,11 @@
 | 领域 | 文档 | 主要内容 |
 |---|---|---|
 | 应用总览 | [前台观测和总览](health-overview-api.md) | 主进程启动、前台活跃、覆盖率及 Crash、ANR 发生率 |
-| 版本分析 | [版本质量对比](version-comparison-api.md) | 版本列表、双版趋势与问题分类 |
-| 问题跟踪 | [问题跟踪 API](issue-tracking-api.md) | 正式归组 JVM Crash/ANR 的处理状态、负责人、修复版本锚点、乐观锁与变更审计 |
+| 版本分析 | [版本质量对比](version-comparison-api.md) | 版本列表、双版趋势、问题分类、处理状态与修复核验筛选 |
+| 问题跟踪 | [问题跟踪 API](issue-tracking-api.md) | 正式归组 JVM Crash/ANR 的处理状态、负责人、修复版本锚点、实时修复核验、乐观锁与变更审计 |
 | 批次传输 | [JSON/gzip 内容编码与限制](crash-api.md#内容编码与大小限制) | 公共事件批次的编码、实际线上/解压大小及失败语义 |
 | 通用错误 | [框架请求错误](request-errors.md) | MVC 正文、参数、校验、405/415 与安全边界 |
-| 登录与应用 | [登录与应用管理 API](app-api.md) | Session、应用创建、不可变包名、永久 Key 与按权限查询 |
+| 登录与应用 | [登录与应用管理 API](app-api.md) | Session、平台用户管理、应用创建与成员管理、不可变包名、永久 Key 与按权限查询 |
 | 用户分析 | [用户分析查询 API](user-analysis-api.md) | 应用内九类数据、身份筛选、双时间和游标分页 |
 | SDK 远程配置 | [SDK 远程配置 API](sdk-remote-config-api.md) | 应用级读写、参数边界、App Key 拉取及 ETag 协商 |
 | 应用查询凭据 | [应用查询 Token 管理 API](query-token-api.md) | 只读应用 Token 创建、分页列表、撤销、期限及一次展示 |

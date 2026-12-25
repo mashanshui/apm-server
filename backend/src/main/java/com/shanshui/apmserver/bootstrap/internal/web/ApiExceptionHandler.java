@@ -9,6 +9,7 @@ import com.shanshui.apmserver.jank.api.InvalidStackArtifactException;
 import com.shanshui.apmserver.jank.api.InvalidStackArtifactRequestException;
 import com.shanshui.apmserver.platform.api.PayloadTooLargeException;
 import com.shanshui.apmserver.identity.api.AppNotFoundException;
+import com.shanshui.apmserver.identity.api.ManagementException;
 import com.shanshui.apmserver.identity.api.PackageNameConflictException;
 import com.shanshui.apmserver.identity.api.AppRoleDeniedException;
 import com.shanshui.apmserver.identity.api.AppCredentialCreationException;
@@ -367,5 +368,17 @@ public class ApiExceptionHandler {
 
     private ResponseEntity<ApiErrorResponse> response(ResponseEntity<ApiErrorResponse> body) {
         return body;
+    }
+
+    /** 管理目标缺失与状态冲突分开返回。 */
+    @ExceptionHandler(ManagementException.class)
+    public ResponseEntity<ApiErrorResponse> management(ManagementException ex) {
+        // 不回显请求值。
+        HttpStatus status = switch (ex.reason) {
+            case USER_NOT_FOUND, APP_MEMBER_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            default -> HttpStatus.CONFLICT;
+        };
+        org.slf4j.LoggerFactory.getLogger(getClass()).warn("管理操作被拒绝 reason={}", ex.reason);
+        return response(status, ApiErrorResponse.of(ex.reason.name(), ex.getMessage(), false, null));
     }
 }

@@ -48,4 +48,26 @@ public interface AppMemberRepository extends JpaRepository<AppMember, AppMemberI
         /** 账号状态。 */
         UserStatus getStatus();
     }
+
+    /** 管理列表包含停用账号。 */
+    @Query("""
+            select new com.shanshui.apmserver.identity.internal.domain.ManagedMember(
+                u.id, u.emailNormalized, u.displayName, m.role, u.status, m.createdAt)
+            from AppMember m join AppUser u on m.id.userId = u.id
+            where m.id.appId = :appId and (:role is null or m.role = :role)
+            and (:status is null or u.status = :status)
+            and (:pattern = '%%' or lower(u.emailNormalized) like lower(:pattern) escape '!'
+                 or lower(u.displayName) like lower(:pattern) escape '!')
+            order by case m.role when 'OWNER' then 0 when 'ADMIN' then 1 when 'DEVELOPER' then 2 else 3 end,
+                     m.createdAt, u.id
+            """)
+    org.springframework.data.domain.Page<com.shanshui.apmserver.identity.internal.domain.ManagedMember> manage(
+            UUID appId, String pattern, AppRole role, UserStatus status, Pageable pageable);
+
+    /** 必须在应用写锁内统计目标以外的活跃所有者。 */
+    @Query("""
+            select count(m) from AppMember m join AppUser u on m.id.userId = u.id
+            where m.id.appId = :appId and m.role = 'OWNER' and u.status = 'ACTIVE' and u.id <> :excluded
+            """)
+    long remainingOwners(UUID appId, UUID excluded);
 }

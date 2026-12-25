@@ -1,6 +1,7 @@
 package com.shanshui.apmserver.identity.internal.web;
 
 import com.shanshui.apmserver.platform.api.ApiErrorResponse;
+import com.shanshui.apmserver.identity.internal.application.PlatformAdminAccess;
 import com.shanshui.apmserver.identity.internal.domain.CurrentUserResponse;
 import com.shanshui.apmserver.identity.internal.security.AppUserPrincipal;
 import com.shanshui.apmserver.identity.api.InvalidCredentialsException;
@@ -28,6 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class AuthenticationController {
 
+    /** 平台身份判定。 */
+    private final PlatformAdminAccess admins;
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
     private final CsrfTokenRepository csrfTokenRepository;
@@ -37,7 +40,8 @@ public class AuthenticationController {
     public AuthenticationController(AuthenticationManager authenticationManager,
                                     SecurityContextRepository securityContextRepository,
                                     CsrfTokenRepository csrfTokenRepository,
-                                    SessionAuthenticationStrategy sessionAuthenticationStrategy) {
+                                    SessionAuthenticationStrategy sessionAuthenticationStrategy, PlatformAdminAccess admins) {
+        this.admins = admins;
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.csrfTokenRepository = csrfTokenRepository;
@@ -61,8 +65,7 @@ public class AuthenticationController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiErrorResponse.of("AUTH_REQUIRED", "请先登录", false, null));
         }
-        return ResponseEntity.ok(CurrentUserResponse.of(
-                principal.getUserId(), principal.getUsername(), principal.getDisplayName()));
+        return ResponseEntity.ok(admins.describe(authentication));
     }
 
     @PostMapping("/auth/login")
@@ -84,8 +87,7 @@ public class AuthenticationController {
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
             securityContextRepository.saveContext(context, servletRequest, servletResponse);
-            AppUserPrincipal principal = (AppUserPrincipal) authentication.getPrincipal();
-            return CurrentUserResponse.of(principal.getUserId(), principal.getUsername(), principal.getDisplayName());
+            return admins.describe(authentication);
         } catch (InvalidCredentialsException ex) {
             throw ex;
         } catch (AuthenticationException ex) {
@@ -104,5 +106,10 @@ public class AuthenticationController {
     }
 
     public record LoginRequest(String email, String password) {
+        /** 防止调试日志输出密码。 */
+        @Override
+        public String toString() {
+            return "凭据已隐藏";
+        }
     }
 }

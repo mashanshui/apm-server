@@ -39,11 +39,12 @@ describe('session store', () => {
     mockedAuthApi.login.mockResolvedValue({
       id: 'user-1',
       email: 'test@example.com',
-      displayName: '测试用户',
+      platformAdmin: true, displayName: '测试用户',
     })
     const store = useSessionStore()
 
     await store.login('test@example.com', 'secret')
+    expect(store.user?.platformAdmin).toBe(true)
     expect(store.user?.email).toBe('test@example.com')
     expect(store.isAuthenticated).toBe(true)
 

@@ -43,4 +43,9 @@ public class AppMember {
     public Instant getCreatedAt() {
         return createdAt;
     }
+
+    /** 修改角色时保留原始加入时间。 */
+    public void changeRole(AppRole next) {
+        role = next;
+    }
 }

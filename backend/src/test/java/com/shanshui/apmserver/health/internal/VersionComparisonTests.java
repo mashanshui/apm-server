@@ -1,8 +1,15 @@
 package com.shanshui.apmserver.health.internal;
 
 import com.shanshui.apmserver.identity.api.AppAccessControl;
+import com.shanshui.apmserver.issuetracking.api.*;
 import com.shanshui.apmserver.platform.api.*;
 import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.*;
 import tools.jackson.databind.*;
@@ -14,10 +21,25 @@ import static com.shanshui.apmserver.health.internal.VersionComparison.DAY;
 
 /** 真实迁移和确定性样本，不访问业务环境。 */
 @Testcontainers
+@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate"})
 class VersionComparisonTests {
     /** 隔离分析库。 */
     @Container static final GenericContainer<?> DB=new GenericContainer<>("clickhouse/clickhouse-server:26.7.3.19")
             .withEnv("CLICKHOUSE_SKIP_USER_SETUP","1").withExposedPorts(8123);
+    /** 从空库执行 Flyway，和分析库一起验证。 */
+    @Container static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
+    /** 当前页状态读取。 */
+    @Autowired IssueTrackingReadPort tracking;
+    /** 仅写入隔离的测试数据。 */
+    @Autowired JdbcTemplate jdbc;
+
+    /** 绑定临时管理库。 */
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", PG::getJdbcUrl);
+        registry.add("spring.datasource.username", PG::getUsername);
+        registry.add("spring.datasource.password", PG::getPassword);
+    }
     /** 测试连接。 */
     static ClickHouseHttpClient client;
     /** 固定时刻。 */
@@ -64,7 +86,7 @@ class VersionComparisonTests {
 
     /** 执行真实查询。 */
     JsonNode read(String mode,Map<String,String> p) {
-        return mapper.valueToTree(new VersionComparison(new HealthOverview(null,client,mapper)).load(app,p,mode,now));
+        return mapper.valueToTree(new VersionComparison(new HealthOverview(null,client,mapper),tracking,new FixVerificationQuery(client,mapper)).load(app,p,mode,now));
     }
 
     /** 权限与无效输入不能触发任何分析查询。 */
@@ -72,7 +94,7 @@ class VersionComparisonTests {
         // 禁止命中数据库。
         var guarded=mock(ClickHouseHttpClient.class);
         var access=mock(AppAccessControl.class);
-        var service=new VersionComparison(new HealthOverview(access,guarded,mapper));
+        var service=new VersionComparison(new HealthOverview(access,guarded,mapper),tracking,new FixVerificationQuery(guarded,mapper));
         doThrow(new SecurityException()).when(access).requireView(app,null);
         // 三个入口都必须先校验成员权限。
         var controller=new VersionController(access,service);
@@ -89,6 +111,199 @@ class VersionComparisonTests {
         verifyNoInteractions(guarded);
         when(guarded.executeQuery(anyString(),any())).thenThrow(new QueryValidationException("QUERY_RESOURCE_LIMIT","超限",422));
         assertEquals(503,assertThrows(QueryValidationException.class,()->service.load(app,params,"issues",now)).getStatus());
+    }
+
+    /** 真实双表发布结果覆盖版本、构建和解决时间边界。 */
+    @Test void verifiesFixEvidence() throws Exception {
+        seed();
+        // P 的目标事件恰在此毫秒发生。
+        var time = Instant.ofEpochMilli(day + 4*DAY + 1000);
+        // 直接使用固定集中的正式指纹。
+        String fp = client.execute("SELECT lower(hex(SHA256('P')))").trim();
+        // 每个锚点独立查询同一组上报。
+        var query = new FixVerificationQuery(client, mapper);
+        // 时间差为纳秒，覆盖解决时间向上取整。
+        record Case(Long code, String build, int delta, String reason) {}
+        for (var c : List.of(new Case(4L,null,0,""), new Case(2L,null,0,"HIGHER_VERSION_CODE"),
+                new Case(3L,"build",0,"MATCHED_FIX_BUILD"), new Case(3L,null,0,"MATCHED_FIX_VERSION_CODE"),
+                new Case(3L,"other",0,"DIFFERENT_BUILD_SAME_VERSION_CODE"),
+                new Case(3L,"build",1,"OCCURRED_BEFORE_RESOLVED"), new Case(2L,null,1,"OCCURRED_BEFORE_RESOLVED"),
+                new Case(3L,"other",1,""), new Case(3L,null,1,""), new Case(null,null,0,"MISSING_FIX_VERSION_CODE"),
+                new Case(null,null,1,"MISSING_FIX_VERSION_CODE"))) {
+            // 检查同一批证据的原因与计数。
+            var anchor = new ResolvedIssueAnchor("jvm","resolved-v1",fp,c.code,c.build,time.plusNanos(c.delta));
+            var result = query.evaluate(app,List.of(anchor),null,time,now).get(anchor.key());
+            assertEquals(c.reason.isEmpty()?List.of():List.of(c.reason),result.reasons(),c.toString());
+            assertEquals(c.reason.isEmpty()?3:0,result.ignoredOlderEvents());
+            assertEquals(c.reason.isEmpty() || c.code==null && c.delta>0 ? 0:3,result.matchedEvents());
+            assertEquals(result.matchedEvents(),result.affectedDevices());
+        }
+        // 同组追加非法版本码，优先级不能压过真实命中。
+        for (String table : List.of("apm_crash_fact","apm_crash_state")) {
+            execute("INSERT INTO "+table+" SELECT * REPLACE('invalid' AS event_id"
+                    +(table.endsWith("fact")?",0 AS version_code":"")+") FROM (SELECT * FROM "+table+
+                    " FINAL WHERE app_id='"+app+"' AND event_id='PT00')");
+        }
+        // 高于当前码只剩非法事件待核实。
+        var old = new ResolvedIssueAnchor("jvm","resolved-v1",fp,4L,null,time);
+        var invalid = query.evaluate(app,List.of(old),"T",time,now).get(old.key());
+        assertEquals(List.of("INVALID_EVENT_VERSION_CODE"),invalid.reasons());
+        assertEquals("invalid",invalid.sample().eventId());
+        assertEquals(3,invalid.ignoredOlderEvents());
+        // 两模块在一次请求中独立聚合。
+        var jvm = new ResolvedIssueAnchor("jvm","resolved-v1",fp,2L,null,time);
+        var anr = new ResolvedIssueAnchor("anr","anr-v1",client.execute("SELECT fingerprint FROM apm_anr_symbolication FINAL WHERE app_id='"+app+"' LIMIT 1").trim(),2L,null,time);
+        var batch = query.evaluate(app,List.of(jvm,anr),"T",time,now);
+        assertEquals(3,batch.get(jvm.key()).matchedEvents());
+        assertEquals(FixVerificationStatus.REOCCURRED,batch.get(jvm.key()).status());
+        assertEquals(2,batch.get(anr.key()).matchedEvents());
+        assertEquals("QT1",batch.get(anr.key()).sample().eventId());
+        assertEquals(FixVerificationStatus.NO_REOCCURRENCE,
+                query.evaluate(UUID.randomUUID(),List.of(jvm),null,time,now).get(jvm.key()).status());
+    }
+
+    /** 外部表跨过 SQL 大小限制，筛选仅影响计数与分页。 */
+    @Test void filtersAfterClassification() throws Exception {
+        seed();
+        // 先固定未建档分类。
+        var original = read("issues", params);
+        Map<String,JsonNode> groups = new HashMap<>();
+        for (var row : original.path("items")) groups.put(row.path("summary").asString(), row);
+        assertEquals("OPEN", groups.get("P").at("/tracking/status").asString());
+        assertFalse(groups.get("P").at("/tracking/tracked").asBoolean());
+        assertEquals(mapper.readTree("{\"trackable\":false}"), groups.get("U").path("tracking"));
+        // 在同一应用建立三种状态。
+        var actor = jdbc.queryForObject("select id from apm_user limit 1", UUID.class);
+        jdbc.update("insert into apm_app(app_id,package_name,name,created_by,created_at,updated_at) values(?,?,?,?,now(),now())",
+                app, "com.example.compare", "对比", actor);
+        for (var entry : Map.of("Q","RESOLVED","R","IN_PROGRESS","S","IGNORED").entrySet()) {
+            // 采用分析库正式指纹。
+            var row = groups.get(entry.getKey());
+            jdbc.update("""
+                    insert into issue_tracking(app_id,module,fingerprint_version,fingerprint,version,status,
+                        fixed_app_version,resolved_at,updated_at,updated_by)
+                    values (?,?,?,?,1,?,'3.0',case when ? then now() end,now(),?)
+                    """, app, row.path("module").asString(), row.path("fingerprintVersion").asString(),
+                    row.path("fingerprint").asString(), entry.getValue(), entry.getValue().equals("RESOLVED"), actor);
+        }
+        params.put("trackingStatus","unhandled");
+        var open = read("issues",params);
+        assertEquals(2,open.path("total").asInt());
+        assertEquals(1,open.at("/counts/worsened").asInt());
+        assertEquals(1,open.at("/counts/new_in_window").asInt());
+        assertEquals(0,open.at("/counts/uncomparable").asInt());
+        for (var status : List.of("OPEN","IN_PROGRESS","RESOLVED","IGNORED")) {
+            params.put("trackingStatus",status);
+            // 每个单态仅剩一组，分类与全量结果完全相同。
+            var result = read("issues",params);
+            assertEquals(1,result.path("total").asInt(),status);
+            var row = result.at("/items/0");
+            assertEquals(status,row.at("/tracking/status").asString());
+            assertEquals(groups.get(row.path("summary").asString()).path("category"),row.path("category"));
+            if (!status.equals("OPEN")) assertEquals("3.0",row.at("/tracking/fixedAppVersion").asString());
+        }
+        // 扩展待处理组，校验全局排序翻页与越界计数。
+        for (String table : List.of("apm_crash_fact","apm_crash_state")) {
+            execute("INSERT INTO " + table + " SELECT * REPLACE(concat('extra',toString(number)) AS event_id"
+                    + (table.endsWith("state") ? ",lower(hex(SHA256(toString(number)))) AS fingerprint" : "")
+                    + ") FROM (SELECT * FROM " + table + " FINAL WHERE app_id='" + app
+                    + "' AND event_id='PT00') ARRAY JOIN range(22) AS number");
+        }
+        params.put("trackingStatus","OPEN");
+        var first = read("issues",params);
+        params.put("page","2");
+        var second = read("issues",params);
+        assertEquals(23,second.path("total").asInt());
+        assertEquals(3,second.path("items").size());
+        assertEquals(first.path("counts"),second.path("counts"));
+        var ids = new HashSet<String>();
+        for (var page : List.of(first,second)) for (var row : page.path("items")) ids.add(row.path("fingerprint").asString());
+        assertEquals(23,ids.size());
+        // 加上已有的三条非 OPEN，精确达到 20000，再超出一条。
+        jdbc.update("""
+                insert into issue_tracking(app_id,module,fingerprint_version,fingerprint,version,status,updated_at,updated_by)
+                select ?,'jvm','resolved-v1',lpad(n::text,64,'0'),1,'IGNORED',now(),? from generate_series(1,19997) n
+                """,app,actor);
+        // 分析统计信息后验证稀疏状态能够走 V25 索引。
+        jdbc.execute("analyze issue_tracking");
+        var plan = jdbc.queryForList("explain select module,fingerprint_version,fingerprint from issue_tracking "
+                + "where app_id=? and status='RESOLVED' and module='anr' limit 20001",String.class,app);
+        assertTrue(plan.toString().contains("issue_tracking_app_status_module_idx"), plan.toString());
+        assertEquals(second.path("items"), read("issues",params).path("items"));
+        jdbc.update("update issue_tracking set status='OPEN' where app_id=? and status='IN_PROGRESS'",app);
+        params.put("trackingStatus","unhandled");
+        jdbc.update("""
+                insert into issue_tracking(app_id,module,fingerprint_version,fingerprint,version,status,updated_at,updated_by)
+                select ?,'jvm','resolved-v1',lpad(n::text,64,'0'),1,'IGNORED',now(),? from generate_series(19998,19999) n
+                """,app,actor);
+        assertEquals(422,assertThrows(QueryValidationException.class,()->read("issues",params)).getStatus());
+    }
+
+    /** 双库验证统计分类后过滤，目标版本之外的再现不能污染旧版本。 */
+    @Test void filtersFixEvidence() throws Exception {
+        seed();
+        // 额外版本仅在全应用核验中命中。
+        for (String table : List.of("apm_crash_fact","apm_crash_state")) {
+            execute("INSERT INTO "+table+" SELECT * REPLACE('future' AS event_id"
+                    +(table.endsWith("fact")?",9 AS version_code,'future' AS app_version":"")+
+                    ") FROM (SELECT * FROM "+table+" FINAL WHERE app_id='"+app+"' AND event_id='PT00')");
+        }
+        // 记录原分类，建立三个不同证据等级的正式组。
+        var actor = jdbc.queryForObject("select id from apm_user limit 1", UUID.class);
+        jdbc.update("insert into apm_app(app_id,package_name,name,created_by,created_at,updated_at) values(?,?,?,?,now(),now())",
+                app, "com.example.verify", "核验", actor);
+        Map<String,JsonNode> groups = new HashMap<>();
+        for (var row : read("issues",params).path("items")) {
+            // Q 缺锚点，P 只有旧构建，S 为同版再现。
+            String name = row.path("summary").asString();
+            if (!Set.of("Q","P","S").contains(name)) continue;
+            groups.put(name,row);
+            jdbc.update("""
+                    insert into issue_tracking(app_id,module,fingerprint_version,fingerprint,version,status,
+                        fixed_version_code,resolved_at,updated_at,updated_by)
+                    values (?,?,?,?,1,'RESOLVED',?,to_timestamp(?),now(),?)
+                    """,app,row.path("module").asString(),row.path("fingerprintVersion").asString(),
+                    row.path("fingerprint").asString(),name.equals("Q") ? null : (name.equals("P") ? 4 : 3),day/1000,actor);
+        }
+        // 普通模式和筛选模式必须返回相同证据。
+        Map<String,JsonNode> evidence = new HashMap<>();
+        for (String mode : List.of("all","RESOLVED")) {
+            params.put("trackingStatus",mode);
+            for (var row : read("issues",params).path("items")) {
+                // 非正式问题无核验字段。
+                var name = row.path("summary").asString();
+                if (!groups.containsKey(name)) continue;
+                var result = row.at("/tracking/fixVerification");
+                if (mode.equals("all")) evidence.put(name,result);
+                else assertEquals(evidence.get(name),result);
+            }
+        }
+        assertEquals("NO_REOCCURRENCE",evidence.get("P").path("status").asString());
+        assertEquals(3,evidence.get("P").path("ignoredOlderEvents").asInt());
+        assertEquals(2,evidence.get("S").path("affectedDevices").asInt());
+        assertEquals(20,evidence.get("S").path("matchedEvents").asInt());
+        for (var entry : Map.of("reoccurred","S","needs_verification","Q").entrySet()) {
+            params.put("trackingStatus",entry.getKey());
+            // 筛选后仍为原统计分类。
+            var page = read("issues",params);
+            var row = page.at("/items/0");
+            var category = groups.get(entry.getValue()).path("category");
+            assertEquals(1,page.path("total").asInt());
+            assertEquals(1,page.path("counts").path(category.asString()).asInt());
+            assertEquals(category,row.path("category"));
+            assertEquals("RESOLVED",row.at("/tracking/status").asString());
+            assertEquals(evidence.get(entry.getValue()),row.at("/tracking/fixVerification"));
+        }
+        // 精确上限与多一条分别验证。
+        jdbc.update("""
+                insert into issue_tracking(app_id,module,fingerprint_version,fingerprint,version,status,resolved_at,updated_at,updated_by)
+                select ?,'jvm','resolved-v1',lpad(n::text,64,'0'),1,'RESOLVED',now(),now(),? from generate_series(1,19998) n
+                """,app,actor);
+        params.put("module","jvm");
+        params.put("trackingStatus","reoccurred");
+        assertEquals(1,read("issues",params).path("total").asInt());
+        params.remove("module");
+        assertEquals(422,assertThrows(QueryValidationException.class,()->read("issues",params)).getStatus());
     }
 
     /** 第一阶段对账、空日和精确跨版本归组。 */
@@ -242,7 +457,7 @@ class VersionComparisonTests {
         params.remove("module");
         assertEquals(0,read("compare",params).at("/target/summary/metrics/crash/deviceRate/denominator").asInt());
         // 不读取其他应用事实。
-        assertEquals(0,mapper.valueToTree(new VersionComparison(new HealthOverview(null,client,mapper))
+        assertEquals(0,mapper.valueToTree(new VersionComparison(new HealthOverview(null,client,mapper),tracking,new FixVerificationQuery(client,mapper))
                 .load(UUID.randomUUID(),params,"issues",now)).path("total").asInt());
     }
 

@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
@@ -43,14 +44,32 @@ class FrameworkApiErrorTests {
     void mapsRealRouteInputFailuresWithoutBusinessEffects() throws Exception {
         // 独立登录会话只用于本测试请求。
         MockHttpSession session = login();
+        // Worker 请求应在进入业务前因请求体无效被拒绝。
         String app = UUID.randomUUID().toString();
         expect(mvc.perform(get("/api/v1/apps/not-a-uuid").session(session)), 400, "INVALID_PARAMETER");
-        expect(mvc.perform(get("/api/v1/apps/" + app + "/janks/issues?limit=abc").session(session)), 400, "INVALID_PARAMETER");
         expect(write(session, "/api/v1/apps/" + app + "/analysis-workers", "{}"), 400, "VALIDATION_FAILED")
                 .andExpect(jsonPath("$.errors[0].field").value("name"));
         expect(write(session, "/api/v1/apps", "{bad-json"), 400, "INVALID_REQUEST_BODY");
         expect(write(session, "/api/v1/apps", ""), 400, "INVALID_REQUEST_BODY");
         expect(write(session, "/api/v1/apps/" + app + "/analysis-workers", "{\"name\":null}"), 400, "VALIDATION_FAILED");
+    }
+
+    /** 卡顿问题查询先检查应用可见性，再处理绑定错误。测试应用随事务回滚。 */
+    @Test
+    @Transactional
+    void checksJankAppAccessBeforeReportingInvalidLimit() throws Exception {
+        // 同一登录用户和同一非法参数，仅改变目标应用。
+        MockHttpSession session = login();
+        expect(mvc.perform(get("/api/v1/apps/{appId}/janks/issues", UUID.randomUUID())
+                .param("limit", "abc").session(session)), 404, "APP_NOT_FOUND");
+
+        // 通过正式创建入口建立应用和所有者关系，确保请求能进入参数校验。
+        String created = write(session, "/api/v1/apps", "{\"packageName\":\"com.example.jank.binding\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        // 使用服务端生成的应用标识。
+        UUID appId = UUID.fromString(mapper.readTree(created).path("appId").asString());
+        expect(mvc.perform(get("/api/v1/apps/{appId}/janks/issues", appId)
+                .param("limit", "abc").session(session)), 400, "INVALID_PARAMETER");
     }
 
     /** JSON/parser 和 Bean errors 均不能回显密码、Token、租约、未知字段或提交值。 */

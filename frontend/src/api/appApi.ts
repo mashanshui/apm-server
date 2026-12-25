@@ -8,8 +8,9 @@ export const appApi = {
     const suffix = params.toString() ? `?${params.toString()}` : ''
     return requestJson<App[]>(`/api/v1/apps${suffix}`)
   },
-  get(appId: string) {
-    return requestJson<App>(`/api/v1/apps/${pathSegment(appId)}`)
+  /** 允许页面取消旧应用详情。 */
+  get(appId: string, signal?: AbortSignal) {
+    return requestJson<App>(`/api/v1/apps/${pathSegment(appId)}`, { signal })
   },
   create(request: AppCreateRequest) {
     return requestJson<App>('/api/v1/apps', {

@@ -5,6 +5,10 @@ import { issueTrackingApi } from '../api/issueTrackingApi'
 import { useAppStore } from '../stores/apps'
 import type { IssueKey, IssueTracking } from '../types/issueTracking'
 
+/** 尚未解决的快照。 */
+export const notApplicable: IssueTracking['fixVerification'] = { status: 'NOT_APPLICABLE', reasons: [], matchedEvents: 0, affectedDevices: 0,
+      ignoredOlderEvents: 0, firstMatchedAt: null, lastMatchedAt: null, windowFrom: null, windowTo: null, sample: null }
+
 /** 两个详情页执行相同的编辑、提交和销毁重建流程，重载只读取模拟服务端已保存的数据。 */
 export async function verifyTrackingReload(view: Component, key: IssueKey, sample: {
   appVersion: string; versionCode: number | null; buildId: string
@@ -14,7 +18,9 @@ export async function verifyTrackingReload(view: Component, key: IssueKey, sampl
   useAppStore().apps = [{ appId: key.appId, role: 'DEVELOPER', name: '示例', packageName: 'com.example',
     description: null, createdAt: '', updatedAt: '' }]
   // 模拟后端初始状态与后续持久化结果。
-  let record: IssueTracking = { ...key, tracked: false, version: 0, status: 'OPEN', assignee: null, note: null,
+  let record: IssueTracking = { ...key, tracked: false, version: 0,
+    fixVerification: notApplicable,
+    status: 'OPEN', assignee: null, note: null,
     fixedAppVersion: null, fixedVersionCode: null, fixedBuildId: null, resolvedAt: null, updatedAt: null,
     updatedBy: null, historyTotal: 0, history: [] }
   vi.mocked(issueTrackingApi.members).mockResolvedValue([actor])

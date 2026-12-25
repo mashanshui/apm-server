@@ -51,6 +51,11 @@ public class IssueTracking {
         return true;
     }
 
+    /** 批量读取时用于匹配当前页。 */
+    IssueKey key() {
+        return key;
+    }
+
     /** 当前持久化版本。 */
     public long version() {
         return version;

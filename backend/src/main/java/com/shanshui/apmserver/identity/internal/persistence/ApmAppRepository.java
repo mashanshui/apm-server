@@ -28,4 +28,9 @@ public interface ApmAppRepository extends JpaRepository<ApmApp, java.util.UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from ApmApp a where a.appId = :appId")
     java.util.Optional<ApmApp> lockForQueryTokenCreation(@Param("appId") java.util.UUID appId);
+
+    /** 串行化同一应用的成员变更。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from ApmApp a where a.appId = :appId")
+    java.util.Optional<ApmApp> lockApp(java.util.UUID appId);
 }

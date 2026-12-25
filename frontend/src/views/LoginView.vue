@@ -116,7 +116,7 @@ async function submit() {
               id="email"
               v-model="email"
               autocomplete="username"
-              type="email"
+              type="text" inputmode="email" pattern="\s*[^\s@]+@[^\s@]+\s*"
               placeholder="you@company.com"
               :disabled="submitted"
               required

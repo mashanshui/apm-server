@@ -21,7 +21,7 @@ describe('登录后的 CSRF 衔接', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
       if (options?.method === 'POST') {
         document.cookie = 'XSRF-TOKEN=after-login; Path=/'
-        return new Response(JSON.stringify({ id: 'user-1', email: 'test@example.com', displayName: '用户' }))
+        return new Response(JSON.stringify({ id: 'user-1', email: 'test@example.com', platformAdmin: false, displayName: '用户' }))
       }
       return new Response(JSON.stringify({ appId: 'app-1', name: '新名称', description: '描述' }))
     })
@@ -33,7 +33,7 @@ describe('登录后的 CSRF 衔接', () => {
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('X-XSRF-TOKEN')).toBe('before-login')
     expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('X-XSRF-TOKEN')).toBe('after-login')
     expect(fetchMock.mock.calls.every(([, options]) => options?.credentials === 'include')).toBe(true)
-    expect(store.user).toEqual({ id: 'user-1', email: 'test@example.com', displayName: '用户' })
+    expect(store.user).toEqual({ id: 'user-1', email: 'test@example.com', platformAdmin: false, displayName: '用户' })
     expect(JSON.stringify(store.$state)).not.toMatch(/password|XSRF|before-login|after-login/)
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)

@@ -1,6 +1,8 @@
 package com.shanshui.apmserver.health.internal;
 
 import com.shanshui.apmserver.platform.api.*;
+import com.shanshui.apmserver.issuetracking.api.IssueTrackingReadPort;
+import com.shanshui.apmserver.issuetracking.api.FixVerificationQuery;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import java.time.*;
@@ -10,7 +12,7 @@ import static com.shanshui.apmserver.health.internal.HealthOverview.*;
 /** 复用应用总览的时间、采集和比例口径。 */
 @Service
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="apm.storage.mode",havingValue="clickhouse")
-public record VersionComparison(HealthOverview health) {
+public record VersionComparison(HealthOverview health, IssueTrackingReadPort tracking, FixVerificationQuery verification) {
     /** 仅记录请求标识、阶段与统计量。 */
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(VersionComparison.class);
     /** 双版固定参数。 */
@@ -43,7 +45,7 @@ public record VersionComparison(HealthOverview health) {
         boolean list=mode.equals("list"), issues=mode.equals("issues");
         // 当前允许的参数。
         var allowed=new HashSet<>(list?Set.of("from","to","appVersion"):PAIR);
-        if (issues) allowed.addAll(List.of("module","category"));
+        if (issues) allowed.addAll(List.of("module","category","trackingStatus"));
         if (list || issues) allowed.addAll(List.of("page","sortBy","order"));
         check(allowed.containsAll(p.keySet()));
         // 页码及固定排序方向。
@@ -83,7 +85,24 @@ public record VersionComparison(HealthOverview health) {
                 String module=p.getOrDefault("module","all"),category=p.getOrDefault("category","all");
                 check(Set.of("all","jvm","anr","native").contains(module) &&
                         (CATEGORIES.contains(category)||Set.of("all","regression").contains(category)));
-                VersionIssues.fill(out,execute(VersionIssues.sql(app,b,t,bf,bt,tf,tt,history,module,category,sort,order,page),mode),history,tt,page);
+                // 跟踪过滤不参与历史证据和分母计算。
+                String status = p.getOrDefault("trackingStatus", "all");
+                check(Set.of("all","unhandled","reoccurred","needs_verification","OPEN","IN_PROGRESS","RESOLVED","IGNORED").contains(status));
+                try {
+                    // 空正选集合和 Native 无需访问分析库。
+                    var filter = VersionIssues.filter(app, module, status, tracking);
+                    List<JsonNode> rows = filter.condition().equals("0") ? List.of() : execute(
+                            VersionIssues.sql(app,b,t,bf,bt,tf,tt,history,module,category,sort,order,page,filter),
+                            mode, filter.tables());
+                    VersionIssues.fill(out, rows, history, tt, page, app, tracking, status, filter,
+                            new VersionIssues.Target(t, Instant.ofEpochMilli(tf), Instant.ofEpochMilli(tt),
+                                    verification));
+                    LOG.info("版本问题状态查询成功 模块={} 状态={} 页={} 总数={}", module, status, page, out.get("total"));
+                } catch (RuntimeException error) {
+                    LOG.warn("版本问题状态查询失败 模块={} 状态={} 类型={}", module, status, error.getClass().getSimpleName());
+                    if (error instanceof QueryValidationException validation) throw validation;
+                    throw new QueryValidationException("VERSION_COMPARISON_UNAVAILABLE","版本查询暂不可用，请稍后重试",503);
+                }
             } else {
                 // 一次生成双方日序列和区间。
                 String filter=" AND ((app_version="+literal(b)+" AND "+scope(app,bf,bt)+") OR (app_version="+literal(t)+" AND "+scope(app,tf,tt)+"))";
@@ -101,12 +120,21 @@ public record VersionComparison(HealthOverview health) {
 
     /** 预算及异常不包含查询文本。 */
     private List<JsonNode> execute(String sql,String mode) {
+        return execute(sql, mode, List.of());
+    }
+
+    /** 外部表和普通查询使用相同的执行预算。 */
+    private List<JsonNode> execute(String sql, String mode, List<ClickHouseHttpClient.ExternalTable> tables) {
+        // 外部表大小取决于筛选数据，超限应直接返回 422，不能引导重复请求。
+        ClickHouseHttpClient.validateExternalTables(tables);
         // 执行标识。
         var id=UUID.randomUUID();
         long start=System.nanoTime();
         try {
             // 原子读取完整响应。
-            var rows=health.client().decodeJsonEachRow(health.client().executeQuery(sql,LIMIT),health.mapper());
+            var response = tables.isEmpty() ? health.client().executeQuery(sql,LIMIT)
+                    : health.client().executeQuery(sql,LIMIT,tables);
+            var rows=health.client().decodeJsonEachRow(response,health.mapper());
             LOG.info("版本分析 {} {} 成功 {} 行 {}ms",id,mode,rows.size(),(System.nanoTime()-start)/1000000);
             return rows;
         } catch (RuntimeException e) {
