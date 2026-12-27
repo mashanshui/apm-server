@@ -211,15 +211,30 @@ describe('MemoryLeakIssueDetailView', () => {
     expect(view.get('.evidence').text()).toContain('one')
     expect(view.text()).toContain('第 1 / 2 页')
   })
+  /** 筛选无结果或摘要缺少路径时，不提供没有正文的折叠入口。 */
+  it.each([
+    { label: '筛选无结果', items: [] },
+    { label: '代表路径为空', items: [{ signature: 'sig-a', path: [], versions: [], occurrences: 1, affectedDevices: 1 }] },
+  ])('$label 时隐藏代表引用链', async ({ items }) => {
+    api.issues.mockResolvedValueOnce({ items, total: items.length })
+    api.trend.mockResolvedValueOnce({ status: 'no_data', points: [] })
+    api.reports.mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 20 })
+    /** 使用实际详情页检查空状态与折叠入口。 */
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('details[aria-label="完整引用链"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('当前筛选范围没有趋势数据')
+    if (!items.length) expect(wrapper.get('[aria-label="问题摘要"]').text()).toContain('当前筛选范围没有该问题')
+  })
+
   it('趋势重试独立恢复，不重置报告列表', async () => {
     api.trend.mockRejectedValueOnce(new Error('失败')).mockResolvedValueOnce({ status: 'ok', points: [{ bucketStart: '2026-01-01T00:00:00Z', occurrenceCount: 1, affectedDeviceCount: 1 }] })
     const wrapper = render()
     await flushPromises()
-    /** 收起时不挂载图表，展开后再恢复绘制。 */
-    const trend = wrapper.get<HTMLDetailsElement>('details[aria-label="问题趋势"]')
-    expect(trend.element.open).toBe(false)
-    trend.element.open = true
-    await trend.trigger('toggle')
+    expect(wrapper.get('.full-class-name code').text()).toBe('com.example.Widget')
+    expect(wrapper.get('details[aria-label="完整引用链"]').attributes('open')).toBeDefined()
+    expect(wrapper.get('details[aria-label="问题趋势"]').attributes('open')).toBeDefined()
+    expect(wrapper.get('.issue-tools details').attributes('open')).toBeUndefined()
     await wrapper.get('[aria-label="问题趋势"] .error-state button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('趋势图')

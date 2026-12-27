@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CopyableValue from './CopyableValue.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import EventIdentityFields from './EventIdentityFields.vue'
 import MemoryTimelineButton from './MemoryTimelineButton.vue'
@@ -34,10 +34,6 @@ function issueTarget(signature: string) {
 const orderedPaths = computed(() => props.embedded
   ? [...props.report.paths].sort((a,b) => Number(b.signature === props.sourceSignature) - Number(a.signature === props.sourceSignature))
   : props.report.paths)
-/** 原始 JSON 展开状态。 */
-const rawExpanded = ref(false)
-/** 线程区域展开状态。 */
-const threadsExpanded = ref(false)
 /** 是否显示数量较少的其他线程组。 */
 const showAllGroups = ref(false)
 
@@ -76,8 +72,8 @@ const classes = computed(() => objectList(props.report?.report?.classInfos))
 const groups = computed(() => groupMemoryLeakThreads(running.value.threadList))
 /** 当前可见的线程名称分组。 */
 const visibleGroups = computed(() => showAllGroups.value ? groups.value : groups.value.slice(0, 8))
-/** 仅展开原文时执行 JSON 格式化。 */
-const rawJson = computed(() => rawExpanded.value && props.report ? JSON.stringify(props.report.report, null, 2) : '')
+/** 仅切入原文标签时执行 JSON 格式化。 */
+const rawJson = computed(() => tab.value === 'raw' ? JSON.stringify(props.report.report, null, 2) : '')
 /** 从 SDK 快照生成已确认单位的指标卡定义。 */
 const metrics = computed(() => [
   { key: 'jvmUsed', label: 'JVM 已用', unit: 'MB' }, { key: 'jvmMax', label: 'JVM 上限', unit: 'MB' },
@@ -100,15 +96,6 @@ const metadata = computed(() => {
   ] : []
 })
 
-/** 跟踪线程区的原生折叠状态。 */
-function toggleThreads(event: Event): void { threadsExpanded.value = (event.target as HTMLDetailsElement).open }
-/** 跟踪原文折叠状态，避免关闭时格式化大对象。 */
-function toggleRaw(event: Event): void { rawExpanded.value = (event.target as HTMLDetailsElement).open }
-watch(() => props.report, (value) => {
-  /** 兼容转储原因只存在于原始报告中的情况。 */
-  const info = objectValue(value?.report?.runningInfo)
-  threadsExpanded.value = value?.dumpReason === 'reason_thread_oom' || info.dumpReason === 'reason_thread_oom' || (Boolean(value) && groupMemoryLeakThreads(info.threadList).length === 0)
-}, { immediate: true })
 </script>
 <template>
   <div :class="{ embedded }">
@@ -138,10 +125,16 @@ watch(() => props.report, (value) => {
 
     </div>
     <div v-show="tab === 'threads'" id="memory-panel-threads" role="tabpanel" aria-labelledby="memory-tab-threads">
-      <details class="panel report-panel report-section" aria-label="线程分组" :open="threadsExpanded" @toggle="toggleThreads"><summary class="section-summary"><span><strong>线程分组</strong><small>按名称前缀归组，保留完整线程名</small></span><span class="badge">{{ groups.length ? `${groups.reduce((total, group) => total + group.threads.length, 0)} 个线程` : '无数据' }}</span></summary><div class="threads-body"><StatusMessage v-if="!groups.length" kind="empty" message="没有线程列表数据" /><template v-else><details v-for="group in visibleGroups" :key="group.name" class="thread-group"><summary>{{ group.name }}-* ×{{ group.threads.length }}</summary><ul><li v-for="(thread, index) in group.threads" :key="index"><code>{{ thread }}</code></li></ul></details><button v-if="groups.length > 8" class="link-button" type="button" @click="showAllGroups = !showAllGroups">{{ showAllGroups ? '收起其他分组' : `展开其他 ${groups.length - 8} 组` }}</button></template></div></details>
+      <section class="panel report-panel report-section" aria-label="线程分组">
+        <header class="section-summary"><span><strong>线程分组</strong><small>按名称前缀归组，保留完整线程名</small></span><span class="badge">{{ groups.length ? `${groups.reduce((total, group) => total + group.threads.length, 0)} 个线程` : '无数据' }}</span></header>
+        <div class="threads-body"><StatusMessage v-if="!groups.length" kind="empty" message="没有线程列表数据" /><template v-else><details v-for="group in visibleGroups" :key="group.name" class="thread-group"><summary>{{ group.name }}-* ×{{ group.threads.length }}</summary><ul><li v-for="(thread, index) in group.threads" :key="index"><code>{{ thread }}</code></li></ul></details><button v-if="groups.length > 8" class="link-button" type="button" @click="showAllGroups = !showAllGroups">{{ showAllGroups ? '收起其他分组' : `展开其他 ${groups.length - 8} 组` }}</button></template></div>
+      </section>
     </div>
     <div v-show="tab === 'raw'" id="memory-panel-raw" role="tabpanel" aria-labelledby="memory-tab-raw">
-      <details class="panel report-panel report-section" aria-label="原始报告" @toggle="toggleRaw"><summary class="section-summary"><span><strong>原始报告 JSON</strong><small>查看 SDK 接收原文</small></span></summary><div v-if="rawExpanded" class="raw-report"><CopyableValue button-only show-label label=" JSON" :value="rawJson" /><pre>{{ rawJson }}</pre></div></details>
+      <section class="panel report-panel report-section" aria-label="原始报告">
+        <header class="section-summary"><span><strong>原始报告 JSON</strong><small>查看 SDK 接收原文</small></span></header>
+        <div v-if="tab === 'raw'" class="raw-report"><CopyableValue button-only show-label label=" JSON" :value="rawJson" /><pre>{{ rawJson }}</pre></div>
+      </section>
     </div>
   </div>
 </template>
@@ -158,7 +151,7 @@ watch(() => props.report, (value) => {
 .metadata-list { display: grid; gap: 0; margin: 0; }.metadata-list div { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; }.metadata-list dt { color: #718096; }.metadata-list dd { margin: 0; overflow-wrap: anywhere; color: #283d54; }
 :deep(.identity-fields) { grid-template-columns: minmax(0, 1fr); }
 .report-path { border: 1px solid #e2e9f1; border-radius: 8px; margin-top: 8px; }.report-path.selected { border-color: #82afd9; }.report-path summary { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; cursor: pointer; padding: 12px; overflow-wrap: anywhere; }.report-path summary span { color: #718096; font-size: 12px; }.report-path-body { padding: 0 12px 12px; overflow-wrap: anywhere; }.issue-link { display: inline-block; margin-top: 12px; }
-.section-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; }.section-summary span:first-child { display: grid; gap: 4px; }.section-summary small { color: #718096; }.threads-body { margin-top: 14px; }.thread-group { padding: 8px 0; border-bottom: 1px solid #edf1f5; }.thread-group summary { cursor: pointer; }.thread-group ul { max-height: 300px; overflow: auto; }.thread-group li { overflow-wrap: anywhere; }
+.section-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; }.section-summary span:first-child { display: grid; gap: 4px; }.section-summary small { color: #718096; }.threads-body { margin-top: 14px; }.thread-group { padding: 8px 0; border-bottom: 1px solid #edf1f5; }.thread-group summary { cursor: pointer; }.thread-group ul { max-height: 300px; overflow: auto; }.thread-group li { overflow-wrap: anywhere; }
 .raw-report { margin-top: 14px; }.raw-report pre { max-height: 560px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f8fb; padding: 12px; border-radius: 8px; }
 @media (max-width: 900px) { .report-columns { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .snapshot-grid { grid-template-columns: 1fr; } }

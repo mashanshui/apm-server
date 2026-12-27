@@ -40,20 +40,18 @@ async function copy() {
 <template>
   <span class="copy-value" @click.stop @keydown.stop>
     <button type="button" :class="buttonOnly ? 'identity-copy-button' : 'link-button compact-copy'"
-      :disabled="!available" :aria-label="'复制' + label" @click="copy">
+      :title="available ? value! : undefined" :disabled="!available" :aria-label="'复制' + label" @click="copy">
       <code v-if="!buttonOnly">{{ !available ? '—' : value && value.length > 15 ? value.slice(0, 6) + '…' + value.slice(-5) : value }}</code>
       复制{{ showLabel ? label : '' }}
     </button>
     <span v-if="result === 'ok'" role="status">已复制{{ label }}</span>
     <span v-if="result === 'failed'" role="alert">复制{{ label }} 失败，请手动复制</span>
-    <code v-if="available && (!buttonOnly || result === 'failed')" class="full-value"
-      :class="{ fallback: result === 'failed' }" tabindex="0">{{ value }}</code>
+    <code v-if="result === 'failed'" class="full-value fallback" tabindex="0">{{ value }}</code>
   </span>
 </template>
 
 <style scoped>
 .copy-value { display:inline-block; max-width:100%; font-size:12px; overflow-wrap:anywhere; vertical-align:middle; }
 .compact-copy { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; font-size:12px; max-width:100%; }
-.full-value { display:none; white-space:pre-wrap; user-select:all; }
-.copy-value:is(:hover,:focus-within) .full-value, .full-value.fallback { display:block; }
+.full-value.fallback { display:block; white-space:pre-wrap; user-select:all; }
 </style>

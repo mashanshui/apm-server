@@ -38,6 +38,9 @@ it('保存后立即刷新版本与历史', async () => {
   // 可写面板。
   const wrapper = mount(IssueTrackingPanel, { props })
   await flushPromises()
+  expect(wrapper.find('section.tracking form').exists()).toBe(true)
+  expect(wrapper.find('details').exists()).toBe(false)
+  expect(wrapper.text()).toContain('暂无变更记录')
   expect(wrapper.text()).not.toContain('观察者')
   await wrapper.get('select').setValue('RESOLVED')
   expect(wrapper.text()).toContain('待核实')
@@ -49,6 +52,7 @@ it('保存后立即刷新版本与历史', async () => {
   await flushPromises()
   expect(issueTrackingApi.put).toHaveBeenCalledWith(issue, { expectedVersion: 0, status: 'RESOLVED', assigneeUserId: 'u',
     fixedAppVersion: '2', fixedVersionCode: 5, fixedBuildId: 'b', note: '已处理' }, expect.any(AbortSignal))
+  expect(wrapper.get('details.history').attributes('open')).toBeUndefined()
   expect(wrapper.get('article').text()).toContain('已处理')
   expect(wrapper.text()).toContain('已保存')
 })
@@ -144,7 +148,7 @@ it('从保存快照重开并保留样本返回来源', async () => {
   const versionSource = { source: 'versions', v_tracking: 'reoccurred' }
   const panel = mount(IssueTrackingPanel, { props: { ...props, versionSource }, global })
   await flushPromises()
-  expect(panel.get('summary').text()).toContain('修复后再现')
+  expect(panel.get('header').text()).toContain('修复后再现')
   expect(panel.text()).toContain('更高版本码再次命中')
   expect(panel.text()).toContain('命中 3 次 · 影响 2 台设备')
   expect(panel.text()).toContain('已忽略旧构建 1 次')

@@ -109,7 +109,7 @@ onBeforeUnmount(reports.cancel)
                 <CopyableValue v-if="report.anonymousDeviceId" label="设备 ID" :value="report.anonymousDeviceId" />
                 <small v-else>设备 ID 缺失</small>
               </td>
-              <td><details v-if="report.scene" @click.stop><summary>{{ report.scene.split('.').pop() }}</summary>{{ report.scene }}</details><span v-else>—</span><small>{{ report.processName || '—' }}</small></td>
+              <td><span v-if="report.scene" :title="report.scene">{{ report.scene.split('.').pop() }}</span><span v-else>—</span><small>{{ report.processName || '—' }}</small></td>
               <td>{{ memoryReason(report.dumpReason) }}<small v-if="report.dumpReason && report.dumpReason !== memoryReason(report.dumpReason)">{{ report.dumpReason }}</small></td>
               <td><RouterLink class="link-button" :to="reportTarget(report.eventId)" @click.stop>查看详情</RouterLink></td>
             </tr></tbody>

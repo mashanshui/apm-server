@@ -13,6 +13,9 @@ describe('MemoryLeakIssueTable', () => {
     const query = { from: '2026-01-01T00:00:00Z', page: '2', sort: 'occurrences', keyword: 'value' }
     const wrapper = mount(MemoryLeakIssueTable, { props: { issues: [issue], total: 1, page: 1, pageSize: 20, appId: 'app-1', query }, global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'memory-leak-issue-detail', params: { appId: 'app-1', signature: issue.signature }, query })
+    expect(wrapper.find('.memory-leak-issue-cell details').exists()).toBe(false)
+    expect(wrapper.get('.memory-leak-issue-cell strong').attributes('title')).toBe(issue.leakClass)
+    expect(wrapper.get('.memory-leak-issue-cell strong').text()).toBe('<Activity>')
     expect(wrapper.html()).toContain('&lt;Activity&gt;')
     expect(wrapper.text()).toContain('75.0%')
     expect(wrapper.text()).not.toMatch(/retained|最大泄漏内存|P50/)

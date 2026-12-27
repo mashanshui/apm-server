@@ -165,8 +165,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!issue" class="notice tracking">当前归组暂不支持跨版本问题跟踪，仅支持已还原的 JVM 崩溃和正式主线程 ANR。</div>
-  <details v-else class="panel detail-card tracking">
-    <summary>
+  <section v-else class="panel detail-card tracking">
+    <header>
       <strong>问题处理</strong>
       <template v-if="current">
         <span class="badge" :class="{ resolved: current.status === 'RESOLVED' }">{{ labels[current.status] }}</span>
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
         <span class="hint">{{ writable ? '编辑' : '只读' }} · {{ current.historyTotal }} 条变更</span>
       </template>
       <span v-else>{{ error ? '读取失败' : '正在加载…' }}</span>
-    </summary>
+    </header>
     <div v-if="error" class="notice notice-warning" role="alert">
       {{ error }} <button type="button" class="button" @click="load">重新加载最新状态</button>
     </div>
@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
         <p>备注 {{ current.note || '—' }}</p>
       </div>
       <p v-if="current.resolvedAt">解决时间 {{ formatDateTime(current.resolvedAt) }}</p>
-      <details class="history">
+      <details v-if="current.history.length" class="history">
         <summary>变更历史 · 最近 {{ current.history.length }} / 共 {{ current.historyTotal }} 条</summary>
         <article v-for="item in current.history" :key="item.id">
           <strong>{{ item.actor.displayName ?? item.actor.userId }}</strong> · {{ formatDateTime(item.createdAt) }}
@@ -234,15 +234,17 @@ onBeforeUnmount(() => {
           <p>{{ item.before ? '变更后' : '创建时' }}　{{ summary(item.after) }}</p>
         </article>
       </details>
+      <p v-else class="history hint">暂无变更记录</p>
     </template>
-  </details>
+  </section>
 </template>
 
 <style scoped>
 .tracking { container-type: inline-size; margin-bottom: 12px; overflow-wrap: anywhere; font-size: 13px; }
-summary { cursor: pointer; color: var(--text-secondary); }
-summary strong { color: var(--text-strong); font-size: 15px; }
-summary span { margin-inline: 8px; }
+summary { cursor: pointer; }
+header, summary { color: var(--text-secondary); }
+header strong { color: var(--text-strong); font-size: 15px; }
+header span { margin-inline: 8px; }
 .hint { float: right; color: var(--muted); }
 .evidence { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
 .evidence-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

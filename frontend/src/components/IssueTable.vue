@@ -74,12 +74,14 @@ function go(page: number) {
         <tr v-for="(issue, index) in result.issues" :key="issue.fingerprint">
           <td v-if="!paging" class="rank">{{ index + 1 }}</td>
           <td class="issue-exception-cell">
-            <button class="link-button fingerprint" type="button" :title="issue.fingerprint" @click="emit('open', issue)">
-              {{ issue.fingerprint }}
-            </button>
-            <CopyableValue button-only label="指纹" :value="issue.fingerprint" />
-            <span v-if="issue.groupingKind === 'temporary'" class="badge badge-warning" :title="issue.buildId ?? ''">临时 · {{ issue.buildId }}</span>
-            <span v-else class="badge">正式</span>
+            <div class="fingerprint-row">
+              <button class="link-button fingerprint" type="button" :title="issue.fingerprint" @click="emit('open', issue)">
+                {{ issue.fingerprint }}
+              </button>
+              <CopyableValue button-only label="指纹" :value="issue.fingerprint" />
+              <span v-if="issue.groupingKind === 'temporary'" class="badge badge-warning" :title="issue.buildId ?? ''">临时 · {{ issue.buildId }}</span>
+              <span v-else class="badge">正式</span>
+            </div>
             <div>{{ issue.exceptionType || '未知异常' }}</div>
           </td>
           <td>{{ formatNumber(issue.crashedSessionCount) }}</td>
@@ -114,9 +116,8 @@ function go(page: number) {
 .arrows .down { border-top-color: currentColor; }
 [aria-sort="ascending"] .up, [aria-sort="descending"] .down, .sort:hover, tbody tr:nth-child(-n+3) .rank { color: var(--primary); }
 .rank { font-weight: 700; }
-.fingerprint { margin-right: 8px; max-width: 17ch; white-space: nowrap; }
-.issue-exception-cell .badge { display: inline-block; max-width: 100%; white-space: normal; }
-.issue-exception-cell div { margin-top: 4px; }
+.fingerprint-row .badge { max-width: 45%; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.issue-exception-cell div + div { margin-top: 4px; }
 td span:not(.badge) { color: var(--muted); }
 .pagination-bar, .pagination-actions { flex-wrap: wrap; }
 form { display: flex; gap: 6px; }

@@ -12,7 +12,8 @@ describe('DiagnosticMemory', () => {
     expect(wrapper.text()).toContain('—')
     expect(wrapper.text()).toContain('内容为空。')
     expect(wrapper.text()).toContain('未取得原文。')
-    expect(wrapper.text()).toContain('VmRSS: 1 kB')
+    expect(wrapper.findAll('details')).toHaveLength(1)
+    expect(wrapper.get('details[open] pre').text()).toBe('VmRSS: 1 kB')
     wrapper.unmount()
   })
 
@@ -21,6 +22,7 @@ describe('DiagnosticMemory', () => {
     const wrapper = mount(DiagnosticMemory, { props: { memory: null } })
     expect(wrapper.text()).toContain('未采集内存信息')
     expect(wrapper.text()).toContain('未采集')
+    expect(wrapper.find('details').exists()).toBe(false)
     expect(wrapper.find('.diagnostic-grid').exists()).toBe(false)
     wrapper.unmount()
   })

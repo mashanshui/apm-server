@@ -70,10 +70,11 @@ describe('MemoryLeakReportDetailView', () => {
     await wrapper.get('#memory-tab-metadata').trigger('click')
     expect(wrapper.get('#memory-panel-metadata').isVisible()).toBe(true)
     expect(wrapper.get('#memory-panel-path').isVisible()).toBe(false)
-    expect(wrapper.get('[aria-label="线程分组"]').attributes('open')).toBeDefined()
+    await wrapper.get('#memory-tab-threads').trigger('click')
+    expect(wrapper.get('section[aria-label="线程分组"]').isVisible()).toBe(true)
+    expect(wrapper.get('.thread-group summary').text()).toContain('Thread-* ×2')
     expect(wrapper.get('[data-metric="threadCount"]').classes()).toContain('highlighted')
     expect(wrapper.get('[data-metric="threadCount"]').text()).toContain('721')
-    expect(wrapper.text()).toContain('Thread-* ×2')
     expect(wrapper.get('[aria-label="大对象"]').text()).toContain('2073600')
     expect(wrapper.get('[aria-label="大对象"]').text()).toContain('1920 x 1080')
     expect(wrapper.get('[aria-label="大对象"]').text()).not.toContain('1.98 MB')
@@ -172,7 +173,7 @@ describe('MemoryLeakReportDetailView', () => {
       query: { page: '3', reportPage: '2' } })
   })
 
-  it('原始 JSON 默认折叠，展开后可复制且按文本显示', async () => {
+  it('切入原文才展示可复制的纯文本 JSON', async () => {
     const value = report()
     value.report.classInfos[0].className = '<script>alert(1)</script>'
     api.report.mockResolvedValue(value)
@@ -180,11 +181,10 @@ describe('MemoryLeakReportDetailView', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     const wrapper = render()
     await flushPromises()
-    const raw = wrapper.get('[aria-label="原始报告"]')
-    expect(raw.attributes('open')).toBeUndefined()
+    const raw = wrapper.get('section[aria-label="原始报告"]')
     expect(raw.find('pre').exists()).toBe(false)
-    ;(raw.element as HTMLDetailsElement).open = true
-    await raw.trigger('toggle')
+    await wrapper.get('#memory-tab-raw').trigger('click')
+    expect(raw.get('pre').isVisible()).toBe(true)
     expect(raw.get('pre').text()).toContain('<script>alert(1)</script>')
     expect(raw.find('script').exists()).toBe(false)
     await raw.get('button').trigger('click')

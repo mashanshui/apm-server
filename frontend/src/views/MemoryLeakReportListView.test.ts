@@ -19,7 +19,7 @@ enableAutoUnmount(afterEach)
 /** 构造只含公开标量字段的报告。 */
 function report(eventId: string, deviceModel: string | null) {
   return { eventId, occurredAt: '2026-01-01T12:00:00Z', appVersion: '1.0', versionCode: 1,
-    deviceModel, manufacturer: null, sdkInt: 0, scene: 'Home', dumpReason: 'manual',
+    deviceModel, manufacturer: null, sdkInt: 0, scene: 'com.example.Home', dumpReason: 'manual',
     processName: 'main', anonymousDeviceId: 'device-1' }
 }
 
@@ -52,6 +52,8 @@ describe('MemoryLeakReportListView', () => {
     await flushPromises()
     expect(api.allReports).toHaveBeenCalledWith('app-1', expect.objectContaining({ page: 3, pageSize: 20, dumpReason: 'manual' }), expect.any(AbortSignal))
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.find('td details').exists()).toBe(false)
+    expect(wrapper.get('td span[title="com.example.Home"]').text()).toBe('Home')
     expect(wrapper.findAll('tbody tr')[0].text()).toContain('Pixel')
     expect(wrapper.findAll('tbody tr')[1].text()).toContain('—')
     expect(wrapper.findAll('tbody tr')[0].text()).toContain('0')

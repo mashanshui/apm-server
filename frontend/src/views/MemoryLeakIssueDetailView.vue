@@ -69,8 +69,8 @@ const visiblePage = computed(() => comparing.value ? candidatePage.value : repor
 const listing = computed(() => comparing.value ? candidates : reports)
 const selected = ref('')
 const alternative = ref('')
-/** 展开后再挂载趋势，避免隐藏状态初始化零宽画布。 */
-const showTrend = ref(false)
+/** 趋势默认可见，收起时卸载图表。 */
+const showTrend = ref(true)
 /** 优先使用已解析的原因，旧报告兼容原始快照中的触发原因。 */
 const historical = computed(() => {
   /** KOOM 原始运行信息允许字段缺失。 */
@@ -308,7 +308,7 @@ onBeforeUnmount(clearAll)
     <template v-else>
     <p v-if="source.deviceExpired" role="status" class="warning-state">原设备筛选已失效，返回后请重新选择设备。</p>
     <div class="breadcrumb"><RouterLink :to="backToList">{{ backLabel }}</RouterLink><span class="breadcrumb-separator">/</span><span>问题详情</span></div>
-    <header class="page-header"><div><h1 :title="issue?.leakClass || ''">{{ issue?.leakClass?.split('.').pop() || '内存泄漏问题详情' }}</h1><details v-if="issue?.leakClass?.includes('.')"><summary>完整类名</summary>{{ issue.leakClass }}</details><p class="subtitle">SDK 报告的疑似问题 <span v-if="issue?.leakReason">· {{ issue.leakReason }}</span></p><p class="issue-signature"><code>{{ signature }}</code><CopyableValue button-only show-label label="签名" :value="signature" /></p></div><RouterLink class="button" :to="backToList">返回{{ backLabel }}</RouterLink></header>
+    <header class="page-header"><div><h1 :title="issue?.leakClass || ''">{{ issue?.leakClass?.split('.').pop() || '内存泄漏问题详情' }}</h1><p v-if="issue?.leakClass?.includes('.')" class="full-class-name"><code>{{ issue.leakClass }}</code></p><p class="subtitle">SDK 报告的疑似问题 <span v-if="issue?.leakReason">· {{ issue.leakReason }}</span></p><p class="issue-signature"><code>{{ signature }}</code><CopyableValue button-only show-label label="签名" :value="signature" /></p></div><RouterLink class="button" :to="backToList">返回{{ backLabel }}</RouterLink></header>
     <section class="issue-region" aria-label="问题摘要">
       <StatusMessage v-if="summary.error.value" kind="error" :message="summary.error.value" @retry="loadSummary" />
       <StatusMessage v-else-if="summary.loading.value" kind="loading" message="正在加载问题摘要…" />
@@ -325,15 +325,15 @@ onBeforeUnmount(clearAll)
         <summary>筛选报告 · {{ formatDateTime(filters.from) }} 至 {{ formatDateTime(filters.to) }}（本地，结束不含）</summary>
         <MemoryLeakFilterBar :model-value="filters" :show-signature="false" :loading="summary.loading.value || trend.loading.value || reports.loading.value" @submit="applyFilters" />
       </details>
-      <details aria-label="问题趋势" @toggle="showTrend = ($event.target as HTMLDetailsElement).open">
+      <details open aria-label="问题趋势" @toggle="showTrend = ($event.target as HTMLDetailsElement).open">
         <summary>问题趋势（UTC）{{ trend.error.value ? ' · 加载失败' : '' }}</summary>
         <section class="panel issue-region"><div class="panel-header"><div><h2>问题趋势</h2><p>按当前问题及筛选范围统计</p></div><div class="segmented-control"><button type="button" :class="{ active: filters.trendMetric === 'occurrences' }" @click="selectMetric('occurrences')">发生次数</button><button type="button" :class="{ active: filters.trendMetric === 'affectedDevices' }" @click="selectMetric('affectedDevices')">影响设备</button></div></div>
       <StatusMessage v-if="trend.error.value" kind="error" :message="trend.error.value" @retry="loadTrend" /><StatusMessage v-else-if="trend.loading.value" kind="loading" message="正在加载趋势…" /><MemoryLeakTrendChart v-else-if="trendHasData && showTrend" :points="trend.data.value!.points" :metric="filters.trendMetric" /><StatusMessage v-else-if="!trendHasData" kind="empty" message="当前筛选范围没有趋势数据" />
     </section>
       </details>
-      <details aria-label="完整引用链">
+      <details v-if="issue?.path.length" open aria-label="完整引用链">
         <summary>代表引用链 · 最近报告 {{ formatDateTime(issue?.lastOccurredAt) }}（本地）</summary>
-        <MemoryLeakPathChain v-if="issue?.path.length" :path="issue.path" :package-name="packageName" />
+        <MemoryLeakPathChain :path="issue.path" :package-name="packageName" />
       </details>
     </div>
     <div class="workspace" :class="{ collapsed: !expanded }">
@@ -395,6 +395,7 @@ onBeforeUnmount(clearAll)
 .issue-tools summary + * { margin-top:12px; }
 .sample-title strong { flex-basis:100%; }
 .issue-stats .stat-card { padding:12px 16px; min-height:0; }
+.full-class-name { margin: 6px 0; color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
 .issue-signature { margin:6px 0; }
 .page-header h1 { overflow-wrap:anywhere; }
 .issue-signature { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; color: #65758a; }

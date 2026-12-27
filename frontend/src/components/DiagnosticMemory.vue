@@ -29,7 +29,15 @@ const memoryTexts = [{ key: 'meminfo', label: 'meminfo' }, { key: 'statusText', 
     <div class="diagnostic-section">
       <template v-if="memory">
         <dl class="diagnostic-grid memory-grid"><div v-for="metric in memoryMetrics" :key="metric.key"><dt>{{ metric.label }}</dt><dd>{{ bytes(memory[metric.key]) }}</dd></div></dl>
-        <div class="diagnostic-details"><details v-for="item in memoryTexts" :key="item.key"><summary>{{ item.label }}</summary><pre v-if="memory[item.key]" class="diagnostic-pre">{{ memory[item.key] }}</pre><p v-else class="diagnostic-empty">{{ memory[item.key] === '' ? '内容为空。' : '未取得原文。' }}</p></details></div>
+        <div class="diagnostic-details">
+          <template v-for="item in memoryTexts" :key="item.key">
+            <details v-if="memory[item.key]?.trim()" open>
+              <summary>{{ item.label }}</summary>
+              <pre class="diagnostic-pre">{{ memory[item.key] }}</pre>
+            </details>
+            <p v-else class="diagnostic-empty">{{ item.label }}：{{ memory[item.key] == null ? '未取得原文。' : '内容为空。' }}</p>
+          </template>
+        </div>
       </template>
       <p v-else class="diagnostic-empty">未采集内存信息。</p>
     </div>

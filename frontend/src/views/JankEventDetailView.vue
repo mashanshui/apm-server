@@ -218,8 +218,8 @@ onBeforeUnmount(() => {
             <CopyableValue button-only show-label label="指纹" :value="event.fingerprint" />
             <CopyableValue button-only show-label label="事件 ID" :value="event.eventId" />
             <CopyableValue button-only show-label label="详情链接" :value="detailUrl()" />
-            <details>
-              <summary>运行环境与用户分析</summary>
+            <section>
+              <h2>运行环境与用户分析</h2>
               <p>{{ event.packageName }} · {{ event.eventId }}</p>
               <dl class="meta-grid">
                 <div class="meta-item">
@@ -264,7 +264,7 @@ onBeforeUnmount(() => {
                 :session-id="event.sessionId"
                 :process-id="event.processId"
               />
-            </details>
+            </section>
           </section>
           <section class="panel evidence-panel">
             <div class="panel-header">
@@ -375,7 +375,7 @@ article {
 .link-button {
   margin-right: 16px;
 }
-summary {
-  cursor: pointer;
+.summary section h2 {
+  margin: 12px 0; font-size: 14px;
 }
 </style>

@@ -275,10 +275,10 @@ onBeforeUnmount(() => {
               {{ symbolicationReason(event.symbolicationReason) }}，已保留脱敏原始异常链；上传新的 mapping 可触发重试。
             </div>
 
-            <details class="panel detail-card event-context" :key="appId + eventId">
-              <summary>错误详情 · {{ formatDateTime(event.occurredAt) }} · {{ event.appVersion }} · {{ event.exceptionType || event.crashKind }}
+            <section class="panel detail-card event-context" :key="appId + eventId">
+              <h2>错误详情 · {{ formatDateTime(event.occurredAt) }} · {{ event.appVersion }} · {{ event.exceptionType || event.crashKind }}
                 <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</span>
-              </summary>
+              </h2>
               <p>App {{ event.appId }} · 包名 {{ event.packageName }}</p>
               <dl class="meta-grid">
                 <div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.occurredAt) }}</dd></div>
@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
                 :session-id="event.sessionId"
                 :process-id="event.processId"
               />
-            </details>
+            </section>
 
             <div v-if="event.diagnostics?.coreTruncation?.truncated" class="notice notice-warning">{{ event.crashKind === 'native' ? '主崩溃信息' : '主异常' }}在设备端因大小限制被裁剪，以下堆栈可能不完整。</div>
             <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="crash-detail" />

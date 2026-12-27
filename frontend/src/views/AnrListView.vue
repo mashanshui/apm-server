@@ -189,7 +189,10 @@ function share(count: number, total: number) {
                 query: { ...anrFiltersToQuery(filters), origin: listing ? 'issues' : 'overview', ...(listing ? page : {}) } }">{{ row.group.summary }}</RouterLink>
                 <div><span class="badge">{{ { temporary: '临时', formal: '正式', single: '独立事件' }[row.group.status] }}</span>
                   <small v-if="row.group.status === 'temporary'"> {{ row.appVersion }} ({{ row.versionCode }}) · {{ row.buildId || '—' }}</small></div>
-                <code>{{ row.group.fingerprint }}</code> <CopyableValue button-only label="指纹" :value="row.group.fingerprint" />
+                <div class="fingerprint-row">
+                  <code class="fingerprint" :title="row.group.fingerprint">{{ row.group.fingerprint }}</code>
+                  <CopyableValue button-only label="指纹" :value="row.group.fingerprint" />
+                </div>
               </td>
               <td>{{ formatDateTime(row.lastSeenAt) }}</td>
               <td>{{ row.eventCount }}（{{ share(row.eventCount, result.data.eventCount) }}）</td>
@@ -217,7 +220,7 @@ function share(count: number, total: number) {
 td:first-child { width: 46%; white-space: normal; overflow-wrap: anywhere; }
 .summary { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 code, small { font-size: 12px; color: #566780; }
-code { display: block; margin-top: 5px; }
+.fingerprint-row { margin-top: 5px; }
 .pagination-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pagination-bar input { width: 65px; padding: 8px; border: 1px solid #ccd5df; border-radius: 6px; }
 [aria-current="page"] { background: #0e62d0; color: white; }

@@ -17,6 +17,10 @@ it('隔离键盘与点击，保留授权全文并忽略过期回调', async () =
   const wrapper = mount(CopyableValue, { props: { value, label: '签名' } })
   /** 外层可跳转的行。 */
   const row = document.createElement('div')
+  expect(wrapper.get('button').attributes('title')).toBe(value)
+  await wrapper.get('button').trigger('mouseenter')
+  await wrapper.get('button').trigger('focus')
+  expect(wrapper.find('.full-value').exists()).toBe(false)
   row.append(wrapper.element)
   row.onclick = row.onkeydown = open
   await wrapper.get('button').trigger('keydown', { key: 'Enter' })
@@ -30,9 +34,10 @@ it('隔离键盘与点击，保留授权全文并忽略过期回调', async () =
   writeText.mockRejectedValueOnce(new Error())
   await wrapper.get('button').trigger('click')
   await flushPromises()
-  expect(wrapper.get('.fallback').text()).toBe('新值')
+  expect(wrapper.get('.full-value.fallback').text()).toBe('新值')
   await wrapper.setProps({ value: null })
   expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('.full-value').exists()).toBe(false)
   wrapper.unmount()
   vi.unstubAllGlobals()
 })

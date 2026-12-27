@@ -869,7 +869,6 @@ summary:focus-visible {
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
-.data-table td.issue-exception-cell .badge { margin-right: 6px; vertical-align: middle; }
 .data-table tbody tr { transition: background 110ms ease; }
 .data-table tbody tr:hover { background: #f6f9fe; }
 
@@ -1659,9 +1658,11 @@ summary:focus-visible {
 .analysis-table :is(td, th, button, .badge) { white-space: normal; overflow-wrap: anywhere; }
 .data-table.analysis-table :is(td, th) { padding: 11px 9px; }
 .analysis-table .fingerprint { max-width: 16ch; }
-.analysis-table .fingerprint:is(:hover, :focus-visible) {
-  max-width: 100%; white-space: normal; overflow-wrap: anywhere; overflow: visible;
-}
+.fingerprint-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fingerprint-row > * { flex-shrink: 0; }
+.fingerprint-row .fingerprint { flex: 0 1 auto; min-width: 0; max-width: 17ch; white-space: nowrap; }
+/* 复制反馈与手动复制文本可另起一行。 */
+.fingerprint-row:has([role="alert"], [role="status"]) { flex-wrap: wrap; }
 .analysis-table summary { cursor: pointer; font-weight: 600; }
 .jank-wide-table .analysis-table { table-layout: fixed; }
 .jank-wide-table .analysis-table th:first-child { width: 20%; }
@@ -2028,5 +2029,5 @@ summary:focus-visible {
 }
 
 /* 首屏保留事件概要，其余运行环境按需展开。 */
-details.event-context { margin-bottom: 12px; padding: 12px 16px; overflow-wrap: anywhere; }
-.event-context summary { cursor: pointer; color: var(--primary); font-size: 13px; line-height: 1.6; }
+.event-context { margin-bottom: 12px; padding: 12px 16px; overflow-wrap: anywhere; }
+.event-context h2 { margin: 0 0 12px; color: var(--primary); font-size: 13px; line-height: 1.6; }

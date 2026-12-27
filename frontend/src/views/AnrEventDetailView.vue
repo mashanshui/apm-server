@@ -298,12 +298,12 @@ onBeforeUnmount(() => {
         <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load" />
         <StatusMessage v-else-if="loading" kind="loading" message="正在加载 ANR 详情…" />
         <template v-else-if="event">
-          <details class="panel detail-card event-context" :key="event.metadata.eventId">
-            <summary>事件信息 · {{ formatDateTime(event.metadata.occurredAt) }} · {{ event.metadata.appVersion }} · {{ anrSourceLabel(event.anr.source) }}</summary>
+          <section class="panel detail-card event-context" :key="event.metadata.eventId">
+            <h2>事件信息 · {{ formatDateTime(event.metadata.occurredAt) }} · {{ event.metadata.appVersion }} · {{ anrSourceLabel(event.anr.source) }}</h2>
             <p>发生时间和身份来自原进程，诊断分区按实际采集状态展示。</p>
             <dl class="meta-grid"><div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.metadata.occurredAt) }}</dd></div><div class="meta-item"><dt>应用版本 / 构建</dt><dd>{{ event.metadata.appVersion }} / {{ event.metadata.buildId }}</dd></div><div class="meta-item"><dt>设备 / 系统</dt><dd>{{ event.metadata.deviceModel }} / Android {{ event.metadata.osVersion }}</dd></div><div class="meta-item"><dt>前后台</dt><dd>{{ event.anr.foreground == null ? '未知' : event.anr.foreground ? '前台' : '后台' }}</dd></div><div class="meta-item"><dt>消息时间差</dt><dd>{{ event.anr.messageWhenMillis == null ? '—' : `${event.anr.messageWhenMillis} ms` }}</dd></div><div class="meta-item"><dt>队首消息</dt><dd>{{ event.anr.message ?? '—' }}</dd></div></dl>
             <EventIdentityFields :app-id="appId" :occurred-at="event.metadata.occurredAt" :key="event.metadata.eventId" :anonymous-device-id="event.metadata.anonymousDeviceId" :session-id="event.metadata.sessionId" :process-id="event.metadata.processId" />
-          </details>
+          </section>
           <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="anr-detail" />
           <AnrStackPanel v-show="activeTab === 'main'" :key="`${event.metadata.eventId}-main`" id="anr-detail-panel-main" role="tabpanel" aria-labelledby="anr-detail-tab-main" tabindex="0" title="主线程 Java 栈" :event-id="event.metadata.eventId" :raw="event.anr.mainThreadStack" :truncated="event.anr.mainThreadStackTruncated" :view="event.mainThreadJava" />
           <AnrDispatchTimelinePanel v-show="activeTab === 'dispatch'" :key="`${event.metadata.eventId}-dispatch`" id="anr-detail-panel-dispatch" role="tabpanel" aria-labelledby="anr-detail-tab-dispatch" tabindex="0" :active="activeTab === 'dispatch'" :timeline="event.anr.dispatchTimeline" :message="event.anr.message" :message-when-millis="event.anr.messageWhenMillis" />
@@ -332,7 +332,6 @@ onBeforeUnmount(() => {
   border: 0; border-top: 1px solid #edf0f5; background: white; color: #53667f; overflow-wrap: anywhere; }
 .report strong { font-size: 14px; color: #1e334e; }
 .report code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
-.report:is(:hover, :focus-visible) code { white-space: normal; overflow-wrap: anywhere; }
 .report:hover { background: #f6f9fc; }
 .report[aria-pressed=true] { box-shadow: inset 3px 0 #0e62d0; background: #eaf3ff; color: #17549f; }
 .diagnosis { min-width: 0; overflow-wrap: anywhere; }
