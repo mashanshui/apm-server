@@ -6,7 +6,7 @@ import type { MemoryLeakReportDetail } from '../types/memoryLeak'
 import { readMemorySource, saveMemorySource } from '../utils/memorySource'
 import CopyableValue from '../components/CopyableValue.vue'
 import MemoryTimelineButton from '../components/MemoryTimelineButton.vue'
-import { memoryReason } from '../utils/memoryLeakReport'
+import { isTrackedMemoryLeakReason, memoryReason } from '../utils/memoryLeakReport'
 import MemoryReportContent from '../components/MemoryReportContent.vue'
 import MemoryComparison from '../components/MemoryComparison.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
@@ -122,7 +122,7 @@ async function readReport(id: string, compare = false) {
   const expected = signature.value
   await region.run(signal => logged(compare ? '对比' : '正文', async () => {
     const report = await memoryLeakApi.report(appId.value, id, signal)
-    if (report.eventId !== id || !report.paths.some(path => path.signature === expected)) {
+    if (report.eventId !== id || !report.paths.some(path => path.signature === expected && isTrackedMemoryLeakReason(path.leakReason))) {
       throw new ApiError({ status: 409, message: '报告与当前问题签名不匹配' })
     }
     return report
@@ -151,7 +151,14 @@ function choose(id: string) {
     return
   }
   if (id === selected.value) return
-  void router.push({ query: { ...route.query, originEventId: undefined, returnEvent: returnEvent.value || undefined, eventId: id } })
+  // 解除固定时沿用同组列表的实际条件，旧链接里的冲突筛选仅供返回原报告使用。
+  if (origin.value) {
+    void router.push({ query: { ...memoryLeakFiltersToQuery(filters.value), reportPage: String(reportPage.value),
+      entry: source.value.deviceExpired ? route.query.entry : saveMemorySource(entry.value, appId.value, ''),
+      returnEvent: returnEvent.value, eventId: id } })
+    return
+  }
+  void router.push({ query: { ...route.query, eventId: id } })
 }
 /** 只对本页成员发起请求。 */
 function selectMember() {
@@ -192,7 +199,9 @@ async function restore() {
     const window = keep ? { from: next.from, to: next.to } : {
       from: new Date(Math.max(0,time - 86400000)).toISOString(), to: new Date(time + 86400000).toISOString() }
     if (!keep) {
-      void router.replace({ query: { ...route.query, ...window } })
+      // 旧链接可能没有来源快照，覆盖时间窗前先保存原报告的返回条件。
+      void router.replace({ query: { ...route.query, ...window,
+        entry: route.query.entry || saveMemorySource(route.query, appId.value) } })
       return
     }
     filters.value = parseMemoryLeakFilters({ ...window, trendMetric: route.query.trendMetric })

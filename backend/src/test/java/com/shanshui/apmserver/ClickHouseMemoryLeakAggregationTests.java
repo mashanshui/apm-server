@@ -34,7 +34,7 @@ class ClickHouseMemoryLeakAggregationTests {
         InMemoryMemoryLeakReportRepository reference=new InMemoryMemoryLeakReportRepository(new StorageProperties());
         // 同事件同 signature 重复、跨设备、跨版本、同时间及空报告都与参考逐字段比较。
         for (int index=1;index<=3;index++) {
-            List<MemoryLeakPath> paths=index==1?List.of(path("A","first"),path("A","duplicate"),path("B","B")):List.of(path("A","latest-"+index));
+            List<MemoryLeakPath> paths=index==1?List.of(path("A","first"),path("A","duplicate"),path("B","B"),path("array","array","Primitive Array Size Over Threshold")):List.of(path("A","latest-"+index));
             MemoryLeakReport report=report(APP,index,"v"+index,index<3?"d1":"d2",paths);
             appendRaw(client,report); reference.append(report);
             if(index==1) appendRaw(client,report);
@@ -43,6 +43,9 @@ class ClickHouseMemoryLeakAggregationTests {
         // 空引用链报告必须参与应用级列表，并与内存参考结果一致。
         MemoryLeakReport emptyReport = report(APP,5,"empty","d3",List.of());
         appendRaw(client,emptyReport); reference.append(emptyReport);
+        // 另一设备仅含大图，复用 A 签名以验证原因和签名必须命中同一路径。
+        MemoryLeakReport bitmap = report(APP,6,"bitmap","d5",List.of(path("A","bitmap","Bitmap Size Over Threshold")));
+        appendRaw(client,bitmap); reference.append(bitmap);
         for(int index=10;index<140;index++) {
             MemoryLeakReport report=report(APP,index,"v"+index,"d"+(index%4),List.of(path("S"+index,"full-chain")));
             appendRaw(client,report); reference.append(report);
@@ -66,20 +69,32 @@ class ClickHouseMemoryLeakAggregationTests {
                 assertEquals(referencePage.items(),actual.items()); assertEquals(referencePage.total(),actual.total());
                 assertEquals(referencePage.totalOccurrences(),actual.totalOccurrences()); assertEquals(referencePage.totalAffectedDevices(),actual.totalAffectedDevices());
             }
+        // SQL 与参考仓储同时验证混合路径、同签名异原因和全量搜索。
+        for (var service : List.of(query, expected)) {
+            assertEquals(3, service.reports(filter("A", null), 1, 20, true).total());
+            assertEquals(4, service.reports(filter("A", null), 1, 20).total());
+            assertEquals(0, service.reports(filter("array", null), 1, 20, true).total());
+            assertEquals(1, service.reports(filter("array", "Primitive Array"), 1, 20).total());
+            assertEquals(1, service.reports(filter(null, "Bitmap"), 1, 20).total());
+            assertEquals(0, service.issues(filter(null, "Threshold"),1,20,"occurrences","desc").total());
+            assertEquals(137, service.trend(filter(null,null),"hour").points().getFirst().occurrenceCount());
+        }
         var a=query.issues(filter("A",null),1,1,"occurrences","desc");
         assertEquals(3,a.totalOccurrences()); assertEquals(3,a.items().getFirst().versions().size());
         assertEquals(expected.issues(filter("A",null),1,1,"occurrences","desc").items(),a.items());
         // 重复路径及重复物理行只算一份报告；同时间按事件 ID 字符串升序。
         for (int page : List.of(1, 2, 3, 4, Integer.MAX_VALUE)) {
-            var actualPage = query.reports(filter("A", null), page, 1);
-            var referencePage = expected.reports(filter("A", null), page, 1);
+            var actualPage = query.reports(filter("A", null), page, 1, true);
+            var referencePage = expected.reports(filter("A", null), page, 1, true);
             assertEquals(3, actualPage.total());
             assertEquals(referencePage.items(), actualPage.items());
         }
         assertEquals(UUID.fromString("00000000-0000-4000-8000-000000000001"),
                 query.reports(filter("A", null), 1, 1).items().getFirst().eventId());
-        assertTrue(query.reports(filter("A", null), 4, 1).items().isEmpty());
-        assertTrue(query.reports(filter("A", "B"), 1, 20).items().isEmpty());
+        assertTrue(query.reports(filter("A", null), 4, 1, true).items().isEmpty());
+        // 关键词 B 仅在同签名的大图原因中命中，不能跨路径命中组件 B。
+        assertEquals(1, query.reports(filter("A", "B"), 1, 20).total());
+        assertTrue(query.reports(filter("A", "B"), 1, 20, true).items().isEmpty());
         assertEquals(expected.reports(filter("A%_\\'[]", "'"), 1, 20).items(),
                 query.reports(filter("A%_\\'[]", "'"), 1, 20).items());
         assertEquals(firstByUuid.eventId(), query.reports(filter("UUID-ORDER", null), 1, 1).items().getFirst().eventId());
@@ -124,7 +139,7 @@ class ClickHouseMemoryLeakAggregationTests {
         }
         assertEquals(30000,query.trend(filter(null,null),"hour").points().getFirst().occurrenceCount());
         // 对报告列表单独记录主键计划和实际扫描量，验证相同预算在该入口生效。
-        String reportSql = ClickHouseMemoryLeakQuerySql.reports(filter("A", null), 1, 20);
+        String reportSql = ClickHouseMemoryLeakQuerySql.reports(filter("A", null), 1, 20, true);
         // 外层两个标量子查询会在 EXPLAIN 时被折叠；分别检查相同 CTE 的计数和当前页读表计划。
         String cte = reportSql.substring(0, reportSql.indexOf("SELECT (SELECT count() FROM ids) AS total"));
         String pageSql = reportSql.substring(reportSql.indexOf("FROM (SELECT event_id,event_time") + "FROM (".length(),
@@ -134,13 +149,13 @@ class ClickHouseMemoryLeakAggregationTests {
         Files.createDirectories(Path.of("build/query-evidence"));
         Files.writeString(Path.of("build/query-evidence/memory-report-list-plan.txt"), reportPlan);
         assertTrue(reportPlan.contains("PrimaryKey") && reportPlan.contains("app_id"), reportPlan);
-        var reportPage = query.reports(filter("A", null), 1, 20);
+        var reportPage = query.reports(filter("A", null), 1, 20, true);
         assertEquals(10000, reportPage.total());
         assertEquals(20, reportPage.items().size());
         QueryProperties reportLimit = new QueryProperties(); reportLimit.setMaxRowsToRead(1);
         MemoryLeakQueryService limitedReports = new MemoryLeakQueryService(new ClickHouseMemoryLeakReportRepository(client, mapper, reportLimit));
         assertEquals("QUERY_RESOURCE_LIMIT", assertThrows(QueryValidationException.class,
-                () -> limitedReports.reports(filter("A", null), 1, 20)).getCode());
+                () -> limitedReports.reports(filter("A", null), 1, 20, true)).getCode());
         // 无路径筛选的应用列表也必须走应用主键并遵守相同查询预算。
         String allReportSql = ClickHouseMemoryLeakQuerySql.reports(filter(null, null), 1, 20);
         String allCountSql = allReportSql.substring(allReportSql.indexOf("(SELECT count()") + 1,
@@ -177,7 +192,9 @@ class ClickHouseMemoryLeakAggregationTests {
         assertThrows(EventStoreUnavailableException.class,()->query.issues(filter(null,null),1,20,"occurrences","desc"));
     }
     /** 构造一条完整引用链，字段全部为合成值。 */
-    private MemoryLeakPath path(String signature,String reference) { return new MemoryLeakPath(signature,"root","reason",1,List.of(new MemoryLeakPathNode("root","static","Root"),new MemoryLeakPathNode(reference,"instance","Class")),""); }
+    private MemoryLeakPath path(String signature,String reference) { return path(signature, reference, "B".equals(signature) ? "Fragment Leak" : "Activity Leak"); }
+    /** 构造指定原因的路径，便于混合模拟组件与阈值告警。 */
+    private MemoryLeakPath path(String signature, String reference, String reason) { return new MemoryLeakPath(signature,"root",reason,1,List.of(new MemoryLeakPathNode("root","static","Root"),new MemoryLeakPathNode(reference,"instance","Class")),""); }
     /** 同一时间的最新路径以事件 UUID 升序选择。 */
     private MemoryLeakReport report(UUID app,int index,String version,String device,List<MemoryLeakPath> paths) {
         return new MemoryLeakReport(app,UUID.fromString("00000000-0000-4000-8000-"+String.format("%012d",index)),FROM,FROM.plusSeconds(index),"synthetic",version,1,device,null,"p",null,null,"production","official","Pixel","s","m",30,"test",mapper.readTree("{}"),paths,"0".repeat(64),null,null,0);

@@ -49,6 +49,8 @@ describe('内存概述', () => {
     route.query.appVersion = '  '+common.appVersion+' '
     const view = render()
     await flushPromises()
+    expect(view.text()).toContain('仅统计 Activity Leak 和 Fragment Leak')
+    expect(view.text()).toContain('「全部报告」')
     for (const request of [api.summary,api.issues,api.leaks,api.trend]) {
       expect(request).toHaveBeenCalledTimes(1)
       expect(request.mock.calls[0].at(-2)).toMatchObject(common)

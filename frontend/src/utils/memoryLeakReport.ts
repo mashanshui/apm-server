@@ -1,3 +1,8 @@
+/** 仅精确匹配后端计入泄漏问题的两种 KOOM 原因。 */
+export function isTrackedMemoryLeakReason(reason: unknown): boolean {
+  return reason === 'Activity Leak' || reason === 'Fragment Leak'
+}
+
 /** 一个线程名称前缀及属于它的完整线程名。 */
 export interface MemoryLeakThreadGroup {
   /** 去掉尾部编号后的名称。 */ name: string

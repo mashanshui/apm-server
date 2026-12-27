@@ -48,6 +48,7 @@ class MemoryLeakDeviceHttpTests extends AppIngestApiTestSupport {
             var stored = repository.findByEventId(appId(), eventId).orElseThrow();
             assertThat(stored.dumpReason()).isEqualTo("activity_retained");
             assertThat(stored.paths()).anySatisfy(path -> {
+                assertThat(path.tracksIssue()).isTrue();
                 assertThat(path.leakReason()).isEqualTo("Activity Leak");
                 assertThat(path.gcRoot()).isNotBlank();
                 assertThat(path.path().toString()).contains("TestMemoryLeakActivity");

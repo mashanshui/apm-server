@@ -77,7 +77,7 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
     public MemoryLeakReportsResponse reports(UUID appId, Map<String, String> query) {
         validateNames(query.keySet(), ALL_REPORTS);
         // 两种列表共享时间、维度和分页校验。
-        return reportPage(filter(appId, query), query);
+        return reportPage(filter(appId, query), query, false);
     }
 
     /** 校验公共筛选、路径签名及报告分页。 */
@@ -91,17 +91,17 @@ public class MemoryLeakQueryFacade implements MemoryLeakQueries {
         // 将路径签名加入内部筛选，不允许调用者覆盖。
         Map<String, String> effectiveQuery = new HashMap<>(query);
         effectiveQuery.put("signature", signature);
-        return reportPage(filter(appId, effectiveQuery), query);
+        return reportPage(filter(appId, effectiveQuery), query, true);
     }
 
     /** 校验分页上限并将已验证的筛选交给查询服务。 */
-    private MemoryLeakReportsResponse reportPage(MemoryLeakQueryFilter filter, Map<String, String> query) {
+    private MemoryLeakReportsResponse reportPage(MemoryLeakQueryFilter filter, Map<String, String> query, boolean issuesOnly) {
         // 分页参数在调用仓储前完成边界校验。
         int page = positive(query, "page", 1);
         // 每页最多读取 100 条标量报告。
         int pageSize = positive(query, "pageSize", 20);
         if (pageSize > 100) throw invalid("pageSize 最大为 100");
-        return queryService.reports(filter, page, pageSize);
+        return queryService.reports(filter, page, pageSize, issuesOnly);
     }
 
     /** 使用标准 UUID 文本查询当前应用内的报告。 */

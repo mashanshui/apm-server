@@ -16,7 +16,7 @@ function report() {
     packageName: 'com.example', appVersion: '1.0', versionCode: 1, anonymousDeviceId: 'device', processName: 'main',
     sessionId: 'session-1' as string | null, processId: 'process-1' as string | null,
     buildId: null, environment: null, channel: null, deviceModel: 'Pixel', scene: 'Home', manufacturer: 'Example', sdkInt: 34,
-    dumpReason: 'reason_thread_oom', paths: [{ signature: 'sig-a', gcRoot: 'Thread', leakReason: 'large array', instanceCount: 1,
+    dumpReason: 'reason_thread_oom', paths: [{ signature: 'sig-a', gcRoot: 'Thread', leakReason: 'Activity Leak', instanceCount: 1,
       path: [{ reference: 'com.example.Widget', referenceType: 'instance' }] }],
     report: { runningInfo: { dumpReason: 'reason_thread_oom', threadCount: '721', pss: '69.04785mb', threadList: ['Thread-2,Thread-3'] },
       leakObjects: [{ className: 'android.graphics.Bitmap', objectId: '123', size: '2073600', extDetail: '1920 x 1080' }],
@@ -35,6 +35,32 @@ describe('MemoryLeakReportDetailView', () => {
     vi.resetAllMocks()
     route.query = { issueSignature: 'sig-a', reportPage: '2', page: '3' }
     api.report.mockResolvedValue(report())
+  })
+
+  it('保留全部路径的原始顺序，仅允许组件泄漏固定来源报告', async () => {
+    /** 混合报告中间的数组路径仍可展开。 */
+    const value = report()
+    value.paths = ['Activity Leak', 'Primitive Array Size Over Threshold', 'Fragment Leak'].map(
+      (leakReason, index) => ({ ...value.paths[0], signature: 'path-' + index, leakReason }))
+    api.report.mockResolvedValue(value)
+    /** 检查每条路径自己的提示和导航目标。 */
+    const view = render()
+    await flushPromises()
+    /** 折叠态同样显示不纳入统计的说明。 */
+    const paths = view.findAll('.report-path')
+    expect(paths).toHaveLength(3)
+    paths.forEach((path, index) => {
+      expect(path.get('summary').text()).toContain(value.paths[index].leakReason)
+      expect(path.text()).toContain('引用链节点')
+      expect(path.text().includes('不计入泄漏问题统计')).toBe(index === 1)
+      expect(path.find('.issue-link').exists()).toBe(index !== 1)
+    })
+    /** 两个可跳转入口都必须携带原始事件。 */
+    const links = view.findAllComponents(RouterLinkStub).filter(link => link.text() === '查看问题详情')
+    expect(links.map(link => link.props('to'))).toEqual([0, 2].map(index => expect.objectContaining({
+      params: { appId: 'app-1', signature: 'path-' + index },
+      query: expect.objectContaining({ originEventId: 'event-1' }),
+    })))
   })
 
   it('线程触发时展开线程分组并突出线程数，Bitmap 保留 SDK 原值', async () => {
@@ -118,6 +144,20 @@ describe('MemoryLeakReportDetailView', () => {
     const back = wrapper.findAllComponents(RouterLinkStub).find((link) => link.text() === '返回内存报告列表')
     expect(back?.props('to')).toEqual({ name: 'memory-leak-reports', params: { appId: 'app-1' },
       query: { signature: 'filter-signature', dumpReason: 'manual', page: '4', pageSize: '50' } })
+  })
+
+  it('旧链接的来源签名只能指向本报告中对应的组件泄漏', async () => {
+    /** 另一条可追踪路径不能让大图签名通过校验。 */
+    const value = report()
+    value.paths.push({ ...value.paths[0], signature: 'bitmap', leakReason: 'Bitmap Size Over Threshold' })
+    route.query = { issueSignature: 'bitmap', fromReportList: '1', keyword: 'Bitmap', page: '4' }
+    api.report.mockResolvedValue(value)
+    /** 面包屑及返回按钮均应回到原列表。 */
+    const view = render()
+    await flushPromises()
+    expect(view.text()).toContain('返回内存报告列表')
+    expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).not.toContainEqual(
+      expect.objectContaining({ params: { appId: 'app-1', signature: 'bitmap' } }))
   })
 
   /** 同时存在两个来源标记时，问题详情的来源优先。 */

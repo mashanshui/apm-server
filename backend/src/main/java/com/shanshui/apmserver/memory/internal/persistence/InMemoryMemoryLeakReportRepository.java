@@ -49,12 +49,13 @@ public class InMemoryMemoryLeakReportRepository implements MemoryLeakReportRepos
         return new com.shanshui.apmserver.memory.internal.application.MemoryLeakReferenceQueries(findAll(filter)).issues(filter,page,size,sort,order);
     }
     /** 仅在内存验证模式计算报告页，并在同一条路径上同时匹配签名与关键词。 */
-    @Override public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int size) {
+    @Override public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int size, boolean issuesOnly) {
         // 无路径筛选时保留空引用链报告；有筛选时要求同一条路径同时匹配。
         List<MemoryLeakReport> matched = findAll(filter).stream()
-                .filter(report -> (filter.signature() == null && filter.keyword() == null)
+                .filter(report -> (!issuesOnly && filter.signature() == null && filter.keyword() == null)
                         || report.paths().stream().anyMatch(path ->
-                        (filter.signature() == null || filter.signature().equals(path.signature()))
+                        (!issuesOnly || path.tracksIssue())
+                                && (filter.signature() == null || filter.signature().equals(path.signature()))
                                 && (filter.keyword() == null || keyword(filter.keyword(), path))))
                 .sorted(Comparator.comparing(MemoryLeakReport::occurredAt).reversed()
                         .thenComparing(InMemoryMemoryLeakReportRepository::compareEventIds))

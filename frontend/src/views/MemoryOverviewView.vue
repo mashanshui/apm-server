@@ -161,6 +161,7 @@ function stats(key: MemoryMetric) {
           <p v-else>{{ peaks.loading.value ? '正在加载…' : '暂无有效运行' }}</p>
         </section>
         <section class="panel jank-region"><h2>疑似泄漏 · 发生趋势（UTC）</h2>
+          <p>问题和趋势仅统计 Activity Leak 和 Fragment Leak。大数组、大图等记录可在「全部报告」查看。</p>
           <StatusMessage v-if="leaks.error.value" kind="error" :message="leaks.error.value" @retry="load('leaks')" />
           <MemoryLeakTrendChart v-else-if="leaks.data.value?.points.some(p => p.occurrenceCount != null)" :points="leaks.data.value.points" metric="occurrences" />
           <p v-else>{{ leaks.loading.value ? '正在加载…' : '暂无发生记录' }}</p>

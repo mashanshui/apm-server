@@ -3,7 +3,7 @@ import { mount, RouterLinkStub } from '@vue/test-utils'
 import MemoryLeakIssueTable from './MemoryLeakIssueTable.vue'
 
 const issue = {
-  signature: 'sig-<x>', leakClass: 'com.example.<Activity>', leakReason: 'large array', gcRoot: 'thread <main>',
+  signature: 'sig-<x>', leakClass: 'com.example.<Activity>', leakReason: 'Activity Leak', gcRoot: 'thread <main>',
   path: [{ reference: 'owner<one>', referenceType: 'field', declaredClass: 'Holder' }, { reference: 'array[0]', referenceType: 'array' }],
   lastOccurredAt: '2026-01-01T00:00:00Z', occurrences: 3, occurrenceRatio: 0.75, affectedDevices: 2, deviceRatio: 1, versions: ['1.0.0'],
 }
@@ -20,5 +20,9 @@ describe('MemoryLeakIssueTable', () => {
     expect(wrapper.text()).toContain('owner<one>')
     expect(wrapper.text()).toContain('array[0]')
     expect(wrapper.findAll('.memory-leak-expanded-row')).toHaveLength(1)
+    await wrapper.find('.memory-leak-path-cell .link-button').trigger('click')
+    expect(wrapper.find('.memory-leak-expanded-row').exists()).toBe(false)
+    expect(wrapper.emitted('previous')).toBeUndefined()
+    expect(wrapper.emitted('next')).toBeUndefined()
   })
 })

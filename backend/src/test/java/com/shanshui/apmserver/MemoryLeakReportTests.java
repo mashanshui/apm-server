@@ -68,6 +68,11 @@ class MemoryLeakReportTests {
                 objectMapper.readTree(reportJson("[\"A\"]", "[]", "[]")), Instant.EPOCH.plusSeconds(60)));
         repository.append(parser.parse(APP_ID, objectMapper.readTree(metadata("e3", "d2")),
                 objectMapper.readTree(reportJson("[\"A\"]", "[]", "[]")), Instant.EPOCH.plusSeconds(120)));
+        // 同签名的阈值告警与近似文案不得改变问题次数或设备分母。
+        for (String reason : List.of("activity leak", "Activity Leak ", "Fragment Leak extra", "Object Array Size Over Threshold")) {
+            repository.append(parser.parse(APP_ID, objectMapper.readTree(metadata(reason, "d3")),
+                    objectMapper.readTree(reportJson("[A]", "[]", "[]").replace("Activity Leak", reason)), Instant.EPOCH));
+        }
         MemoryLeakQueryFilter filter = new MemoryLeakQueryFilter(APP_ID, Instant.EPOCH.minusSeconds(1), Instant.EPOCH.plusSeconds(600),
                 null, null, null, null, null, null, null, null, null, null);
         MemoryLeakIssuesResponse response = new MemoryLeakQueryService(repository).issues(filter, 1, 1, "occurrences", "desc");
@@ -214,7 +219,7 @@ class MemoryLeakReportTests {
             String[] signatures = paths.replace("[", "").replace("]", "").replace("\"", "").split(",");
             for (int i = 0; i < signatures.length; i++) {
                 if (i > 0) value.append(',');
-                value.append("{\"signature\":\"").append(signatures[i]).append("\",\"gcRoot\":\"root\",\"leakReason\":\"reason\",\"instanceCount\":1,\"path\":[{\"reference\":\"").append(signatures[i]).append("\",\"referenceType\":\"instance\"}]}");
+                value.append("{\"signature\":\"").append(signatures[i]).append("\",\"gcRoot\":\"root\",\"leakReason\":\"Activity Leak\",\"instanceCount\":1,\"path\":[{\"reference\":\"").append(signatures[i]).append("\",\"referenceType\":\"instance\"}]}");
             }
             gcPaths = value.append(']').toString();
         }

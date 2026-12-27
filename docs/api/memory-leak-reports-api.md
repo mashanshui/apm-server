@@ -74,7 +74,7 @@ curl -X POST "https://example.invalid/ingest/v1/memory-reports" \
 }
 ```
 
-`status` 为 `accepted` 或相同内容重试时的 `duplicate`；`issueCount` 是该报告去重后的 `signature` 数量；`attachmentStatus` 只表示可选 HPROF 是否已经保存，为 `absent` 或 `stored`。服务端先保存声明的 HPROF，再保存报告事实，成功响应不会表示 HPROF 已经解析。
+`status` 为 `accepted` 或相同内容重试时的 `duplicate`；`issueCount` 是该报告去重后的全部 `signature` 数量（上报接收与持久化不按 `leakReason` 裁剪路径，后续问题与趋势查询再按受追踪类型过滤）；`attachmentStatus` 只表示可选 HPROF 是否已经保存，为 `absent` 或 `stored`。服务端先保存声明的 HPROF，再保存报告事实，成功响应不会表示 HPROF 已经解析。
 
 ### 错误与重试
 
@@ -106,10 +106,10 @@ GET /api/v1/apps/{appId}/memory-leaks/issues
 
 问题端点还支持 `page`（默认 1，合法范围 1～2147483647，超出返回 400）、`pageSize`（默认 20，最大 100）、`sort=occurrences|affectedDevices|lastOccurredAt` 和 `order=asc|desc`。默认按发生次数降序，并以 signature 稳定排序。
 
-响应包含 `total`、`totalOccurrences`、`totalAffectedDevices`、`dataSource` 和 `items`。每项包含 signature、最新报告的 `leakClass`/`leakReason`/`gcRoot`/完整 `path`、最近发生时间、发生次数及占比、影响设备数及占比和去重版本集合。发生次数按 `(eventId, signature)` 计一次，`instanceCount` 不加权；空 `gcPaths` 报告会保存但不进入问题统计。
+响应包含 `total`、`totalOccurrences`、`totalAffectedDevices`、`dataSource` 和 `items`。每项包含 signature、最新报告的 `leakClass`/`leakReason`/`gcRoot`/完整 `path`、最近发生时间、发生次数及占比、影响设备数及占比和去重版本集合。发生次数按 `(eventId, signature)` 计一次，`instanceCount` 不加权；仅 `leakReason` 精确等于 `Activity Leak` 或 `Fragment Leak`（大小写敏感）的路径计入泄漏问题、占比分母与趋势统计，空 `gcPaths` 报告或仅含其他 `leakReason`（如 `Primitive Array Size Over Threshold`、`Object Array Size Over Threshold`、`Bitmap Size Over Threshold`）的报告会完整保存但不进入泄漏问题统计。
 
 
-2026-10-04 查询已下推至 ClickHouse `FINAL` 报告事实：先展开 `gc_paths_json`、筛选匹配路径并按每报告每 signature 去重，再聚合、排序和分页；不读取 `report_json`。一条查询返回全范围分母和当前页，超过末页仍保留总计并返回空 items；偏移使用 long。最大 occurredAt 相同的报告按 eventId 字符串升序选完整代表路径，版本集合按字符串升序去重；引用链/版本不会截断。
+2026-10-04 查询已下推至 ClickHouse `FINAL` 报告事实：先展开 `gc_paths_json`、限定 `leakReason IN ('Activity Leak','Fragment Leak')` 并按筛选条件匹配路径后按每报告每 signature 去重，再聚合、排序和分页；不读取 `report_json`。一条查询返回全范围分母和当前页，超过末页仍保留总计并返回空 items；偏移使用 long。最大 occurredAt 相同的报告按 eventId 字符串升序选完整代表路径，版本集合按字符串升序去重；引用链/版本不会截断。
 
 keyword 使用大小写敏感字面子串，单引号、反斜杠、百分号、下划线和方括号没有通配符或 SQL 含义。报告维度和路径筛选均先于分母计算。服务端复用默认 2000 ms、扫描 500 万行/512 MiB、数据库内存 256 MiB、正文 8 MiB 的预算，无需客户端传入新参数。超时返回 `408 QUERY_TIMEOUT`，超限返回 `422 QUERY_RESOURCE_LIMIT`，存储错误返回可重试 `503 EVENT_STORE_UNAVAILABLE`；完整路径或 versions 超限也明确失败。万份报告合成证据见[查询验收](../../backend/docs/knowledge-base/backend-api-query-validation.md)。
 
@@ -119,7 +119,7 @@ keyword 使用大小写敏感字面子串，单引号、反斜杠、百分号、
 GET /api/v1/apps/{appId}/memory-leaks/trend?interval=5m|hour|day
 ```
 
-趋势只接受公共筛选和 `interval`，最多返回 2000 个 UTC 桶；空桶返回零。每个点包含 `bucketStart`、`occurrenceCount` 和 `affectedDeviceCount`。不同桶的设备数不能相加作为总设备数。
+趋势只接受公共筛选和 `interval`，沿用与问题列表相同的路径口径（仅统计 `leakReason` 精确等于 `Activity Leak` 或 `Fragment Leak` 的路径），最多返回 2000 个 UTC 桶；空桶返回零。每个点包含 `bucketStart`、`occurrenceCount` 和 `affectedDeviceCount`。不同桶的设备数不能相加作为总设备数。
 
 ## 报告列表
 
@@ -130,7 +130,7 @@ GET /api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports
 
 应用级列表接受问题列表的公共筛选以及 `page`、`pageSize`；问题下的列表由路径提供 `signature`，查询参数不得重复提供该字段。两者默认 `page=1`、`pageSize=20`，页码最大 2147483647、每页最大 100；不接受问题列表的 `sort`、`order`。报告按 `occurredAt` 降序、相同时按 `eventId` 的 UUID 顺序升序。超过末页返回空 `items` 并保留总数。
 
-应用级列表未指定 `signature` 和 `keyword` 时包含没有引用链的报告；指定任一项时只返回有匹配路径的报告。问题列表只返回含该签名的报告；同一报告含多条匹配路径时只返回一次。`keyword` 与其他公共筛选继续沿用问题列表的匹配规则。
+应用级列表不按 `Activity Leak`/`Fragment Leak` 过滤报告或路径：未指定 `signature` 和 `keyword` 时包含无引用链及全部类型的报告；指定任一项时在报告的全部路径上匹配，支持按大数组、大图等非组件泄漏路径的 `signature`/`keyword` 检索。问题下的报告列表仅返回存在匹配该 `signature` 且 `leakReason` 精确等于 `Activity Leak` 或 `Fragment Leak` 路径的报告，仅对应其他 `leakReason` 的签名返回空 `items` 与 `total=0`；同一报告含多条匹配路径时只返回一次。`keyword` 与其他公共筛选继续沿用问题列表的匹配规则。
 
 两个端点的响应包含 `appId`、时间范围 `from`/`to`、`total`、`page`、`pageSize`、`items`、`status`（`ok` 或 `no_data`）和 `dataSource`。列表项只含以下标量字段，缺失值为 `null`：
 
@@ -152,7 +152,7 @@ GET /api/v1/apps/{appId}/memory-leaks/issues/{signature}/reports
 GET /api/v1/apps/{appId}/memory-leaks/reports/{eventId}
 ```
 
-详情按应用和事件 ID 查询，返回列表项字段以及 `receivedAt`、`packageName`、`sessionId`、`processId`、`buildId`、`environment`、`channel`、`paths` 和 `report`。`paths` 按报告原顺序包含 `signature`、`gcRoot`、`leakReason`、`instanceCount` 和 `path`；`report` 是保留未知字段的已接收 JSON 对象，无引用链时 `paths` 为空数组。详情不返回附件路径、摘要、大小或下载入口。
+详情按应用和事件 ID 查询，返回列表项字段以及 `receivedAt`、`packageName`、`sessionId`、`processId`、`buildId`、`environment`、`channel`、`paths` 和 `report`。`paths` 按报告原顺序完整返回所有已解析路径（不按 `leakReason` 隐藏大数组、大图等路径），每项包含 `signature`、`gcRoot`、`leakReason`、`instanceCount` 和 `path`；`report` 是保留未知字段的已接收 JSON 对象，无引用链时 `paths` 为空数组。详情不返回附件路径、摘要、大小或下载入口。
 
 `anonymousDeviceId`、`sessionId`、`processId` 分别用于展示设备 ID、启动 ID 和进程 ID；进程名由 `processName` 单独提供。`processId` 是 SDK 的进程实例 UUID，而非系统 PID。历史记录缺失 `processId` 时返回 `null`，不会从 `sessionId` 补造。
 

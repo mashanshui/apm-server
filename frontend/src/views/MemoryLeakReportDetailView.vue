@@ -8,6 +8,7 @@ import MemoryReportContent from '../components/MemoryReportContent.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { createJankQueryRegion } from '../composables/useJankQuery'
 import type { MemoryLeakReportDetail } from '../types/memoryLeak'
+import { isTrackedMemoryLeakReason } from '../utils/memoryLeakReport'
 import { formatDateTime } from '../utils/format'
 
 /** 当前路由。 */
@@ -22,7 +23,10 @@ const detail = createJankQueryRegion<MemoryLeakReportDetail>()
 const sourceSignature = computed(() => {
   /** 从路由查询中取得来源签名。 */
   const value = route.query.issueSignature
-  return Array.isArray(value) ? value[0] : value
+  /** 旧链接可能指向已排除的阈值告警，只恢复当前报告中有效的问题入口。 */
+  const signature = Array.isArray(value) ? value[0] : value
+  return signature && detail.data.value?.paths.some(path =>
+    path.signature === signature && isTrackedMemoryLeakReason(path.leakReason)) ? signature : undefined
 })
 /** 应用报告列表使用独立来源标记。 */
 const fromReportList = computed(() => {

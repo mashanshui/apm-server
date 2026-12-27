@@ -63,7 +63,7 @@ class MemoryLeakSignatureHttpTests extends AppIngestApiTestSupport {
     /** 构造一份只含合成标量和单路径的报告。 */
     private MemoryLeakReport report(String signature, UUID eventId) {
         Instant now = Instant.now();
-        MemoryLeakPath path = new MemoryLeakPath(signature, "root", "reason", 1,
+        MemoryLeakPath path = new MemoryLeakPath(signature, "root", "Fragment Leak", 1,
                 List.of(new MemoryLeakPathNode("com.example.Leak", "instance", null)), "hash");
         return new MemoryLeakReport(appId(), eventId, now, now, "com.example.signature", "1.0", 1,
                 "device", null, "main", null, null, null, null, null, null, null, null, null,

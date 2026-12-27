@@ -1,11 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { groupMemoryLeakThreads, highlightedMemoryLeakMetrics, parseMemoryLeakNumber } from './memoryLeakReport'
+import { groupMemoryLeakThreads, highlightedMemoryLeakMetrics, isTrackedMemoryLeakReason, parseMemoryLeakNumber } from './memoryLeakReport'
 
 /** 本机真实报告路径由测试环境提供，不将设备数据纳入仓库。 */
 const fixturePath = process.env.KOOM_REPORT_FIXTURE
 
 describe('memoryLeakReport', () => {
+  it('只接受两种组件泄漏原因的完整原文', () => {
+    expect(isTrackedMemoryLeakReason('Activity Leak')).toBe(true)
+    expect(isTrackedMemoryLeakReason('Fragment Leak')).toBe(true)
+    for (const reason of ['activity leak', 'Fragment', 'Fragment Leak ', 'Custom Activity Leak',
+      'Activity Leak, 4096', 'Bitmap Size Over Threshold, 4096', 'Primitive Array Size Over Threshold', null, undefined]) {
+      expect(isTrackedMemoryLeakReason(reason)).toBe(false)
+    }
+  })
+
   it('宽松解析数值并在异常时保留原文', () => {
     expect(parseMemoryLeakNumber(' 12.5mb ')).toBe(12.5)
     expect(parseMemoryLeakNumber(0)).toBe(0)

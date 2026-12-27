@@ -79,6 +79,7 @@ public class MemoryLeakReferenceQueries {
     }
     /** 路径字段执行相同的大小写敏感字面筛选。 */
     private boolean matches(MemoryLeakQueryFilter filter, MemoryLeakReport report, MemoryLeakPath path) {
+        if (!path.tracksIssue()) return false;
         if (filter.signature() != null && !filter.signature().equals(path.signature())) return false;
         if (filter.keyword() == null) return true;
         return path.signature().contains(filter.keyword()) || path.gcRoot().contains(filter.keyword()) || path.leakReason().contains(filter.keyword()) || path.path().stream().anyMatch(n -> n.reference().contains(filter.keyword()) || n.referenceType().contains(filter.keyword()) || n.declaredClass() != null && n.declaredClass().contains(filter.keyword()));

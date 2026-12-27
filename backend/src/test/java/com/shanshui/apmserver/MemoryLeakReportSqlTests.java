@@ -9,6 +9,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** 检查报告列表 SQL 的查询边界和字面量转义。 */
 class MemoryLeakReportSqlTests {
+    /** 问题、趋势与同组报告在同一路径上过滤，全部报告保留任意原因。 */
+    @Test void limitsOnlyIssueQueriesToComponentLeaks() {
+        // 固定谓词同时验证大小写与完整原因集合。
+        String predicate = "JSONExtractString(path,'leakReason') IN ('Activity Leak','Fragment Leak')";
+        for (String signature : new String[]{null, "array"}) {
+            for (String keyword : new String[]{null, "Threshold"}) {
+                // 覆盖无条件、单条件和联合筛选。
+                MemoryLeakQueryFilter filter = new MemoryLeakQueryFilter(UUID.randomUUID(), Instant.EPOCH,
+                        Instant.EPOCH.plusSeconds(3600), null, null, null, null, null, null, null, null, signature, keyword);
+                assertThat(ClickHouseMemoryLeakQuerySql.reports(filter, 1, 20)).doesNotContain(predicate);
+                assertThat(ClickHouseMemoryLeakQuerySql.issues(filter, 1, 20, "occurrences", "desc")).contains(predicate);
+                assertThat(ClickHouseMemoryLeakQuerySql.trend(filter, 3600)).contains(predicate);
+                assertThat(ClickHouseMemoryLeakQuerySql.reports(filter, 1, 20, true)).contains(predicate);
+            }
+        }
+    }
+
     /** 报告列表只读取标量与引用链筛选字段，且页码偏移不会溢出。 */
     @Test void createsBoundedReportListWithoutReportBody() {
         UUID appId = UUID.fromString("11111111-1111-1111-1111-111111111111");

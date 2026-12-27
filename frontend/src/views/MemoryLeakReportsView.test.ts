@@ -25,6 +25,8 @@ describe('MemoryLeakReportsView', () => {
     const wrapper = mount(MemoryLeakReportsView, { global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' }, MemoryLeakFilterBar: { template: '<div />' }, MemoryLeakTrendChart: { template: '<div />' }, RouterLink: true,
     } } })
+    expect(wrapper.text()).toContain('仅统计 Activity Leak 和 Fragment Leak')
+    expect(wrapper.text()).toContain('「全部报告」')
     expect(wrapper.text()).toContain('SDK 报告的疑似问题')
     expect(wrapper.text()).toContain('当前筛选范围没有趋势数据')
     expect(wrapper.text()).toContain('当前筛选范围没有 SDK 报告的疑似问题')

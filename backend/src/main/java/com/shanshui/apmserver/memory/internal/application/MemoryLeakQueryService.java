@@ -22,9 +22,14 @@ public class MemoryLeakQueryService {
     }
     /** 查询当前应用下的报告页，支持可选路径筛选。 */
     public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int pageSize) {
+        return reports(filter, page, pageSize, false);
+    }
+
+    /** 由查询入口指定是否仅匹配组件泄漏，签名筛选本身不决定范围。 */
+    public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int pageSize, boolean issuesOnly) {
         // 仓储只返回当前页及全范围计数。
-        MemoryLeakReportsResponse response = repository.reports(filter, page, pageSize);
-        LOGGER.debug("内存泄漏报告分页查询完成，应用={}，页码={}，总数={}", filter.appId(), page, response.total());
+        MemoryLeakReportsResponse response = repository.reports(filter, page, pageSize, issuesOnly);
+        LOGGER.debug("内存泄漏报告分页查询完成，应用={}，仅问题={}，页码={}，总数={}", filter.appId(), issuesOnly, page, response.total());
         return response;
     }
     /** 精确读取当前应用报告，仅映射公开字段。 */

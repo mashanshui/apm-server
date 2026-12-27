@@ -236,7 +236,7 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
                         .header("X-App-Key", appKey()).file(metadataPart(event, now))
                         .file(new MockMultipartFile("report", "report.json", MediaType.APPLICATION_JSON_VALUE,
                                 emptyReport.getBytes(StandardCharsets.UTF_8))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.issueCount").value(0));
         mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + event).session(owner))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.eventId").value(event.toString()))
                 .andExpect(jsonPath("$.paths").isEmpty()).andExpect(jsonPath("$.report.futureField.value").value(42))
@@ -311,7 +311,12 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
                         .header("X-App-Key", appKey()).file(metadataPart(event, now))
                         .file(new MockMultipartFile("report", "report.json", MediaType.APPLICATION_JSON_VALUE, bytes)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("accepted"));
+        // 真实报告的第一条引用链也可能是大对象告警。
+        String reason = original.path("gcPaths").get(0).path("leakReason").asText();
         mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/{signature}/reports", signature).session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(
+                        "Activity Leak".equals(reason) || "Fragment Leak".equals(reason) ? 1 : 0));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports").param("signature", signature).session(owner))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].eventId").value(event.toString()))
                 .andExpect(jsonPath("$.items[0].report").doesNotExist());
@@ -384,6 +389,40 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
         return (MockHttpSession) result.getRequest().getSession(false);
     }
 
+    /** 阈值告警保留在报告搜索、路径及原文中，但不能形成问题。 */
+    @Test void keepsThresholdReportsSearchableOutsideIssues() throws Exception {
+        // 同一应用会话对照两类查询。
+        MockHttpSession owner = login();
+        // 报告查询入口。
+        String base = "/api/v1/apps/" + appId() + "/memory-leaks";
+        for (String kind : new String[]{"Bitmap", "Primitive Array", "Object Array"}) {
+            // 每种阈值使用独立签名和事件。
+            UUID event = UUID.randomUUID();
+            // 签名不包含关键词，确保关键词命中原因。
+            String signature = event.toString();
+            // 模拟 KOOM 带动态值的阈值文案。
+            String reason = kind + " Size Over Threshold, 4096";
+            mockMvc.perform(MockMvcRequestBuilders.multipart("/ingest/v1/memory-reports")
+                            .header("X-App-Key", appKey()).file(metadataPart(event, Instant.now().minusSeconds(1)))
+                            .file(new MockMultipartFile("report", "report.json", MediaType.APPLICATION_JSON_VALUE,
+                                    report(signature).replace("Activity Leak", reason).getBytes(StandardCharsets.UTF_8))))
+                    .andExpect(status().isOk());
+            mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports").param("keyword", kind).session(owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].eventId").value(signature));
+            mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports").param("signature", signature).session(owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+            mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues/{signature}/reports", signature).session(owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+            mockMvc.perform(MockMvcRequestBuilders.get(base + "/reports/" + event).session(owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.paths[0].leakReason").value(reason))
+                    .andExpect(jsonPath("$.report.gcPaths[0].leakReason").value(reason));
+        }
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/issues").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mockMvc.perform(MockMvcRequestBuilders.get(base + "/trend").param("interval", "hour").session(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("no_data"));
+    }
+
     private MockMultipartFile metadataPart(UUID eventId, Instant occurredAt) {
         return new MockMultipartFile("metadata", "metadata.json", MediaType.APPLICATION_JSON_VALUE,
                 metadata(eventId, occurredAt).getBytes(StandardCharsets.UTF_8));
@@ -405,7 +444,7 @@ class MemoryLeakReportApiIntegrationTests extends AppIngestApiTestSupport {
         return "{\"runningInfo\":{\"buildModel\":\"Pixel\",\"currentPage\":\"Home\","
                 + "\"manufacture\":\"Google\",\"sdkInt\":34,\"dumpReason\":\"manual\"},"
                 + "\"gcPaths\":[{\"signature\":\"" + signature + "\",\"gcRoot\":\"root\","
-                + "\"leakReason\":\"retained\",\"instanceCount\":1,\"path\":[{"
+                + "\"leakReason\":\"Activity Leak\",\"instanceCount\":1,\"path\":[{"
                 + "\"reference\":\"com.example.Leak\",\"referenceType\":\"instance\","
                 + "\"declaredClass\":\"com.example.Leak\"}]}],\"classInfos\":[],\"leakObjects\":[]}";
     }

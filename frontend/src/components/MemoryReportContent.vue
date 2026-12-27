@@ -9,7 +9,7 @@ import DetailTabs from './DetailTabs.vue'
 import StatusMessage from './StatusMessage.vue'
 import type { MemoryLeakReportDetail } from '../types/memoryLeak'
 import { formatDateTime, formatNumber } from '../utils/format'
-import { memoryReason, groupMemoryLeakThreads, highlightedMemoryLeakMetrics, parseMemoryLeakNumber } from '../utils/memoryLeakReport'
+import { isTrackedMemoryLeakReason, memoryReason, groupMemoryLeakThreads, highlightedMemoryLeakMetrics, parseMemoryLeakNumber } from '../utils/memoryLeakReport'
 import { saveMemorySource } from '../utils/memorySource'
 
 /** 父页面负责授权读取和取消请求。 */
@@ -126,7 +126,9 @@ watch(() => props.report, (value) => {
     <div v-show="tab === 'path'" id="memory-panel-path" role="tabpanel" aria-labelledby="memory-tab-path">
       <section class="panel report-panel report-section" aria-label="疑似问题"><div class="panel-header"><div><h2>疑似问题</h2><p>{{ embedded ? '优先展示当前问题的路径，节点保留 SDK 顺序' : '报告中的引用链按 SDK 原始顺序展示' }}</p></div><span class="badge">{{ props.report.paths.length }} 条</span></div>
         <StatusMessage v-if="!props.report.paths.length" kind="empty" message="该报告没有疑似问题引用链" />
-        <details v-for="path in orderedPaths" :key="path.signature" class="report-path" :open="path === initialPath" :class="{ selected: path.signature === sourceSignature }"><summary><strong>{{ path.path[path.path.length - 1]?.reference || '未知类名' }}</strong><span>{{ path.leakReason || '未知原因' }} · {{ path.path.length }} 个节点</span></summary><div class="report-path-body"><p>GC Root：{{ path.gcRoot || '—' }} · Signature：<code>{{ path.signature }}</code></p><MemoryLeakPathChain :path="path.path" :package-name="props.report.packageName" /><RouterLink v-if="!embedded" class="link-button issue-link" :to="issueTarget(path.signature)">查看问题详情</RouterLink></div></details>
+        <details v-for="path in orderedPaths" :key="path.signature" class="report-path" :open="path === initialPath" :class="{ selected: path.signature === sourceSignature }"><summary><strong>{{ path.path[path.path.length - 1]?.reference || '未知类名' }}</strong><span>{{ path.leakReason || '未知原因' }} · {{ path.path.length }} 个节点</span>
+          <span v-if="!embedded && !isTrackedMemoryLeakReason(path.leakReason)">不计入泄漏问题统计</span>
+        </summary><div class="report-path-body"><p>GC Root：{{ path.gcRoot || '—' }} · Signature：<code>{{ path.signature }}</code></p><MemoryLeakPathChain :path="path.path" :package-name="props.report.packageName" /><RouterLink v-if="!embedded && isTrackedMemoryLeakReason(path.leakReason)" class="link-button issue-link" :to="issueTarget(path.signature)">查看问题详情</RouterLink></div></details>
       </section>
 
     </div>

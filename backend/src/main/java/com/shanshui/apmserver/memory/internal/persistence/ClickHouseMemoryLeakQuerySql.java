@@ -1,12 +1,18 @@
 package com.shanshui.apmserver.memory.internal.persistence;
 
 import com.shanshui.apmserver.memory.internal.domain.MemoryLeakQueryFilter;
+import com.shanshui.apmserver.memory.internal.domain.MemoryLeakPath;
 import java.time.Instant;
+import java.util.stream.Collectors;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 
 /** 报告事实先去重，再展开匹配路径；正文不参与列表与趋势。 */
 public final class ClickHouseMemoryLeakQuerySql {
+    /** 从领域常量生成稳定的 SQL 白名单，仅用于问题查询。 */
+    private static final String TRACKED_REASONS = MemoryLeakPath.TRACKED_REASONS.stream().sorted()
+            .map(reason -> "'" + escape(reason) + "'").collect(Collectors.joining(",", "(", ")"));
+
     /** SQL 生成器无需实例。 */
     private ClickHouseMemoryLeakQuerySql() {}
 
@@ -21,7 +27,7 @@ public final class ClickHouseMemoryLeakQuerySql {
                 + "max(toUnixTimestamp64Milli(event_time)) AS last_ms,"
                 + "argMin(matched_path,tuple(-toUnixTimestamp64Milli(event_time),toString(event_id))) AS representative,"
                 + "arraySort(groupUniqArray(app_version)) AS versions FROM matched GROUP BY signature";
-        return "WITH " + matched(filter) + ", aggregated AS (" + aggregation + "), "
+        return "WITH " + matched(filter, true) + ", aggregated AS (" + aggregation + "), "
                 + "totals AS (SELECT (SELECT count() FROM aggregated) AS total,count() AS total_occurrences,"
                 + "uniqExact(anonymous_device_id) AS total_devices FROM matched) "
                 + "SELECT *, (SELECT groupArray(tuple(signature,occurrences,devices,last_ms,representative,versions)) "
@@ -31,13 +37,18 @@ public final class ClickHouseMemoryLeakQuerySql {
 
     /** 每报告每 signature 仅计一次，设备在各桶内去重。 */
     public static String trend(MemoryLeakQueryFilter filter,long seconds) {
-        return "WITH " + matched(filter) + " SELECT intDiv(toUnixTimestamp(event_time)," + seconds
+        return "WITH " + matched(filter, true) + " SELECT intDiv(toUnixTimestamp(event_time)," + seconds
                 + ")*" + seconds + "*1000 AS bucket_ms,count() AS occurrences,uniqExact(anonymous_device_id) AS devices "
                 + "FROM matched GROUP BY bucket_ms ORDER BY bucket_ms FORMAT JSONEachRow";
     }
 
     /** 筛选、去重与分页均在数据库内完成，空末页仍返回匹配总数。 */
     public static String reports(MemoryLeakQueryFilter filter, int page, int size) {
+        return reports(filter, page, size, false);
+    }
+
+    /** 仅同组报告要求匹配路径属于组件泄漏。 */
+    public static String reports(MemoryLeakQueryFilter filter, int page, int size, boolean issuesOnly) {
         // 先转为 long，避免大页码计算偏移时溢出。
         long offset = (long) (page - 1) * size;
         // 无路径筛选时直接读取标量，保留没有引用链的报告。
@@ -46,8 +57,8 @@ public final class ClickHouseMemoryLeakQuerySql {
         String prefix = "";
         // 总数独立于页码，即使当前页为空仍然返回。
         String count = "SELECT count() FROM apm_memory_report FINAL WHERE " + where;
-        if (filter.signature() != null || filter.keyword() != null) {
-            prefix = "WITH " + matched(filter) + ", ids AS (SELECT DISTINCT event_id FROM matched) ";
+        if (issuesOnly || filter.signature() != null || filter.keyword() != null) {
+            prefix = "WITH " + matched(filter, issuesOnly) + ", ids AS (SELECT DISTINCT event_id FROM matched) ";
             count = "SELECT count() FROM ids";
             where += " AND event_id IN (SELECT event_id FROM ids)";
         }
@@ -61,10 +72,11 @@ public final class ClickHouseMemoryLeakQuerySql {
     }
 
     /** 先 FINAL 还原完整逻辑报告，匹配后按事件与 signature 保留首条匹配路径。 */
-    private static String matched(MemoryLeakQueryFilter filter) {
+    private static String matched(MemoryLeakQueryFilter filter, boolean issuesOnly) {
         // 路径查询与全量报告查询共用相同的应用、时间和维度条件。
         String where = scalarWhere(filter);
         String pathPredicate = "signature!='' AND notEmpty(JSONExtractArrayRaw(path,'path'))";
+        if (issuesOnly) pathPredicate += " AND JSONExtractString(path,'leakReason') IN " + TRACKED_REASONS;
         if (filter.signature()!=null) pathPredicate += " AND signature='"+escape(filter.signature())+"'";
         if (filter.keyword()!=null) {
             // position 是大小写敏感的字面匹配，百分号、下划线与反斜线没有通配符含义。

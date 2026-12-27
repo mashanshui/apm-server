@@ -162,9 +162,9 @@ public class ClickHouseMemoryLeakReportRepository implements MemoryLeakReportRep
     }
 
     /** 在数据库按公共条件及可选路径筛选、去重和分页，只接收当前页标量字段。 */
-    @Override public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int size) {
+    @Override public MemoryLeakReportsResponse reports(MemoryLeakQueryFilter filter, int page, int size, boolean issuesOnly) {
         // 单行结果包含完整总数和当前页。
-        JsonNode row = queryRows(ClickHouseMemoryLeakQuerySql.reports(filter, page, size)).getFirst();
+        JsonNode row = queryRows(ClickHouseMemoryLeakQuerySql.reports(filter, page, size, issuesOnly)).getFirst();
         // 总数不受页码影响。
         long total = row.path("total").asLong();
         // 将有界元组转换为公开列表项。

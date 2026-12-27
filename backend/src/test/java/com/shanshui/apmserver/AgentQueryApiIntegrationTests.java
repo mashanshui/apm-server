@@ -1,5 +1,10 @@
 package com.shanshui.apmserver;
 
+import com.shanshui.apmserver.memory.api.MemoryLeakPathNode;
+import com.shanshui.apmserver.memory.internal.domain.MemoryLeakPath;
+import com.shanshui.apmserver.memory.internal.domain.MemoryLeakReport;
+import com.shanshui.apmserver.memory.internal.port.MemoryLeakReportRepository;
+import java.util.UUID;
 import com.shanshui.apmserver.identity.internal.persistence.AppQueryTokenRepository;
 import com.shanshui.apmserver.identity.internal.persistence.AppUserRepository;
 import com.shanshui.apmserver.identity.internal.application.AppManagementService;
@@ -36,6 +41,32 @@ class AgentQueryApiIntegrationTests extends AppIngestApiTestSupport {
     @Autowired private AppQueryTokenRepository tokens;
     @Autowired private AppManagementService apps;
     @Autowired private AppUserRepository users;
+
+    /** 在 Agent 与网页共用的仓储中写入混合路径样本。 */
+    @Autowired private MemoryLeakReportRepository memoryReports;
+
+    /** 验证只读 Token 查询的问题与趋势都排除大对象路径。 */
+    @Test void countsOnlyComponentLeaksInAgentQueries() throws Exception {
+        // 只读令牌限定到当前应用。
+        String secret = token(login());
+        // 固定在首个 UTC 小时内。
+        Instant time = Instant.parse("2026-09-27T00:10:00Z");
+        // 两条路径仅在签名与原因上不同。
+        var nodes = List.of(new MemoryLeakPathNode("Example", "instance", null));
+        memoryReports.append(new MemoryLeakReport(appId(), UUID.randomUUID(), time, time, "com.example.agentquery",
+                "1", 1, "device", null, "main", null, null, null, null, null, null, null, null, null,
+                mapper.readTree("{}"), List.of(new MemoryLeakPath("component", "root", "Fragment Leak", 1, nodes, "a"),
+                new MemoryLeakPath("array", "root", "Object Array Size Over Threshold", 1, nodes, "b")), "hash", null, null, 0));
+        // 两个入口使用相同窗口。
+        String range = "?from=2026-09-27T00:00:00Z&to=2026-09-27T01:00:00Z";
+        mvc.perform(MockMvcRequestBuilders.get("/api/agent/v1/memory-leaks/issues" + range)
+                        .header("Authorization", "Bearer " + secret))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].signature").value("component"));
+        mvc.perform(MockMvcRequestBuilders.get("/api/agent/v1/memory-leaks/trend" + range + "&interval=hour")
+                        .header("Authorization", "Bearer " + secret))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.points[0].occurrenceCount").value(1));
+    }
 
     @BeforeEach
     void reset() {

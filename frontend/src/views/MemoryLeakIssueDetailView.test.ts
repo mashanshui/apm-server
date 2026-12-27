@@ -1,5 +1,6 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readMemorySource, saveMemorySource } from '../utils/memorySource'
 import { ApiError } from '../api/http'
 import MemoryLeakIssueDetailView from './MemoryLeakIssueDetailView.vue'
 
@@ -28,7 +29,7 @@ describe('MemoryLeakIssueDetailView', () => {
     route.query.reportPage = '2'
     for (const key of ['originEventId','eventId','anonymousDeviceId','entry']) Reflect.deleteProperty(route.query,key)
     api.report.mockImplementation(async (_, id) => ({ eventId:id, occurredAt:'2026-01-01T12:00:00Z',
-      packageName:'com.example', anonymousDeviceId:null, sessionId:null, processId:null, paths:[{signature:'sig-a',path:[]}], report:{} }))
+      packageName:'com.example', anonymousDeviceId:null, sessionId:null, processId:null, paths:[{signature:'sig-a',leakReason:'Fragment Leak',path:[]}], report:{} }))
     api.issues.mockResolvedValue({ items: [{ signature: 'sig-a', leakClass: 'com.example.Widget', leakReason: 'Activity Leak', gcRoot: 'Thread',
       path: [{ reference: 'com.example.Widget', referenceType: 'instance' }], lastOccurredAt: '2026-01-01T12:00:00Z',
       occurrences: 3, occurrenceRatio: 1, affectedDevices: 2, deviceRatio: 1, versions: ['1.0'] }], total: 1 })
@@ -98,6 +99,59 @@ describe('MemoryLeakIssueDetailView', () => {
     expect(view.get('.evidence').text()).toContain('pinned')
     expect(api.reports).toHaveBeenCalledTimes(1)
   })
+  it('固定样本切换到同组报告时不恢复冲突关键词，返回时保留原入口', async () => {
+    Object.assign(route.query, { originEventId: 'pinned', reportPage: '1' })
+    /** 旧链接复用顶层设备筛选，解除固定后只保留来源引用。 */
+    const device = 'd'.repeat(64)
+    Object.assign(route.query, { anonymousDeviceId: device })
+    Object.assign(route.query, { entry: saveMemorySource(route.query, 'app-1') })
+    /** 旧链接带有不适用于当前签名的关键词。 */
+    const view = render()
+    await flushPromises()
+    await view.get('.report-row').trigger('click')
+    /** 当前选择应沿用已经核验的同组查询范围。 */
+    const query = router.push.mock.calls[0][0].query
+    expect(query.keyword).toBeUndefined()
+    expect(query.anonymousDeviceId).toBeUndefined()
+    expect(query.entry).not.toContain(device)
+    expect(readMemorySource(query, 'app-1').filters.anonymousDeviceId).toBe(device)
+    expect(query.originEventId).toBeUndefined()
+    expect(query.eventId).toBe('event-1')
+    expect(query.returnEvent).toBe('pinned')
+    expect(JSON.parse(query.entry).keyword).toBe('Widget')
+  })
+
+  it('七天前的固定报告先重建覆盖窗口，不查询旧时间范围', async () => {
+    Object.assign(route.query, { originEventId: 'old', reportPage: '1' })
+    api.report.mockResolvedValue({ eventId: 'old', occurredAt: '2025-12-25T12:00:00Z',
+      anonymousDeviceId: null, sessionId: null, processId: null, packageName: 'com.example',
+      paths: [{ signature: 'sig-a', leakReason: 'Activity Leak', path: [] }], report: {} })
+    render()
+    await flushPromises()
+    expect(api.reports).not.toHaveBeenCalled()
+    expect(JSON.parse(router.replace.mock.calls[0][0].query.entry)).toMatchObject({
+      from: route.query.from, to: route.query.to, keyword: 'Widget',
+    })
+    expect(router.replace).toHaveBeenCalledWith({ query: expect.objectContaining({
+      originEventId: 'old', from: '2025-12-24T12:00:00.000Z', to: '2025-12-26T12:00:00.000Z',
+    }) })
+  })
+
+  it.each(['eventId', 'originEventId'])('%s 的签名与组件原因必须来自同一路径', async key => {
+    Object.assign(route.query, { [key]: 'event-1' })
+    api.report.mockResolvedValue({ eventId: 'event-1', paths: [
+      { signature: 'sig-a', leakReason: 'Bitmap Size Over Threshold', path: [] },
+      { signature: 'sig-b', leakReason: 'Activity Leak', path: [] },
+    ] })
+    /** 无效样本不应渲染报告正文或静默改选。 */
+    const view = render()
+    await flushPromises()
+    expect(view.text()).toContain('签名不匹配')
+    expect(view.find('#memory-panel-path').exists()).toBe(false)
+    expect(api.report).toHaveBeenCalledTimes(1)
+    if (key === 'originEventId') expect(api.reports).not.toHaveBeenCalled()
+  })
+
   it('固定报告不匹配时禁止回退其他样本', async () => {
     Object.assign(route.query,{originEventId:'another'})
     api.report.mockResolvedValue({eventId:'another',paths:[]})
@@ -151,7 +205,7 @@ describe('MemoryLeakIssueDetailView', () => {
     api.report.mockReturnValueOnce(new Promise(resolve=>{finish=resolve}))
     await view.get('.report-row').trigger('click')
     await view.get('.sample-title button.button').trigger('click')
-    finish({eventId:'two',paths:[{signature:'sig-a',path:[]}]})
+    finish({eventId:'two',paths:[{signature:'sig-a',leakReason:'Fragment Leak',path:[]}]})
     await flushPromises()
     expect(view.find('.comparison').exists()).toBe(false)
     expect(view.get('.evidence').text()).toContain('one')
