@@ -95,6 +95,7 @@ public interface SymbolFileRepository extends JpaRepository<SymbolFileEntity, UU
     @Query("update SymbolFileEntity s set s.revision = :newRevision, "
             + "s.storageKey = :storageKey, s.originalFilename = :originalFilename, "
             + "s.sizeBytes = :sizeBytes, s.sha256 = :sha256, s.uploadedBy = :uploadedBy, "
+            + "s.uploadSource = :uploadSource, "
             + "s.updatedAt = :updatedAt "
             + "where s.symbolId = :symbolId and s.revision = :expectedRevision and s.deletedAt is null")
     int replaceIfRevision(@Param("symbolId") UUID symbolId,
@@ -105,5 +106,6 @@ public interface SymbolFileRepository extends JpaRepository<SymbolFileEntity, UU
                           @Param("sizeBytes") long sizeBytes,
                           @Param("sha256") String sha256,
                           @Param("uploadedBy") UUID uploadedBy,
+                          @Param("uploadSource") String uploadSource,
                           @Param("updatedAt") java.time.Instant updatedAt);
 }

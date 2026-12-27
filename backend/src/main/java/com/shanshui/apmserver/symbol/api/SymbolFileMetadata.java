@@ -20,7 +20,8 @@ public record SymbolFileMetadata(
         /** 上传的文件名。 */ String originalFilename,
         /** 文件字节数。 */ long sizeBytes,
         /** 文件内容摘要。 */ String sha256,
-        /** 最近上传者。 */ UUID uploadedBy,
+        /** 最近上传者；构建自动上传时为空。 */ UUID uploadedBy,
+        /** 上传来源：WEB 或 BUILD_PLUGIN。 */ String uploadSource,
         /** 创建时间。 */ Instant uploadedAt,
         /** 最近修改时间。 */ Instant updatedAt) {
 }

@@ -1,3 +1,6 @@
+/** 符号表上传来源：网页用户或构建插件自动上传。 */
+export type SymbolUploadSource = 'WEB' | 'BUILD_PLUGIN'
+
 /** 单份符号表元数据。 */
 export interface SymbolFileMetadata {
   /** 符号登记身份。 */
@@ -30,8 +33,10 @@ export interface SymbolFileMetadata {
   sizeBytes: number
   /** 小写 SHA-256 摘要。 */
   sha256: string
-  /** 最近上传者标识。 */
-  uploadedBy: string
+  /** 最近上传者标识；构建自动上传时为空。 */
+  uploadedBy: string | null
+  /** 上传来源：WEB 或 BUILD_PLUGIN。 */
+  uploadSource?: SymbolUploadSource
   /** 首次上传时间。 */
   uploadedAt: string
   /** 最近更新时间。 */

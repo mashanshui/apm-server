@@ -56,6 +56,20 @@ data class SharedMetadataConfig(
 
 /** 创建全量和按需接入共用的事件上下文。 */
 object PerformanceEventContextFactory {
+    /**
+     * 按优先级解析最终生效的构建标识：显式 ServiceConfig.buildId > Manifest 注入值 > defaultBuildId。
+     *
+     * @param metadata 应用元数据（含可选的 Manifest 注入构建标识）。
+     * @param metadataConfig 共享元数据配置。
+     * @return 解析后的非空构建标识。
+     */
+    fun resolveBuildId(
+        metadata: ApplicationMetadata,
+        metadataConfig: SharedMetadataConfig = SharedMetadataConfig(),
+    ): String {
+        return metadata.resolveBuildId(metadataConfig.buildId)
+    }
+
     /** 从 Application 与持久化设备 ID 文件生成共享上下文。 */
     fun create(
         application: Application,
@@ -72,7 +86,7 @@ object PerformanceEventContextFactory {
             runtimeIdentity = identity,
             anonymousDeviceId = anonymousDeviceId,
             applicationMetadata = metadata,
-            buildId = metadataConfig.buildId ?: metadata.defaultBuildId,
+            buildId = resolveBuildId(metadata, metadataConfig),
             environment = metadataConfig.environment,
             channel = metadataConfig.channel,
         )

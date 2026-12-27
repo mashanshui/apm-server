@@ -51,7 +51,7 @@ performance.appKey=<应用的完整 App Key>
 该文件不纳入版本控制，应限制本机访问权限；`android/local.properties` 仍只保存 SDK 路径。
 命令行、环境变量或 Gradle 用户属性指定的 `performance.appKey` 优先于该文件。未配置时使用公开占位值
 `local-demo-app-key`，构建会给出警告，使用它上报会收到 HTTP 401。修改凭据后需要重新构建并覆盖安装 APK。
-示例 App 同时读取 `BuildConfig.PERFORMANCE_BUILD_ID`；真实属性值不得写入文档或日志。
+示例 App 的 Release `buildId` 由符号上传插件自动注入 Manifest 并由 SDK 读取（无需手动传参）；真实凭据值不得写入文档或日志。
 
 不要把真实 App Key 提交到源码、版本控制或文档中。SDK 只在运行期将 App Key 放到
 请求认证头中，不会将它写入持久队列，也不会在网络日志中输出明文。
@@ -117,7 +117,7 @@ val performance = PerformanceSdk.initialize(
 | `readTimeoutMillis` | `3000` | 读取超时，必须为正数 |
 | `writeTimeoutMillis` | `3000` | 写入超时，必须为正数 |
 | `enableNetworkLogging` | `false` | 是否启用网络日志；启用时 App Key 仍会脱敏 |
-| `buildId` | `null`（回退 `versionName-versionCode`） | 所有模块共享的构建标识，传入时须非空且最长 256 个字符 |
+| `buildId` | `null`（优先读取 Manifest `com.shanshui.performance.BUILD_ID`，缺失或非法时回退 `versionName-versionCode`） | 所有模块共享的构建标识，显式传入时优先级最高，须非空且最长 256 个字符 |
 | `remoteConfigEnabled` | `true` | 聚合入口是否读取远程配置缓存并在启动后拉取 |
 
 ### 3.2 `CrashConfig`
@@ -155,13 +155,8 @@ val config = PerformanceConfig(
 )
 ```
 
-示例应用的 `app` 模块会在 Gradle 配置阶段为当前构建命令生成一次
-`BuildConfig.PERFORMANCE_BUILD_ID`，格式为
-`versionName-versionCode-UTC时间戳-8位随机十六进制`。`App.onCreate` 将该值传给
-`ServiceConfig.buildId`；SDK 会把它作为 Crash、ANR、Jank、FPS、内存、内存泄漏 report 与健康观测的公共
-`buildId`（`CrashConfig.buildId` 仅覆盖 Crash 自身，`JankConfig.buildId` 仅覆盖 Jank 自身）。同一次 Gradle 命令生成的多个构建变体共用该值，重新执行构建命令会生成新的值。
-APK 打包后可从 `app/build/outputs/build-info/<变体名>/build-info.json` 读取同次构建的
-`buildId`，文件结构和归档方式见 [构建说明](11-构建测试与本地发布.md#打包时导出-buildid)。
+`performance-core` 按“**显式 `ServiceConfig.buildId` > Manifest `<meta-data android:name="com.shanshui.performance.BUILD_ID" />` > `versionName-versionCode`**”的优先级解析公共 `buildId`，供 Crash、ANR、Jank、FPS、内存、内存泄漏 report 与健康观测共用（`CrashConfig.buildId` 仅覆盖 Crash 自身，`JankConfig.buildId` 仅覆盖 Jank 自身；Manifest 中的空白、首尾空白、控制字符或超长值会被安全忽略并回退）。
+示例应用的 `app` 模块已接入 `com.shanshui.performance.symbol-upload` 插件，在 Release 等启用变体的 `MERGED_MANIFEST` 阶段自动注入格式为 `versionName-versionCode-UTC时间戳-8位随机十六进制` 的独立 `BUILD_ID` 并自动上传符号，`App.onCreate` 不再手工传递 `ServiceConfig.buildId`。APK 打包后可从 `app/build/outputs/build-info/<变体名>/build-info.json` 核对同次构建的 `buildId`，插件配置与归档方式见[符号接入文档](../../../docs/client-integration/symbol-mapping.md#构建期自动上传gradle-插件)与[构建说明](11-构建测试与本地发布.md#打包时导出-buildid)。
 
 ### 3.3 `JankConfig`
 

@@ -1,4 +1,6 @@
 pluginManagement {
+    // 通过复合构建直接接入本地 Gradle 插件，无需预先发布即可在示例应用联调验证。
+    includeBuild("performance-gradle-plugin")
     repositories {
         mavenLocal()
         // 显式加入 Windows 用户 Maven 仓库，兼容沙箱中 Java user.home 与 USERPROFILE 不一致。

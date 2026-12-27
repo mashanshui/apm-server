@@ -114,4 +114,65 @@ describe('symbolApi', () => {
     expect(native.get('targetElfBuildId')).toBe('aabb')
     expect(JSON.parse(String(native.get('expectedEntries')))).toEqual(expected)
   })
+
+  /** 列表响应同时兼容 WEB 有上传者与 BUILD_PLUGIN 空上传者记录。 */
+  it('preserves WEB and BUILD_PLUGIN uploadSource metadata from symbol list API', async () => {
+    const page = {
+      appId: 'app-1',
+      items: [
+        {
+          symbolId: 's-build',
+          appId: 'app-1',
+          type: 'MAPPING',
+          appVersion: '2.0.0',
+          mappingScope: 'build',
+          buildId: '2.0.0-1-abc',
+          abi: null,
+          elfBuildId: null,
+          hasFunctionSymbols: null,
+          hasDebugInfo: null,
+          hasDebugLine: null,
+          revision: 1,
+          originalFilename: 'mapping.txt',
+          sizeBytes: 256,
+          sha256: 'a'.repeat(64),
+          uploadedBy: null,
+          uploadSource: 'BUILD_PLUGIN',
+          uploadedAt: '2026-12-26T00:00:00Z',
+          updatedAt: '2026-12-26T00:00:00Z',
+        },
+        {
+          symbolId: 's-web',
+          appId: 'app-1',
+          type: 'MAPPING',
+          appVersion: '2.0.0',
+          mappingScope: 'default',
+          buildId: null,
+          abi: null,
+          elfBuildId: null,
+          hasFunctionSymbols: null,
+          hasDebugInfo: null,
+          hasDebugLine: null,
+          revision: 2,
+          originalFilename: 'mapping.txt',
+          sizeBytes: 512,
+          sha256: 'b'.repeat(64),
+          uploadedBy: 'user-1',
+          uploadSource: 'WEB',
+          uploadedAt: '2026-12-26T00:00:00Z',
+          updatedAt: '2026-12-26T00:00:00Z',
+        },
+      ],
+      nextCursor: null,
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify(page), { status: 200 }),
+    )
+
+    const result = await symbolApi.list('app-1', { appVersion: '2.0.0' })
+    expect(result.items[0].uploadSource).toBe('BUILD_PLUGIN')
+    expect(result.items[0].uploadedBy).toBeNull()
+    expect(result.items[1].uploadSource).toBe('WEB')
+    expect(result.items[1].uploadedBy).toBe('user-1')
+  })
 })

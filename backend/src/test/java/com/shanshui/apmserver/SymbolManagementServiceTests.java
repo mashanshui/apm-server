@@ -109,6 +109,61 @@ class SymbolManagementServiceTests {
         verify(store, never()).retire(oldKey);
     }
 
+    /** 构建插件上传缺少或空白 buildId 时必须直接拒绝，不暂存文件也不调用写入器。 */
+    @Test
+    void rejectsBuildPluginUploadWithoutBuildId() {
+        SymbolProperties properties = properties();
+        SymbolFileRepository repository = mock(SymbolFileRepository.class);
+        SymbolRecordWriter writer = mock(SymbolRecordWriter.class);
+        SymbolFileStore store = mock(SymbolFileStore.class);
+        R8RetraceEngine retrace = mock(R8RetraceEngine.class);
+        SymbolManagementService service = service(repository, writer, store, retrace, properties);
+        MockMultipartFile file = new MockMultipartFile("file", "mapping.txt", "text/plain", "mapping".getBytes());
+
+        var nullBuild = assertThrows(com.shanshui.apmserver.symbol.api.SymbolValidationException.class,
+                () -> service.uploadFromBuildPlugin(UUID.randomUUID(), "1.0.0", null, file));
+        var blankBuild = assertThrows(com.shanshui.apmserver.symbol.api.SymbolValidationException.class,
+                () -> service.uploadFromBuildPlugin(UUID.randomUUID(), "1.0.0", "   ", file));
+
+        org.junit.jupiter.api.Assertions.assertEquals("INVALID_BUILD_ID", nullBuild.getCode());
+        org.junit.jupiter.api.Assertions.assertEquals(400, nullBuild.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("INVALID_BUILD_ID", blankBuild.getCode());
+        verifyNoMoreInteractions(store, writer);
+    }
+
+    /** 构建插件首次上传合法 mapping 时必须通过无用户标识路径写入 BUILD_PLUGIN 来源。 */
+    @Test
+    void delegatesBuildPluginUploadToBuildPluginWriter() {
+        SymbolProperties properties = properties();
+        SymbolFileRepository repository = mock(SymbolFileRepository.class);
+        SymbolRecordWriter writer = mock(SymbolRecordWriter.class);
+        SymbolFileStore store = mock(SymbolFileStore.class);
+        R8RetraceEngine retrace = mock(R8RetraceEngine.class);
+        UUID appId = UUID.randomUUID();
+        SymbolFileStore.StagedFile staged = staged("plugin-staged");
+        String publishedKey = UUID.randomUUID() + ".mapping";
+        var expectedMetadata = new com.shanshui.apmserver.symbol.api.SymbolFileMetadata(
+                UUID.randomUUID(), appId, "MAPPING", "1.0.0", "build", "1.0.0-1-abc",
+                null, null, null, null, null, 1, "mapping.txt", 7, staged.sha256(),
+                null, SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN, Instant.now(), Instant.now());
+        when(store.stage(any(InputStream.class), eq(properties.getMaxFileBytes()))).thenReturn(staged);
+        doNothing().when(retrace).validate(staged.path());
+        when(repository.versionMapping(appId, "1.0.0", "1.0.0-1-abc")).thenReturn(Optional.empty());
+        when(store.publish(staged)).thenReturn(publishedKey);
+        when(writer.createFromBuildPlugin(appId, "1.0.0", "1.0.0-1-abc", "mapping.txt", staged, publishedKey))
+                .thenReturn(expectedMetadata);
+        SymbolManagementService service = service(repository, writer, store, retrace, properties);
+
+        SymbolManagementService.UploadResult result = service.uploadFromBuildPlugin(
+                appId, "1.0.0", "1.0.0-1-abc",
+                new MockMultipartFile("file", "mapping.txt", "text/plain", "mapping".getBytes()));
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.created());
+        org.junit.jupiter.api.Assertions.assertNull(result.metadata().uploadedBy());
+        org.junit.jupiter.api.Assertions.assertEquals(SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN, result.metadata().uploadSource());
+        verify(writer).createFromBuildPlugin(appId, "1.0.0", "1.0.0-1-abc", "mapping.txt", staged, publishedKey);
+    }
+
     /** 构造服务测试使用的配置。 */
     private SymbolProperties properties() {
         SymbolProperties properties = new SymbolProperties();

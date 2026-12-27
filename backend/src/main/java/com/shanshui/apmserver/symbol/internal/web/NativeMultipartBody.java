@@ -14,14 +14,22 @@ import java.util.*;
 
 /** 复用容器流式 multipart 解析，实际读取执行单请求截止时间和独立文本预算。 */
 public final class NativeMultipartBody implements AutoCloseable {
+    /** 网页管理 SO 上传允许的表单字段集合。 */
+    public static final Set<String> WEB_FIELDS = Set.of("file", "appVersion", "targetAbi", "targetElfBuildId", "expectedEntries");
+    /** 构建插件 SO 上传允许的表单字段集合（严格禁止 buildId 与覆盖确认参数）。 */
+    public static final Set<String> BUILD_PLUGIN_FIELDS = Set.of("file", "packageName", "appVersion");
     /** 统一受控暂存卷。 */
     private final SymbolFileStore store;
     /** 只属于本次请求的临时文件，结束时删除。 */
     private final List<SymbolFileStore.StagedFile> staged = new ArrayList<>();
     /** 注入请求完整生命周期内的文件卷。 */
     public NativeMultipartBody(SymbolFileStore store) { this.store = store; }
-    /** 转换成 Spring multipart 请求，DispatcherServlet 不再重复解析原始正文。 */
+    /** 转换成 Spring multipart 请求（默认使用网页允许字段），DispatcherServlet 不再重复解析原始正文。 */
     public DefaultMultipartHttpServletRequest parse(HttpServletRequest request, long deadline) throws IOException {
+        return parse(request, deadline, WEB_FIELDS);
+    }
+    /** 按指定允许字段集合转换成 Spring multipart 请求，拒绝未授权或重复字段。 */
+    public DefaultMultipartHttpServletRequest parse(HttpServletRequest request, long deadline, Set<String> allowedFields) throws IOException {
         /** Tomcat 自带的流式解析器，限制请求总量、单 part 和头大小。 */
         var parser = new FileUpload();
         parser.setSizeMax(260L * 1024 * 1024);
@@ -49,7 +57,7 @@ public final class NativeMultipartBody implements AutoCloseable {
             while (iterator.hasNext()) {
                 var item = iterator.next();
                 String name = item.getFieldName();
-                if (names.size() >= 6 || !names.add(name) || !Set.of("file", "appVersion", "targetAbi", "targetElfBuildId", "expectedEntries").contains(name)) {
+                if (!allowedFields.contains(name) || !names.add(name)) {
                     throw new SymbolValidationException("SYMBOL_TYPE_MISMATCH", "SO 字段不适用、重复或过多", 400);
                 }
                 types.put(name, item.getContentType() == null ? "text/plain" : item.getContentType());

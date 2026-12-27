@@ -53,7 +53,7 @@
 | `src/types/jank.ts` | 卡顿总览、趋势、Issue、事件、采样质量（服务端派生期望/已解析/缺失计数）、调用树、堆栈字典、FPS、挂起率（`validRecords` 为有效设备日数）、多维与统一指标趋势 |
 | `src/types/memory.ts` | 运行峰值指标枚举、百分位、汇总、趋势、Top 20 运行（`MemoryRuns`）与筛选 |
 | `src/types/memoryLeak.ts` | 内存泄漏问题、引用链节点、趋势、报告列表/详情与筛选 |
-| `src/types/symbol.ts` | mapping/SO 元数据、版本覆盖、游标分页、JVM/Native 联合进度及 SO 整批快照/确认/结果 |
+| `src/types/symbol.ts` | mapping/SO 元数据（含 `uploadSource` 枚举 `'WEB' \| 'BUILD_PLUGIN'` 与可空 `uploadedBy`）、版本覆盖、游标分页、JVM/Native 联合进度及 SO 整批快照/确认/结果 |
 | `src/types/sdkConfig.ts` | 6 组 SDK 远程配置参数结构、已发布版本与更新响应 |
 | `src/types/queryToken.ts` | 只读查询 Token 公开元数据、一次性创建响应与分页 |
 | `src/types/analysis.ts` | 单事件分析任务（证据版本 3）、Run 与版本 4 报告、Worker 元数据 |

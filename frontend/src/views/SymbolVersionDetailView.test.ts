@@ -48,6 +48,7 @@ const soItem = {
   sizeBytes: 1_468_006,
   sha256: 'a'.repeat(64),
   uploadedBy: 'user-1',
+  uploadSource: 'WEB' as const,
   uploadedAt: '2026-11-14T13:57:00Z',
   updatedAt: '2026-11-14T13:57:00Z',
 }
@@ -69,6 +70,7 @@ const mappingItem = {
   sizeBytes: 1024,
   sha256: 'b'.repeat(64),
   uploadedBy: 'user-1',
+  uploadSource: 'WEB' as const,
   uploadedAt: '2026-11-14T13:57:00Z',
   updatedAt: '2026-11-14T13:57:00Z',
 }
@@ -323,5 +325,50 @@ describe('SymbolVersionDetailView', () => {
     window.dispatchEvent(new Event('apm:auth-expired'))
     await flushPromises()
     expect(wrapper.text()).not.toContain('libnativelib.so')
+  })
+
+  /** BUILD_PLUGIN 记录在 mapping 与 SO 列表及详情抽屉均清晰展示“构建自动上传”而非空值，WEB 记录保留上传用户标识。 */
+  it('renders BUILD_PLUGIN upload source clearly for mapping and native symbols without null placeholder', async () => {
+    const pluginMapping = {
+      ...mappingItem,
+      symbolId: 'map-plugin',
+      mappingScope: 'build' as const,
+      buildId: '1.1-10-20261226-abcd1234',
+      uploadedBy: null,
+      uploadSource: 'BUILD_PLUGIN' as const,
+    }
+    const pluginSo = {
+      ...soItem,
+      symbolId: 'so-plugin',
+      uploadedBy: null,
+      uploadSource: 'BUILD_PLUGIN' as const,
+    }
+    mockedSymbolApi.list.mockImplementation(async (_appId, opts) => ({
+      appId: 'app-1',
+      items: opts?.type === 'NATIVE_SO' ? [pluginSo, soItem] : [pluginMapping, mappingItem],
+      nextCursor: null,
+    }))
+
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('构建自动上传')
+    expect(wrapper.text()).not.toContain('null')
+
+    // 展开构建自动上传与网页上传两条 mapping 的详情抽屉，核对展示文本。
+    const mapToggleButtons = wrapper.findAll('.symbol-inline-actions .link-button').filter(btn => btn.text() === '详情')
+    await mapToggleButtons[0].trigger('click')
+    await mapToggleButtons[1].trigger('click')
+    expect(wrapper.text()).toContain('修订号 1 · 构建自动上传')
+    expect(wrapper.text()).toContain('修订号 1 · user-1')
+
+    // 切换到 SO 标签页，核对 BUILD_PLUGIN 与 WEB 记录均正常渲染。
+    await wrapper.get('#version-tab-NATIVE_SO').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('构建自动上传')
+    const soToggleButtons = wrapper.findAll('.symbol-inline-actions .link-button').filter(btn => btn.text() === '详情')
+    await soToggleButtons[0].trigger('click')
+    expect(wrapper.text()).toContain('修订号 1 · 构建自动上传')
+    expect(wrapper.text()).not.toContain('修订号 1 · null')
   })
 })

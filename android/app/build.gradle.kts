@@ -2,15 +2,12 @@ import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.BuiltArtifactsLoader
 import groovy.json.JsonOutput
 import java.io.File
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.UUID
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    id("com.shanshui.performance.symbol-upload")
 }
 
 /** 未跟踪的签名配置；Gradle 属性可显式覆盖同名字段。 */
@@ -47,11 +44,11 @@ tasks.matching {
     it.name in setOf("validateSigningRelease", "packageRelease", "packageReleaseAndroidTest", "bundleRelease")
 }.configureEach { dependsOn(validateLocalReleaseSigning) }
 
-/** APK 打包后导出同次构建的标识，便于与 APK、R8 mapping 一起归档。 */
-@CacheableTask
+/** APK 打包后导出同次构建的标识，优先读取插件生成的 build-id.txt，未启用变体回退版本默认标识。 */
 abstract class ExportPerformanceBuildInfo : DefaultTask() {
-    @get:Input
-    abstract val buildId: Property<String>
+    /** 插件在启用变体写入的 build-id.txt（Debug 变体默认跳过注入时不存在）。 */
+    @get:Internal
+    abstract val buildIdFile: RegularFileProperty
 
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -63,14 +60,27 @@ abstract class ExportPerformanceBuildInfo : DefaultTask() {
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
 
+    init {
+        // 每次打包重新核对插件产出的 build-id.txt，确保 build-info.json 与 APK 内 Manifest 一致。
+        outputs.upToDateWhen { false }
+    }
+
     @TaskAction
     fun export() {
         val artifacts = checkNotNull(builtArtifactsLoader.get().load(apkDirectory.get())) {
             "未找到 APK 产物元数据，无法导出 buildId"
         }
-        // 复用注入 BuildConfig 的值；版本信息从实际产物读取，兼容一个变体输出多个 APK。
+        val firstElement = artifacts.elements.firstOrNull()
+        val fallbackBuildId = "${firstElement?.versionName ?: "unknown"}-${firstElement?.versionCode ?: 0}"
+        val resolvedBuildId = buildIdFile.orNull?.asFile
+            ?.takeIf { it.isFile }
+            ?.readText(Charsets.UTF_8)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: fallbackBuildId
+        // 版本信息从实际产物读取，兼容一个变体输出多个 APK。
         val metadata = linkedMapOf(
-            "buildId" to buildId.get(),
+            "buildId" to resolvedBuildId,
             "applicationId" to artifacts.applicationId,
             "variantName" to artifacts.variantName,
             "outputs" to artifacts.elements.map { artifact ->
@@ -87,34 +97,15 @@ abstract class ExportPerformanceBuildInfo : DefaultTask() {
     }
 }
 
-/** 在当前 Gradle 配置阶段生成本次命令共用的编译期 buildId。 */
-fun generatePerformanceBuildId(versionName: String, versionCode: Int): String {
-    /** 使用 UTC 毫秒时间戳，避免不同构建机器的本地时区影响格式。 */
-    val timestamp = ZonedDateTime.now(ZoneOffset.UTC)
-        .format(DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"))
-    /** 使用 UUID 的前八位作为随机后缀，降低同一毫秒内的碰撞概率。 */
-    val randomSuffix = UUID.randomUUID()
-        .toString()
-        .replace("-", "")
-        .take(8)
-    return "$versionName-$versionCode-$timestamp-$randomSuffix"
-}
-
 fun buildConfigString(value: String): String {
     return "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
 }
 
-/** 示例应用的 versionCode，作为编译期 buildId 的固定组成部分。 */
+/** 示例应用的 versionCode。 */
 val performanceVersionCode = providers.gradleProperty("performance.versionCode").map(String::toInt).getOrElse(1)
 
-/** 示例应用的 versionName，作为编译期 buildId 的固定组成部分。 */
+/** 示例应用的 versionName。 */
 val performanceVersionName = providers.gradleProperty("performance.versionName").getOrElse("1.0")
-
-/** 当前 Gradle 命令生成并供所有构建变体共用的 buildId。 */
-val performanceBuildId = generatePerformanceBuildId(
-    versionName = performanceVersionName,
-    versionCode = performanceVersionCode,
-)
 
 /** 示例应用的本机配置，不纳入版本控制。 */
 val localPerformanceProperties = providers.fileContents(
@@ -169,7 +160,6 @@ android {
             "androidx.test.runner.AndroidJUnitRunner"
         }
         buildConfigField("String", "PERFORMANCE_APP_KEY", buildConfigString(performanceAppKey))
-        buildConfigField("String", "PERFORMANCE_BUILD_ID", buildConfigString(performanceBuildId))
         buildConfigField("String", "PERFORMANCE_BASE_URL", buildConfigString(performanceBaseUrl))
         buildConfigField("boolean", "PERFORMANCE_MEMORY_JOINT_TEST", performanceMemoryJointTest.toString())
         buildConfigField("boolean", "PERFORMANCE_ANR_ACCEPTANCE", performanceAnrAcceptance.toString())
@@ -230,11 +220,23 @@ android {
     }
 }
 
+performanceSymbolUpload {
+    appKey.set(performanceAppKey)
+    if (performanceBaseUrl.isNotBlank()) {
+        baseUrl.set(performanceBaseUrl)
+    }
+}
+
 androidComponents {
     onVariants(selector().all()) { variant ->
         val variantTaskName = variant.name.replaceFirstChar { it.uppercaseChar() }
         val exportBuildInfo = tasks.register<ExportPerformanceBuildInfo>("export${variantTaskName}BuildInfo") {
-            buildId.set(performanceBuildId)
+            // APK 监听任务早于 assemble 完成，读取对应注入任务的产物，禁用插件时忽略历史文件。
+            if ("inject${variantTaskName}PerformanceBuildId" in tasks.names) {
+                buildIdFile.set(tasks.named<com.shanshui.performance.gradle.InjectPerformanceBuildIdTask>(
+                    "inject${variantTaskName}PerformanceBuildId",
+                ).flatMap { it.buildIdOutputFile })
+            }
             builtArtifactsLoader.set(variant.artifacts.getBuiltArtifactsLoader())
             // 独立输出目录避免改写 AGP 元数据，或让生成文件成为 APK 目录的输入。
             outputFile.set(layout.buildDirectory.file("outputs/build-info/${variant.name}/build-info.json"))

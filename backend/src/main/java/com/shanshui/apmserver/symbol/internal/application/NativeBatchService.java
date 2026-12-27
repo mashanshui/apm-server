@@ -26,9 +26,22 @@ public class NativeBatchService {
     public NativeBatchService(SymbolFileStore store, NativeBatchWriter writer, SymbolFileRepository files) {
         this.store = store; this.writer = writer; this.files = files;
     }
-    /** 文件内容决定模块身份，客户端目标仅用于核对。 */
+    /** 网页管理员上传 SO 批次，文件内容决定模块身份，客户端目标仅用于核对。 */
     public NativeBatch.Result upload(UUID app, UUID user, String version, MultipartFile file,
                                      String targetAbi, String targetElfId, List<NativeBatch.Expected> expected, long deadline) {
+        return uploadInternal(app, user, com.shanshui.apmserver.symbol.internal.domain.SymbolFileEntity.UPLOAD_SOURCE_WEB,
+                version, file, targetAbi, targetElfId, expected, deadline);
+    }
+
+    /** 构建插件自动上传 SO 批次，禁止覆盖确认和目标限定参数，仅支持新建与同内容幂等。 */
+    public NativeBatch.Result uploadFromBuildPlugin(UUID app, String version, MultipartFile file, long deadline) {
+        return uploadInternal(app, null, com.shanshui.apmserver.symbol.internal.domain.SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN,
+                version, file, null, null, null, deadline);
+    }
+
+    /** 执行有界 ZIP 与 ELF 校验及事务落库。 */
+    private NativeBatch.Result uploadInternal(UUID app, UUID user, String uploadSource, String version, MultipartFile file,
+                                              String targetAbi, String targetElfId, List<NativeBatch.Expected> expected, long deadline) {
         SymbolManagementService.validateIdentity(version, "appVersion", 128);
         if ((targetAbi == null) != (targetElfId == null)) throw new SymbolValidationException("SO_TARGET_MISMATCH", "目标 ABI 和 ELF Build ID 必须成对提供", 400);
         if (file == null || file.isEmpty()) throw new SymbolValidationException("INVALID_SYMBOL_ARCHIVE", "ZIP 不能为空", 422);
@@ -74,11 +87,13 @@ public class NativeBatchService {
                         var key = store.publish(entry.staged()); published.add(key);
                         candidates.add(new NativeBatch.Candidate(entry.name(), entry.elf(), entry.staged(), key));
                     }
-                    var committed = writer.commit(app, user, version, candidates, expected, deadline);
+                    var committed = com.shanshui.apmserver.symbol.internal.domain.SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN.equals(uploadSource)
+                            ? writer.commitFromBuildPlugin(app, version, candidates, deadline)
+                            : writer.commit(app, user, version, candidates, expected, deadline);
                     metadataCommitted = true;
                     for (var key : published) if (!files.existsByStorageKeyAndDeletedAtIsNull(key)) store.retire(key);
                     for (var key : committed.retiredKeys()) store.retire(key);
-                    log.info("SO 批次已保存：新建={} 替换={} 相同={}", committed.result().createdCount(), committed.result().replacedCount(), committed.result().unchangedCount());
+                    log.info("SO 批次已保存：来源={} 新建={} 替换={} 相同={}", uploadSource, committed.result().createdCount(), committed.result().replacedCount(), committed.result().unchangedCount());
                     return committed.result();
                 } finally {
                     for (var entry : unique.values()) store.discard(entry.staged());

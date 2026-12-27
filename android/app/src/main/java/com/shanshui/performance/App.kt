@@ -32,8 +32,8 @@ class App : Application() {
                 Class.forName("com.shanshui.performance.memory.leak.LeakAcceptanceSetup")
                     .getMethod("prepare", Application::class.java).invoke(null, this)
             }
-            /** 默认服务配置，只有显式传入地址才覆盖。 */
-            val service = ServiceConfig(enableNetworkLogging = true, buildId = BuildConfig.PERFORMANCE_BUILD_ID)
+            /** 默认服务配置；buildId 由插件自动注入 AndroidManifest 并由 SDK 读取，不再手写传参。 */
+            val service = ServiceConfig(enableNetworkLogging = true)
             performanceSdk = PerformanceSdk.initialize(
                 application = this,
                 appKey = BuildConfig.PERFORMANCE_APP_KEY,
@@ -42,7 +42,7 @@ class App : Application() {
                     crash = CrashConfig(enabled = !joint && !anrAcceptance && !leakAcceptance),
                     // 示例显式开启 Matrix ANR 及上传；SDK 配置默认仍为关闭。
                     anr = AnrConfig(enabled = !joint && !leakAcceptance, uploadEnabled = !joint && !leakAcceptance),
-                    // 使用 app 模块在本次 Gradle 命令中生成的 buildId。
+                    // 使用插件注入并由 SDK 自动解析的构建标识。
                     jank = if (joint || anrAcceptance || leakAcceptance) JankConfig(enabled = false) else JANK_TEST_CONFIG,
                     fps = FpsConfig(enabled = !joint && !anrAcceptance && !leakAcceptance, logLevel = FpsLogLevel.SUMMARY),
                     memory = if (anrAcceptance || leakAcceptance) MemoryConfig(enabled = false) else MemoryConfig(),

@@ -2,9 +2,9 @@
 
 ## 模块与当前范围
 
-`symbol.api` 提供元数据、固定文件租约、版本选择器及安全错误；数据库、文件卷、R8、ZIP 和 ELF 实现在 `symbol.internal`。Crash/Jank 只使用公开边界。工作树已接入版本默认/构建专用 mapping、版本后台任务和 SO 批次；本地既有服务及云端不随源码自动更新，环境状态以[平台状态](../../../docs/knowledge-base/00-当前实现与验证边界.md)为准。完整协议和客户端步骤分别归[符号表 API](../../../docs/api/symbol-api.md)、[接入说明](../../../docs/client-integration/symbol-mapping.md)。
+`symbol.api` 提供元数据、固定文件租约、版本选择器及安全错误；数据库、文件卷、R8、ZIP、ELF 及受限构建上传控制器（`BuildSymbolUploadController`）实现在 `symbol.internal`。Crash/Jank 只使用公开边界。工作树已接入版本默认/构建专用 mapping、版本后台任务、SO 批次，以及基于 `X-App-Key` 的受限构建自动上传与 `WEB`/`BUILD_PLUGIN` 上传来源审计；本地既有服务及云端不随源码自动更新，环境状态以[平台状态](../../../docs/knowledge-base/00-当前实现与验证边界.md)为准。完整协议和客户端步骤分别归[符号表 API](../../../docs/api/symbol-api.md)、[接入说明](../../../docs/client-integration/symbol-mapping.md)。
 
-上报事件保留必填原 buildId；只有 mapping 登记可空，表示该版本默认范围。SO 不使用应用 buildId，工作树支持后台 Native 地址还原。SDK/processor 固定 1.0.4，不改外部 btrace。
+上报事件保留必填原 buildId；网页 mapping 登记可空表示该版本默认范围，而构建自动上传 mapping 强制要求非空 buildId 且禁止写入版本默认。SO 不使用应用 buildId，工作树支持后台 Native 地址还原。SDK/processor 固定 1.0.4，不改外部 btrace。
 
 ## 元数据、文件与事务
 
@@ -14,9 +14,9 @@
 
 V24 的 `app_symbol_file_version_summary_idx` 以应用、版本、更新时间为键，包含类型、构建和 ABI。另一索引 `app_symbol_file_legacy_unversioned_idx` 只收录活动旧记录。分页限制返回量，聚合仍可能扫描当前应用的全部活动版本记录。合成数据与执行计划见[性能边界](06-测试与质量保障.md#符号表端到端与性能边界)。
 
-mapping 先同卷暂存、计算实际大小和 SHA-256，再调用官方 R8 校验。不可覆盖 UUID 键发布后，在短事务中写元数据、审计和版本唤醒。同内容幂等，不同内容要求修订条件确认。替换和删除使用条件更新，历史身份软删除，重传创建新 symbolId。文件到最后一个在途租约退出才回收；专用存在但不可读时禁止回退默认。
+mapping 先同卷暂存、计算实际大小和 SHA-256，再调用官方 R8 校验。不可覆盖 UUID 键发布后，在短事务中写元数据、审计和版本唤醒。网页上传与构建插件上传共用同一核心校验与幂等链路（`SymbolManagementService.uploadFromBuildPlugin` 强制非空 `buildId`、`uploadSource = BUILD_PLUGIN`、`uploadedBy = null`）：同内容幂等确认不增修订，不同内容返回 `409`（构建入口禁止覆盖，网页入口要求修订条件确认）。替换和删除仅由网页管理员执行（`SymbolFileEntity.replace` 将 `uploadSource` 切换为 `WEB` 并记录真实 `uploadedBy`，审计落库 `actor_source = WEB` 与 `changed_by`），历史身份软删除，重传创建新 symbolId。文件到最后一个在途租约退出才回收；专用存在但不可读时禁止回退默认。
 
-SO 的 `NativeBatchWriter` 在同一版本的数据库事务锁内，按稳定顺序锁定所有已存在模块，并校验包括“预期不存在”项的完整快照；唯一索引兜底新建竞争。全部条件通过才写元数据和审计，同摘要不增加修订；任何冲突整批回滚。SO 和旧无版本记录的删除不唤醒 JVM。已确认回滚可回收新文件；提交确认未知保留所有可能已引用文件，普通原批次重传用于对账。启动清理逐文件核对活动引用，清理受控上传暂存及中断归档目录，数据库不可用时不猜测引用。
+SO 的 `NativeBatchWriter` 在同一版本的数据库事务锁内，按稳定顺序锁定所有已存在模块，并校验包括“预期不存在”项的完整快照；唯一索引兜底新建竞争。构建入口（`NativeBatchService.uploadFromBuildPlugin` / `NativeBatchWriter.commitFromBuildPlugin`）传入空确认快照并标记 `BUILD_PLUGIN` 来源且不写操作用户，仅新建或同内容幂等，任意已有模块内容不同即整批回滚并返回 `409 SYMBOL_BATCH_CONFLICT`。全部条件通过才写元数据和审计，同摘要不增加修订；任何冲突整批回滚。SO 和旧无版本记录的删除不唤醒 JVM。已确认回滚可回收新文件；提交确认未知保留所有可能已引用文件，普通原批次重传用于对账。启动清理逐文件核对活动引用，清理受控上传暂存及中断归档目录，数据库不可用时不猜测引用。
 
 文件租约是单实例进程内计数，登记、释放与文件退休回收串行，不提供多实例共享卷协调。原 ZIP 不长期保存，不执行或加载 SO，不使用客户端归档路径作为存储路径。
 
@@ -50,7 +50,7 @@ Native 事件每轮新增的主辅物理帧还原结果合计最多 512 KiB，�
 
 ## SO 接收与校验
 
-网页 Session/角色和请求头 CSRF 先于正文。`NativeUploadFilter` 在 DispatcherServlet multipart 之前取得单实例、不排队许可，检查同卷至少 768 MiB 余量；许可覆盖接收、归档、提交和清理。复用容器的流式 multipart 解析器，将请求转换为 Spring multipart 请求，避免默认解析先缓存大包。总期限 60 秒，每次底层读取前后检查，单次阻塞由真实 Tomcat Connector 的 60 秒上传读取超时及 Nginx 保护。提前拒绝后禁用容器对剩余 SO 正文的吞读，数据库语句和锁等待使用当前剩余期限。提前拒绝使用明确长度的标准 JSON 响应，避免断开的上传连接造成客户端误判截断响应。
+网页路由的 Session/角色和请求头 CSRF、以及构建路由 `POST /ingest/v1/symbols/native-batches` 的 `X-App-Key` 认证均先于正文读取。`NativeUploadFilter` 同步拦截两条 SO 批次路由，在 DispatcherServlet multipart 之前完成鉴权并取得单实例、不排队许可，检查同卷至少 768 MiB 余量；许可覆盖接收、归档、提交和清理。复用容器的流式 multipart 解析器（按路由分别使用 `NativeMultipartBody.WEB_FIELDS` 与 `BUILD_PLUGIN_FIELDS` 严格限制允许字段），将请求转换为 Spring multipart 请求，避免默认解析先缓存大包。总期限 60 秒，每次底层读取前后检查，单次阻塞由真实 Tomcat Connector（`NativeServletConfiguration` 匹配以 `/symbols/native-batches` 结尾的 `POST` 请求）的 60 秒上传读取超时及 Nginx 无缓冲代理保护。提前拒绝后禁用容器对剩余 SO 正文的吞读，数据库语句和锁等待使用当前剩余期限。提前拒绝使用明确长度的标准 JSON 响应，避免断开的上传连接造成客户端误判截断响应。
 
 归档内容校验使用明确的 ZIP 格式异常，ELF 越界使用 ELF 内容异常；超时和中断使用独立的 `InterruptedIOException`，其他磁盘 I/O 按存储不可用处理。ZIP 库会包装索引读取异常，因此其输入通道在底层 I/O 边界先保留存储故障身份，避免合法文件被误报为非法归档；不增加压缩体内存副本。正文接收后阶段也使用可重试 503，内容错误维持 422、字节超限维持 413。数据库提交后若暂存清理失败，保留已引用的发布键，普通重传对账不增加修订或审计。
 

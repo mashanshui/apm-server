@@ -15,6 +15,7 @@ import {
   SYMBOL_PROGRESS_LABELS,
   formatSymbolBytes,
   formatSymbolTime,
+  formatSymbolUploadSource,
   truncateElfBuildId,
 } from '../utils/symbolFormat'
 
@@ -711,7 +712,10 @@ onBeforeUnmount(() => {
                   <tr>
                     <td>
                       <strong class="symbol-filename">{{ item.originalFilename }}</strong>
-                      <span class="symbol-meta-line">{{ formatSymbolBytes(item.sizeBytes) }} · r{{ item.revision }}</span>
+                      <span class="symbol-meta-line">
+                        {{ formatSymbolBytes(item.sizeBytes) }} · r{{ item.revision }}
+                        <span v-if="item.uploadSource === 'BUILD_PLUGIN'" class="symbol-source-badge">构建自动上传</span>
+                      </span>
                     </td>
                     <td><span class="symbol-badge">{{ item.abi }}</span></td>
                     <td>
@@ -756,7 +760,7 @@ onBeforeUnmount(() => {
                           </dd>
                         </div>
                         <div><dt>SHA-256</dt><dd><code>{{ item.sha256 }}</code></dd></div>
-                        <div><dt>文件修订号 / 上传人</dt><dd>修订号 {{ item.revision }} · {{ item.uploadedBy }}</dd></div>
+                        <div><dt>文件修订号 / 上传来源</dt><dd>修订号 {{ item.revision }} · {{ formatSymbolUploadSource(item) }}</dd></div>
                       </dl>
                     </td>
                   </tr>
@@ -777,7 +781,10 @@ onBeforeUnmount(() => {
                     </td>
                     <td>
                       <strong class="symbol-filename">{{ item.originalFilename }}</strong>
-                      <span class="symbol-meta-line">{{ formatSymbolBytes(item.sizeBytes) }} · r{{ item.revision }}</span>
+                      <span class="symbol-meta-line">
+                        {{ formatSymbolBytes(item.sizeBytes) }} · r{{ item.revision }}
+                        <span v-if="item.uploadSource === 'BUILD_PLUGIN'" class="symbol-source-badge">构建自动上传</span>
+                      </span>
                     </td>
                     <td>
                       <span class="symbol-date">{{ formatSymbolTime(item.updatedAt, 'date') }}</span>
@@ -796,7 +803,7 @@ onBeforeUnmount(() => {
                     <td colspan="5">
                       <dl class="symbol-expanded-dl">
                         <div><dt>SHA-256</dt><dd><code>{{ item.sha256 }}</code></dd></div>
-                        <div><dt>文件修订号 / 上传人</dt><dd>修订号 {{ item.revision }} · {{ item.uploadedBy }}</dd></div>
+                        <div><dt>文件修订号 / 上传来源</dt><dd>修订号 {{ item.revision }} · {{ formatSymbolUploadSource(item) }}</dd></div>
                       </dl>
                     </td>
                   </tr>
@@ -888,6 +895,7 @@ onBeforeUnmount(() => {
 .map-col-actions { width: 13%; }
 .symbol-filename { font-weight: 600; font-size: 13px; display: block; line-height: 1.4; }
 .symbol-meta-line { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.symbol-source-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #1f5c99; background: #e8f2fd; }
 .symbol-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; background: #f0f3f7; color: #52647c; font-size: 11px; line-height: 1.6; }
 .symbol-badge-default { color: #2869ba; background: #edf5ff; }
 .symbol-cap-badges { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }

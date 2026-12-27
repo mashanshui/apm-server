@@ -8,7 +8,7 @@ import { symbolApi } from '../api/symbolApi'
 import { useAppStore } from '../stores/apps'
 import { useSessionStore } from '../stores/session'
 import type { SymbolFileMetadata } from '../types/symbol'
-import { formatSymbolBytes, formatSymbolTime } from '../utils/symbolFormat'
+import { formatSymbolBytes, formatSymbolTime, formatSymbolUploadSource } from '../utils/symbolFormat'
 
 const route = useRoute()
 const router = useRouter()
@@ -216,7 +216,10 @@ onBeforeUnmount(() => {
                 <td><code class="symbol-build">{{ item.buildId ?? '—' }}</code></td>
                 <td>
                   <strong class="symbol-filename">{{ item.originalFilename }}</strong>
-                  <span class="symbol-meta-line">{{ formatSymbolBytes(item.sizeBytes) }} · r{{ item.revision }}</span>
+                  <span class="symbol-meta-line">
+                    {{ formatSymbolBytes(item.sizeBytes) }} · r{{ item.revision }}
+                    <span v-if="item.uploadSource === 'BUILD_PLUGIN'" class="symbol-source-badge">构建自动上传</span>
+                  </span>
                 </td>
                 <td>
                   <span class="symbol-date">{{ formatSymbolTime(item.updatedAt, 'date') }}</span>
@@ -235,7 +238,7 @@ onBeforeUnmount(() => {
                 <td colspan="5">
                   <dl class="symbol-expanded-dl">
                     <div><dt>SHA-256</dt><dd><code>{{ item.sha256 }}</code></dd></div>
-                    <div><dt>文件修订号 / 上传人</dt><dd>修订号 {{ item.revision }} · {{ item.uploadedBy }}</dd></div>
+                    <div><dt>文件修订号 / 上传来源</dt><dd>修订号 {{ item.revision }} · {{ formatSymbolUploadSource(item) }}</dd></div>
                   </dl>
                 </td>
               </tr>
@@ -274,6 +277,7 @@ onBeforeUnmount(() => {
 .symbol-build { font-size: 12px; color: var(--muted-strong); }
 .symbol-filename { font-weight: 600; font-size: 13px; display: block; }
 .symbol-meta-line { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.symbol-source-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #1f5c99; background: #e8f2fd; }
 .symbol-date { white-space: nowrap; font-size: 12px; display: block; }
 .symbol-secondary { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
 .symbol-inline-actions { display: flex; align-items: center; gap: 12px; }

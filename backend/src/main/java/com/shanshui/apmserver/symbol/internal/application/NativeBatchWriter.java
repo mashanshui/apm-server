@@ -27,10 +27,23 @@ public class NativeBatchWriter {
                              com.shanshui.apmserver.crash.api.CrashSymbolicationWork work) {
         this.jdbc = jdbc; this.files = files; this.audits = audits; this.work = work;
     }
-    /** 所有预期条件校验完成后才写入，任一冲突整体回滚。 */
+    /** 网页管理员在单事务内确认并提交 SO 批次，支持显式确认替换。 */
     @Transactional
     public Commit commit(UUID app, UUID user, String version, List<NativeBatch.Candidate> candidates,
-                                     List<NativeBatch.Expected> expected, long deadline) {
+                         List<NativeBatch.Expected> expected, long deadline) {
+        return doCommit(app, user, SymbolFileEntity.UPLOAD_SOURCE_WEB, version, candidates, expected, deadline);
+    }
+
+    /** 构建插件在单事务内提交 SO 批次，仅允许新建与同内容幂等，冲突整批回滚。 */
+    @Transactional
+    public Commit commitFromBuildPlugin(UUID app, String version, List<NativeBatch.Candidate> candidates, long deadline) {
+        return doCommit(app, null, SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN, version, candidates, null, deadline);
+    }
+
+    /** 所有预期条件校验完成后才写入，任一冲突整体回滚。 */
+    private Commit doCommit(UUID app, UUID user, String uploadSource, String version,
+                            List<NativeBatch.Candidate> candidates, List<NativeBatch.Expected> expected, long deadline) {
+        SymbolFileEntity.validateActorSource(uploadSource, user);
         /** 数据库等待使用本次剩余期限，不能在归档预算耗尽后无限等待锁。 */
         checkDeadline(deadline);
         // 同一版本的缺失身份也参与锁定；数据库局部唯一索引是最终兜底。
@@ -89,7 +102,7 @@ public class NativeBatchWriter {
             Instant now = Instant.now();
             if (entity == null) {
                 entity = new SymbolFileEntity(UUID.randomUUID(), app, null, 1, candidate.key(), candidate.name(),
-                        candidate.staged().sizeBytes(), candidate.staged().sha256(), user, now, now);
+                        candidate.staged().sizeBytes(), candidate.staged().sha256(), user, uploadSource, now, now);
                 entity.identify("NATIVE_SO", version, candidate.elf().abi(), candidate.elf().elfBuildId(),
                         candidate.elf().functionSymbols(), candidate.elf().debugInfo(), candidate.elf().debugLine());
                 created++;
@@ -102,7 +115,7 @@ public class NativeBatchWriter {
             }
             files.saveAndFlush(entity);
             var audit = new SymbolAuditEntity(UUID.randomUUID(), entity.getSymbolId(), app, null, oldRevision, oldSha,
-                    entity.getRevision(), entity.getSha256(), user, now, "UPSERT");
+                    entity.getRevision(), entity.getSha256(), user, uploadSource, now, "UPSERT");
             audit.identify(entity); audits.saveAndFlush(audit); items.add(entity.metadata());
         }
         work.wakeNative(app, version);

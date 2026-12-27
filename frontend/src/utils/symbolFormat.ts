@@ -1,3 +1,5 @@
+import type { SymbolFileMetadata } from '../types/symbol'
+
 /** 受支持的 Android Native CPU 架构列表（按常用优先级展示）。 */
 export const SUPPORTED_ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'] as const
 
@@ -33,4 +35,17 @@ export function formatSymbolTime(value: string, part: 'date' | 'time'): string {
 export function truncateElfBuildId(value: string): string {
   if (value.length <= 18) return value
   return `${value.slice(0, 8)}...${value.slice(-6)}`
+}
+
+/** 格式化符号表记录的上传来源与操作者展示文本，兼容网页用户与构建自动上传。 */
+export function formatSymbolUploadSource(
+  symbol: Pick<SymbolFileMetadata, 'uploadSource' | 'uploadedBy'>,
+): string {
+  if (symbol.uploadSource === 'BUILD_PLUGIN') {
+    return '构建自动上传'
+  }
+  if (symbol.uploadedBy && symbol.uploadedBy.trim().length > 0) {
+    return symbol.uploadedBy
+  }
+  return symbol.uploadSource === 'WEB' ? '网页上传' : '—'
 }

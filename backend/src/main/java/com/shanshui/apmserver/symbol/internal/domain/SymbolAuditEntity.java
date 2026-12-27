@@ -59,9 +59,12 @@ public class SymbolAuditEntity {
     /** 生效后的摘要。 */
     @Column(name = "new_sha256", nullable = false, length = 64)
     private String newSha256;
-    /** 执行操作的用户。 */
-    @Column(name = "changed_by", nullable = false)
+    /** 执行操作的用户；构建自动上传时为空。 */
+    @Column(name = "changed_by")
     private UUID changedBy;
+    /** 操作来源：WEB 或 BUILD_PLUGIN。 */
+    @Column(name = "actor_source", nullable = false, length = 16)
+    private String actorSource = SymbolFileEntity.UPLOAD_SOURCE_WEB;
     /** 操作时间。 */
     @Column(name = "changed_at", nullable = false)
     private Instant changedAt;
@@ -74,10 +77,21 @@ public class SymbolAuditEntity {
     protected SymbolAuditEntity() {
     }
 
-    /** 创建符号表替换审计。 */
+    /** 创建符号表替换审计（默认网页来源，changedBy 为空时按构建来源处理）。 */
     public SymbolAuditEntity(UUID auditId, UUID symbolId, UUID appId, String buildId,
                              Integer oldRevision, String oldSha256, int newRevision,
                              String newSha256, UUID changedBy, Instant changedAt, String action) {
+        this(auditId, symbolId, appId, buildId, oldRevision, oldSha256, newRevision, newSha256,
+                changedBy, changedBy == null ? SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN : SymbolFileEntity.UPLOAD_SOURCE_WEB,
+                changedAt, action);
+    }
+
+    /** 创建指定操作来源的符号表审计记录，并校验来源与操作用户互斥约束。 */
+    public SymbolAuditEntity(UUID auditId, UUID symbolId, UUID appId, String buildId,
+                             Integer oldRevision, String oldSha256, int newRevision,
+                             String newSha256, UUID changedBy, String actorSource,
+                             Instant changedAt, String action) {
+        SymbolFileEntity.validateActorSource(actorSource, changedBy);
         this.auditId = auditId;
         this.symbolId = symbolId;
         this.appId = appId;
@@ -87,9 +101,15 @@ public class SymbolAuditEntity {
         this.newRevision = newRevision;
         this.newSha256 = newSha256;
         this.changedBy = changedBy;
+        this.actorSource = actorSource;
         this.changedAt = changedAt;
         this.action = action;
     }
+
+    /** 返回审计操作用户标识；构建自动上传时为空。 */
+    public UUID getChangedBy() { return changedBy; }
+    /** 返回审计操作来源。 */
+    public String getActorSource() { return actorSource; }
 
     /** 复制当前登记的类型身份，保留历史来源快照。 */
     public void identify(SymbolFileEntity file) {

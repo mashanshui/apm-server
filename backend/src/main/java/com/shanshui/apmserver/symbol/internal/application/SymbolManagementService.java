@@ -146,11 +146,28 @@ public class SymbolManagementService {
         }
     }
 
-    /** 首次注册单份 mapping，重复字节按幂等成功处理。 */
+    /** 首次注册网页来源的单份 mapping，重复字节按幂等成功处理。 */
     public UploadResult upload(UUID appId, UUID userId, String appVersion, String buildId, MultipartFile file) {
         validateIdentity(appVersion, "appVersion", 128);
         String normalizedBuildId = buildId == null || buildId.codePoints().allMatch(value -> Character.isWhitespace(value) || Character.isSpaceChar(value))
                 ? null : validateIdentity(buildId, "buildId", 256);
+        return uploadInternal(appId, userId, SymbolFileEntity.UPLOAD_SOURCE_WEB, appVersion, normalizedBuildId, file);
+    }
+
+    /** 构建插件自动上传单份构建专用 mapping，强制要求非空 buildId 且不写入用户标识。 */
+    public UploadResult uploadFromBuildPlugin(UUID appId, String appVersion, String buildId, MultipartFile file) {
+        validateIdentity(appVersion, "appVersion", 128);
+        if (buildId == null || buildId.isBlank()) {
+            log.warn("构建插件上传 mapping 被拒绝：缺少 buildId");
+            throw new SymbolValidationException("INVALID_BUILD_ID", "构建上传必须提供非空 buildId", 400);
+        }
+        String validatedBuildId = validateIdentity(buildId, "buildId", 256);
+        return uploadInternal(appId, null, SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN, appVersion, validatedBuildId, file);
+    }
+
+    /** 统一处理 mapping 暂存、校验、同内容幂等与首次落库。 */
+    private UploadResult uploadInternal(UUID appId, UUID userId, String uploadSource, String appVersion,
+                                        String normalizedBuildId, MultipartFile file) {
         SymbolFileStore.StagedFile staged = stageAndValidate(file);
         String storageKey = null;
         try {
@@ -158,21 +175,27 @@ public class SymbolManagementService {
             if (current != null) {
                 if (current.getSha256().equals(staged.sha256())) {
                     fileStore.discard(staged);
-                    return new UploadResult(recordWriter.reaffirm(appId, current.getSymbolId(), current.getRevision()), false);
+                    SymbolFileMetadata reaffirmed = recordWriter.reaffirm(appId, current.getSymbolId(), current.getRevision());
+                    log.info("版本 mapping 幂等确认完成：来源={} 文件修订={}", uploadSource, reaffirmed.revision());
+                    return new UploadResult(reaffirmed, false);
                 }
+                log.warn("版本 mapping 摘要冲突：来源={} 当前修订={}", uploadSource, current.getRevision());
                 throw new SymbolConflictException(current.metadata());
             }
             storageKey = fileStore.publish(staged);
             try {
-                SymbolFileMetadata created = recordWriter.create(appId, userId, appVersion, normalizedBuildId, fileName(file),
-                        staged, storageKey);
-                log.info("版本 mapping 已保存：默认范围={} 文件修订={}", normalizedBuildId == null, created.revision());
+                SymbolFileMetadata created = SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN.equals(uploadSource)
+                        ? recordWriter.createFromBuildPlugin(appId, appVersion, normalizedBuildId, fileName(file), staged, storageKey)
+                        : recordWriter.create(appId, userId, appVersion, normalizedBuildId, fileName(file), staged, storageKey);
+                log.info("版本 mapping 已保存：来源={} 默认范围={} 文件修订={}", uploadSource, normalizedBuildId == null, created.revision());
                 return new UploadResult(created, true);
             } catch (DataIntegrityViolationException ex) {
                 fileStore.retire(storageKey);
                 SymbolFileEntity concurrent = findCurrent(appId, appVersion, normalizedBuildId);
                 if (concurrent != null && concurrent.getSha256().equals(staged.sha256())) {
-                    return new UploadResult(recordWriter.reaffirm(appId, concurrent.getSymbolId(), concurrent.getRevision()), false);
+                    SymbolFileMetadata reaffirmed = recordWriter.reaffirm(appId, concurrent.getSymbolId(), concurrent.getRevision());
+                    log.info("并发版本 mapping 幂等确认完成：来源={} 文件修订={}", uploadSource, reaffirmed.revision());
+                    return new UploadResult(reaffirmed, false);
                 }
                 if (concurrent != null) {
                     throw new SymbolConflictException(concurrent.metadata());

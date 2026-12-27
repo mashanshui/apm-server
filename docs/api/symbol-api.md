@@ -1,12 +1,13 @@
 # Android 符号表管理 API
 
-管理接口以应用版本隔离 mapping 与 SO，只返回元数据，不提供文件下载。事件上报的 buildId 仍必填；只有 mapping 登记可省略 buildId。客户端步骤见[符号接入](../client-integration/symbol-mapping.md)，内部恢复与预算见[后端实现](../../backend/docs/knowledge-base/symbol-mapping.md)。以下描述工作树实现，部署状态以[平台状态](../knowledge-base/00-当前实现与验证边界.md)为准。
+管理接口以应用版本隔离 mapping 与 SO，只返回元数据，不提供文件下载。事件上报的 buildId 仍必填；网页 mapping 登记可省略 buildId 表示版本默认，而构建插件受限上传必须提供非空 buildId。客户端构建自动上传与网页接入步骤见[符号接入](../client-integration/symbol-mapping.md)，内部恢复与预算见[后端实现](../../backend/docs/knowledge-base/symbol-mapping.md)。以下描述工作树实现，部署状态以[平台状态](../knowledge-base/00-当前实现与验证边界.md)为准。
 
 ## 权限与身份
 
-列表、进度允许应用成员查看；上传、确认替换、删除要求网页 Session、CSRF 和 OWNER/ADMIN。App Key 和查询 Bearer 不能管理文件。SO 批次 CSRF 只接受 `X-XSRF-TOKEN` 请求头，禁止通过 multipart 参数补交。
+- **网页管理路由（`/api/v1/apps/{appId}/symbol*`）**：版本总览、文件列表与版本进度允许应用成员查看；mapping 上传、版本默认 mapping 登记、条件替换、SO 批次确认替换与删除要求网页 Session、CSRF 和 `OWNER`/`ADMIN`。SO 批次 CSRF 只接受 `X-XSRF-TOKEN` 请求头，禁止通过 multipart 参数补交。App Key 和查询 Bearer 不能访问网页管理路由。
+- **构建自动上传受限路由（`/ingest/v1/symbols`、`/ingest/v1/symbols/native-batches`）**：采用无状态 `X-App-Key` 请求头 + multipart `packageName` 绑定包名校验，免 Session/CSRF。权限严格收紧为**仅允许新建与同内容幂等上传**，mapping 强制必填非空 `buildId`（禁止写入版本默认 mapping），SO 禁止携带 `buildId` 及任何覆盖确认/目标限定参数，且不提供查询、替换覆盖或删除权限。查询 Bearer 不能调用构建上传路由。
 
-首次登记 mapping、SO 批次上传与进度查询必填 `appVersion`，列表筛选可省略。提供时长度为 1～128 个 UTF-16 代码单元；非空 mapping buildId 为 1～256 个 UTF-16 代码单元。均保留原文字面值，拒绝控制字符、首尾空白，不裁剪、截断或解释语义版本。mapping buildId 省略、null 或纯空白表示版本默认，非空表示构建专用。
+首次登记 mapping、SO 批次上传与进度查询必填 `appVersion`，列表筛选可省略。提供时长度为 1～128 个 UTF-16 代码单元；非空 mapping buildId 为 1～256 个 UTF-16 代码单元。均保留原文字面值，拒绝控制字符、首尾空白，不裁剪、截断或解释语义版本。网页上传时 mapping buildId 省略、null 或纯空白表示版本默认，非空表示构建专用；构建上传时省略、null 或纯空白一律拒绝。
 
 | 类型 | 活动身份 | 选择或管理规则 |
 |---|---|---|
@@ -81,6 +82,7 @@
     "sizeBytes": 1234,
     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "uploadedBy": "00000000-0000-4000-8000-000000000003",
+    "uploadSource": "WEB",
     "uploadedAt": "2026-11-11T00:00:00Z",
     "updatedAt": "2026-11-11T00:00:00Z"
   }],
@@ -88,7 +90,7 @@
 }
 ```
 
-SO 的 mappingScope/buildId 为 null；abi/elfBuildId 和三个检测布尔值非空。检测到函数符号、调试信息或行信息是文件事实，不保证每帧可还原。revision 是文件修订号，不是应用版本。
+SO 的 mappingScope/buildId 为 null；abi/elfBuildId 和三个检测布尔值非空。检测到函数符号、调试信息或行信息是文件事实，不保证每帧可还原。revision 是文件修订号，不是应用版本。`uploadSource` 区分上传来源：`WEB` 表示网页用户上传（此时 `uploadedBy` 为操作用户 UUID），`BUILD_PLUGIN` 表示构建插件自动上传（此时 `uploadedBy` 为 `null`，不伪造平台用户标识）。网页管理员后续替换构建自动上传的记录时，当前记录的 `uploadSource` 切换为 `WEB` 并记录真实操作者，变更审计按来源分别落库。
 
 ## mapping 上传与替换
 
@@ -136,9 +138,38 @@ mapping 元数据、审计和版本工作在同一事务提交；上传不等待
 
 成功响应为 `{items,createdCount,replacedCount,unchangedCount}`，含新建项返回 201，其余返回 200。工作树中 SO 批次在同一事务登记 Native 工作，不登记 JVM 工作；后台异步处理候选事件，上传不会同步改变事件。文件全部通过校验后才发布到 UUID 受控键，原 ZIP 不保留。
 
+## 构建插件自动上传（受限入口）
+
+面向 Android Gradle 构建插件的无状态受限上传接口，沿用应用上报凭据 `X-App-Key`，响应统一设置 `Cache-Control: no-store, private`：
+
+| 方法与路径 | multipart 必填字段 | 禁止字段与约束 | 成功响应 |
+|---|---|---|---|
+| `POST /ingest/v1/symbols` | `packageName`、`appVersion`、`buildId`、`file` | `buildId` 必填非空（禁止写入版本默认 mapping）；`file` 须通过官方 R8 校验（上限 32 MiB）；仅新建或同 SHA-256 幂等 | `201 Created`（首次创建）或 `200 OK`（同内容幂等），返回 `SymbolFileMetadata`（`uploadSource="BUILD_PLUGIN"`、`uploadedBy=null`） |
+| `POST /ingest/v1/symbols/native-batches` | `packageName`、`appVersion`、`file` | 显式拒绝 `buildId`、`expectedEntries`、`targetAbi`、`targetElfBuildId`（返回 `400 SYMBOL_TYPE_MISMATCH`）；沿用 SO 单并发、60 秒期限与 ELF/ZIP 预算；仅新建或同内容幂等 | `201 Created`（`createdCount > 0`）或 `200 OK`（全部同内容幂等），返回 `{items,createdCount,replacedCount,unchangedCount}` |
+
+```bash
+# 构建上传 R8 mapping（真实 X-App-Key 由构建环境注入，禁止写入源码或日志）
+curl -H 'X-App-Key: <应用 App Key>' \
+  -F 'packageName=com.example.app' -F 'appVersion=2.0' -F 'buildId=2.0-1-20261226120000000-a1b2c3d4' \
+  -F 'file=@mapping.txt;type=text/plain' \
+  'http://localhost/ingest/v1/symbols'
+
+# 构建上传 AGP native-debug-symbols.zip（不附带 buildId）
+curl -H 'X-App-Key: <应用 App Key>' \
+  -F 'packageName=com.example.app' -F 'appVersion=2.0' \
+  -F 'file=@native-debug-symbols.zip;type=application/zip' \
+  'http://localhost/ingest/v1/symbols/native-batches'
+```
+
+关键边界：
+
+- **鉴权与包名核对**：缺失或无效 `X-App-Key` 返回 `401`；其中 `POST /ingest/v1/symbols/native-batches` 在取得单并发接收许可和解析 multipart 正文前即完成 `X-App-Key` 校验，避免非法凭据占用并发槽位或暂存空间。缺失或空白 `packageName` 返回 `400 INVALID_PACKAGE_NAME`，与 `X-App-Key` 绑定包名不一致返回 `403 PACKAGE_NAME_MISMATCH`。
+- **禁止静默覆盖**：mapping 省略或空白 `buildId` 返回 `400 INVALID_BUILD_ID`；与已有活动记录内容不同时分别返回 `409 SYMBOL_CONFLICT`（mapping）或 `409 SYMBOL_BATCH_CONFLICT`（SO，整批零写入），需由应用管理员在网页控制台核对替换，或在构建侧为新包使用独立 `buildId`。
+- **后台唤醒与审计**：首次创建和同内容幂等重试复用既有事务落库与版本后台符号化唤醒（mapping 唤醒 JVM 与 Native，SO 仅唤醒 Native），元数据与审计记录 `upload_source`/`actor_source = BUILD_PLUGIN` 且操作者为空。
+
 ## 接收与资源边界
 
-SO 单实例并发 1，不排队；接收许可在 multipart 解析前取得，覆盖暂存、解析、事务和清理。繁忙或磁盘不足返回可重试 503。获得许可后总期限 60 秒，每次流读取和校验循环检查；单次底层阻塞由 Servlet/代理读取超时保护，不承诺任意时刻强制终止文件系统 I/O。
+网页路由 `POST /api/v1/apps/{appId}/symbols/native-batches` 与构建路由 `POST /ingest/v1/symbols/native-batches` 共用同一套 SO 接收治理：单实例并发 1，不排队；接收许可在 multipart 解析前取得，覆盖暂存、解析、事务和清理。繁忙或磁盘不足返回可重试 503（含 `Retry-After: 30`）。获得许可后总期限 60 秒，每次流读取和校验循环检查；单次底层阻塞由 Servlet/代理读取超时保护，不承诺任意时刻强制终止文件系统 I/O。
 
 | 预算 | 上限 |
 |---|---:|
@@ -177,4 +208,4 @@ SO 单实例并发 1，不排队；接收许可在 multipart 解析前取得，�
 
 JVM 先持久化原始材料，后台按版本筛选并逐构建选择实际 mapping。专用不存在才用同版本默认，禁止猜测其他构建、其他版本、SO 或旧无版本登记。失败按实际 symbolId/revision 与退避判断重试；成功 publication 固定原字节与来源，替换、删除和重启不重新计算成功。Jank 使用 processor 1.0.4，在同一 ZIP 预检版本并核对回调、最终报告，上传时固定文件；已存事件不回算。Native 主栈使用 SO 异步还原；关联 Java 栈独立使用版本化 mapping。详见[Crash API](crash-api.md)与[Jank 产物 API](stack-artifact-api.md)。
 
-常见错误：身份/筛选/确认非法为 400；无效 mapping、SO、归档及目标不符为 422；字节超限为 413；不同内容及修订冲突为 409；存储/磁盘/并发暂不可用为可重试 503。SO 细分类别包括 INVALID_SO、UNSUPPORTED_SO_FORMAT、SO_BUILD_ID_MISSING、SO_SYMBOLS_MISSING、SO_TARGET_MISMATCH、SO_ARCHIVE_IDENTITY_CONFLICT、INVALID_SYMBOL_CONFIRMATION。SO 正文接收后的解压、ELF 检查、摘要读取或清理发生超时、中断、磁盘 I/O 故障时，同样返回 `503 SYMBOL_STORE_UNAVAILABLE`、`retryable=true` 和 `Retry-After: 30`；普通格式错误仍为 422，字节超限仍为 413。提交已完成但清理失败时保留已引用文件，可用相同版本及原 ZIP 普通重传对账，不带旧确认快照。错误不返回路径、文件内容或底层堆栈。上传校验不能证明 mapping 与 APK 一致，上传前应核对真实构建产物。
+常见错误：身份/筛选/确认非法或构建上传缺少 `packageName`/`buildId` 为 400（`INVALID_PACKAGE_NAME`、`INVALID_BUILD_ID`、`SYMBOL_TYPE_MISMATCH` 等）；无效 `X-App-Key` 为 401；构建上传包名不匹配为 `403 PACKAGE_NAME_MISMATCH`；无效 mapping、SO、归档及目标不符为 422；字节超限为 413；不同内容及修订冲突为 409；存储/磁盘/并发暂不可用为可重试 503。SO 细分类别包括 INVALID_SO、UNSUPPORTED_SO_FORMAT、SO_BUILD_ID_MISSING、SO_SYMBOLS_MISSING、SO_TARGET_MISMATCH、SO_ARCHIVE_IDENTITY_CONFLICT、INVALID_SYMBOL_CONFIRMATION。SO 正文接收后的解压、ELF 检查、摘要读取或清理发生超时、中断、磁盘 I/O 故障时，同样返回 `503 SYMBOL_STORE_UNAVAILABLE`、`retryable=true` 和 `Retry-After: 30`；普通格式错误仍为 422，字节超限仍为 413。提交已完成但清理失败时保留已引用文件，可用相同版本及原 ZIP 普通重传对账，不带旧确认快照。错误不返回路径、文件内容或底层堆栈。上传校验不能证明 mapping 与 APK 一致，上传前应核对真实构建产物。

@@ -41,6 +41,7 @@ const legacyItem = {
   sizeBytes: 512,
   sha256: 'c'.repeat(64),
   uploadedBy: 'user-1',
+  uploadSource: 'WEB' as const,
   uploadedAt: '2026-09-19T00:00:00Z',
   updatedAt: '2026-09-19T00:00:00Z',
 }
@@ -97,5 +98,35 @@ describe('SymbolLegacyView', () => {
     await flushPromises()
     expect(mockedSymbolApi.remove).toHaveBeenCalledWith('app-1', 'legacy-1', 2, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('当前没有未登记版本的旧记录')
+  })
+
+  /** 兼容 uploadedBy 为空或 uploadSource 为 BUILD_PLUGIN 的记录展示。 */
+  it('renders BUILD_PLUGIN and WEB upload sources cleanly in legacy details drawer', async () => {
+    const buildLegacyItem = {
+      ...legacyItem,
+      symbolId: 'legacy-build',
+      buildId: 'old-plugin-build',
+      uploadedBy: null,
+      uploadSource: 'BUILD_PLUGIN' as const,
+    }
+    mockedSymbolApi.list.mockResolvedValueOnce({
+      appId: 'app-1',
+      items: [buildLegacyItem, legacyItem],
+      nextCursor: null,
+    })
+
+    const wrapper = mount(SymbolLegacyView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('构建自动上传')
+    const detailButtons = wrapper.findAll('.symbol-inline-actions .link-button').filter(btn => btn.text() === '详情')
+    await detailButtons[0].trigger('click')
+    await detailButtons[1].trigger('click')
+    expect(wrapper.text()).toContain('修订号 2 · 构建自动上传')
+    expect(wrapper.text()).toContain('修订号 2 · user-1')
+    expect(wrapper.text()).not.toContain('null')
   })
 })

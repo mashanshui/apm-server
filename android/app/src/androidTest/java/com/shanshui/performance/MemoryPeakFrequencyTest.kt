@@ -33,8 +33,8 @@ class MemoryPeakFrequencyTest {
         val skip = InstrumentationRegistry.getArguments().getString("memoryFrequencySkip")?.toInt() ?: 0
         require(skip in 0..7)
         if (skip == 0) resultFile.writeText("") else check(resultFile.readLines().size == skip)
-        /** 目标 APK 的真实构建标识，避免只更换仪器包时误用测试编译期常量。 */
-        val targetBuildId = context.classLoader.loadClass("com.shanshui.performance.BuildConfig").getField("PERFORMANCE_BUILD_ID").get(null) as String
+        /** 目标 APK 的真实构建标识，从 Manifest 注入值或默认版本派生，避免误用测试包编译期常量。 */
+        val targetBuildId = ApplicationMetadataResolver.resolve(context.applicationContext as android.app.Application).resolveBuildId(null)
         /** 固定配置顺序中的阶段序号。 */
         var phase = 0
         for ((foregroundInterval, backgroundInterval) in listOf(60_000L to 300_000L, 5_000L to 30_000L, 10_000L to 60_000L, 30_000L to 120_000L)) {

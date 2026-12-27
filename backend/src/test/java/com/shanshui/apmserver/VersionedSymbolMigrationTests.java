@@ -184,4 +184,75 @@ class VersionedSymbolMigrationTests {
         Files.writeString(Path.of("build/query-evidence/symbol-version-summary.json"), summaryPlan);
         Files.writeString(Path.of("build/query-evidence/symbol-legacy-count.json"), legacyPlan);
     }
+
+    /** V27 迁移保留存量记录默认为 WEB，允许 BUILD_PLUGIN 空用户并拒绝非法来源组合。 */
+    @Test
+    void migratesSymbolUploadSourceAndEnforcesActorConstraints() {
+        var fixture = fixture("26");
+        var jdbc = fixture.jdbc();
+        UUID existingSymbol = UUID.randomUUID();
+        UUID existingAudit = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,revision,storage_key,
+                  original_filename,size_bytes,sha256,uploaded_by,uploaded_at,updated_at)
+                VALUES (?,?,'MAPPING','1.0.0','legacy-web-build',1,'web.mapping','mapping.txt',16,?,?,clock_timestamp(),clock_timestamp())
+                """, existingSymbol, fixture.app(), "a".repeat(64), fixture.user());
+        jdbc.update("""
+                INSERT INTO app_symbol_file_audit(audit_id,symbol_id,app_id,symbol_type,app_version,build_id,
+                  new_revision,new_sha256,changed_by,changed_at,action)
+                VALUES (?,?,?,'MAPPING','1.0.0','legacy-web-build',1,?,?,clock_timestamp(),'UPSERT')
+                """, existingAudit, existingSymbol, fixture.app(), "a".repeat(64), fixture.user());
+
+        // 执行 V27 迁移并验证存量数据默认归类为 WEB 且原用户标识保持不变。
+        fixture.flyway().migrate();
+        assertEquals("WEB", jdbc.queryForObject("SELECT upload_source FROM app_symbol_file WHERE symbol_id=?", String.class, existingSymbol));
+        assertEquals(fixture.user(), jdbc.queryForObject("SELECT uploaded_by FROM app_symbol_file WHERE symbol_id=?", UUID.class, existingSymbol));
+        assertEquals("WEB", jdbc.queryForObject("SELECT actor_source FROM app_symbol_file_audit WHERE audit_id=?", String.class, existingAudit));
+        assertEquals(fixture.user(), jdbc.queryForObject("SELECT changed_by FROM app_symbol_file_audit WHERE audit_id=?", UUID.class, existingAudit));
+
+        // 合法的 BUILD_PLUGIN 记录允许 uploaded_by / changed_by 为空。
+        UUID buildSymbol = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,revision,storage_key,
+                  original_filename,size_bytes,sha256,uploaded_by,upload_source,uploaded_at,updated_at)
+                VALUES (?,?,'MAPPING','1.0.0','plugin-build-1',1,'plugin.mapping','mapping.txt',16,?,NULL,'BUILD_PLUGIN',clock_timestamp(),clock_timestamp())
+                """, buildSymbol, fixture.app(), "b".repeat(64));
+        jdbc.update("""
+                INSERT INTO app_symbol_file_audit(audit_id,symbol_id,app_id,symbol_type,app_version,build_id,
+                  new_revision,new_sha256,changed_by,actor_source,changed_at,action)
+                VALUES (?,?,?,'MAPPING','1.0.0','plugin-build-1',1,?,NULL,'BUILD_PLUGIN',clock_timestamp(),'UPSERT')
+                """, UUID.randomUUID(), buildSymbol, fixture.app(), "b".repeat(64));
+
+        // 互斥 CHECK 约束必须拒绝 WEB 空用户、BUILD_PLUGIN 非空用户以及未知来源枚举。
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,revision,storage_key,
+                  original_filename,size_bytes,sha256,uploaded_by,upload_source,uploaded_at,updated_at)
+                VALUES (?,?,'MAPPING','1.0.0','bad-web',1,'bad1.mapping','mapping.txt',16,?,NULL,'WEB',clock_timestamp(),clock_timestamp())
+                """, UUID.randomUUID(), fixture.app(), "c".repeat(64)));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,revision,storage_key,
+                  original_filename,size_bytes,sha256,uploaded_by,upload_source,uploaded_at,updated_at)
+                VALUES (?,?,'MAPPING','1.0.0','bad-plugin',1,'bad2.mapping','mapping.txt',16,?,?,'BUILD_PLUGIN',clock_timestamp(),clock_timestamp())
+                """, UUID.randomUUID(), fixture.app(), "d".repeat(64), fixture.user()));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO app_symbol_file(symbol_id,app_id,symbol_type,app_version,build_id,revision,storage_key,
+                  original_filename,size_bytes,sha256,uploaded_by,upload_source,uploaded_at,updated_at)
+                VALUES (?,?,'MAPPING','1.0.0','bad-unknown',1,'bad3.mapping','mapping.txt',16,?,NULL,'UNKNOWN',clock_timestamp(),clock_timestamp())
+                """, UUID.randomUUID(), fixture.app(), "e".repeat(64)));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO app_symbol_file_audit(audit_id,symbol_id,app_id,symbol_type,app_version,build_id,
+                  new_revision,new_sha256,changed_by,actor_source,changed_at,action)
+                VALUES (?,?,?,'MAPPING','1.0.0','plugin-build-1',2,?,NULL,'WEB',clock_timestamp(),'UPSERT')
+                """, UUID.randomUUID(), buildSymbol, fixture.app(), "f".repeat(64)));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO app_symbol_file_audit(audit_id,symbol_id,app_id,symbol_type,app_version,build_id,
+                  new_revision,new_sha256,changed_by,actor_source,changed_at,action)
+                VALUES (?,?,?,'MAPPING','1.0.0','plugin-build-1',2,?,?,'BUILD_PLUGIN',clock_timestamp(),'UPSERT')
+                """, UUID.randomUUID(), buildSymbol, fixture.app(), "f".repeat(64), fixture.user()));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO app_symbol_file_audit(audit_id,symbol_id,app_id,symbol_type,app_version,build_id,
+                  new_revision,new_sha256,changed_by,actor_source,changed_at,action)
+                VALUES (?,?,?,'MAPPING','1.0.0','plugin-build-1',2,?,NULL,'UNKNOWN',clock_timestamp(),'UPSERT')
+                """, UUID.randomUUID(), buildSymbol, fixture.app(), "f".repeat(64)));
+    }
 }

@@ -32,17 +32,30 @@ public class SymbolRecordWriter {
         this.work = work;
     }
 
-    /** 原子创建当前版本和首次上传审计。 */
+    /** 原子创建网页来源的当前版本和首次上传审计。 */
     @Transactional
     public SymbolFileMetadata create(UUID appId, UUID userId, String appVersion, String buildId, String filename,
                                      SymbolFileStore.StagedFile staged, String storageKey) {
+        return doCreate(appId, userId, SymbolFileEntity.UPLOAD_SOURCE_WEB, appVersion, buildId, filename, staged, storageKey);
+    }
+
+    /** 原子创建构建插件来源的当前版本和首次上传审计，不写入平台用户标识。 */
+    @Transactional
+    public SymbolFileMetadata createFromBuildPlugin(UUID appId, String appVersion, String buildId, String filename,
+                                                    SymbolFileStore.StagedFile staged, String storageKey) {
+        return doCreate(appId, null, SymbolFileEntity.UPLOAD_SOURCE_BUILD_PLUGIN, appVersion, buildId, filename, staged, storageKey);
+    }
+
+    /** 执行符号表记录与首次审计的统一事务落库逻辑。 */
+    private SymbolFileMetadata doCreate(UUID appId, UUID userId, String uploadSource, String appVersion, String buildId,
+                                        String filename, SymbolFileStore.StagedFile staged, String storageKey) {
         Instant now = Instant.now();
         SymbolFileEntity entity = new SymbolFileEntity(UUID.randomUUID(), appId, buildId, 1, storageKey,
-                filename, staged.sizeBytes(), staged.sha256(), userId, now, now);
+                filename, staged.sizeBytes(), staged.sha256(), userId, uploadSource, now, now);
         entity.identify("MAPPING", appVersion, null, null, null, null, null);
         fileRepository.saveAndFlush(entity);
         audit(new SymbolAuditEntity(UUID.randomUUID(), entity.getSymbolId(), appId, buildId,
-                null, null, entity.getRevision(), entity.getSha256(), userId, now, "UPSERT"), entity);
+                null, null, entity.getRevision(), entity.getSha256(), userId, uploadSource, now, "UPSERT"), entity);
         work.wake(appId, appVersion);
         if (appVersion != null) work.wakeNative(appId, appVersion);
         return entity.metadata();
@@ -61,8 +74,10 @@ public class SymbolRecordWriter {
         }
         int oldRevision = current.getRevision();
         String oldSha256 = current.getSha256();
+        // 网页管理员替换后，记录来源统一更新为 WEB 并绑定当前操作用户。
         int changed = fileRepository.replaceIfRevision(symbolId, expectedRevision, expectedRevision + 1,
-                storageKey, filename, staged.sizeBytes(), staged.sha256(), userId, Instant.now());
+                storageKey, filename, staged.sizeBytes(), staged.sha256(), userId,
+                SymbolFileEntity.UPLOAD_SOURCE_WEB, Instant.now());
         if (changed != 1) {
             SymbolFileEntity latest = fileRepository.findById(symbolId)
                     .orElseThrow(() -> new com.shanshui.apmserver.symbol.api.SymbolValidationException(
@@ -72,7 +87,7 @@ public class SymbolRecordWriter {
         SymbolFileEntity replaced = fileRepository.findById(symbolId).orElseThrow();
         audit(new SymbolAuditEntity(UUID.randomUUID(), symbolId, appId,
                 replaced.getBuildId(), oldRevision, oldSha256, replaced.getRevision(), replaced.getSha256(),
-                userId, replaced.getUpdatedAt(), "UPSERT"), replaced);
+                userId, SymbolFileEntity.UPLOAD_SOURCE_WEB, replaced.getUpdatedAt(), "UPSERT"), replaced);
         wake(replaced);
         return new Replacement(replaced.metadata(), current.getStorageKey());
     }
@@ -102,7 +117,8 @@ public class SymbolRecordWriter {
             throw new SymbolVersionConflictException(latest.metadata());
         }
         audit(new SymbolAuditEntity(UUID.randomUUID(), symbolId, appId, current.getBuildId(),
-                current.getRevision(), current.getSha256(), current.getRevision(), current.getSha256(), userId, now, "DELETE"), current);
+                current.getRevision(), current.getSha256(), current.getRevision(), current.getSha256(),
+                userId, SymbolFileEntity.UPLOAD_SOURCE_WEB, now, "DELETE"), current);
         wake(current);
         return storageKey;
     }

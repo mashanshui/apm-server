@@ -14,6 +14,11 @@ import java.util.UUID;
 @Table(name = "app_symbol_file")
 public class SymbolFileEntity {
 
+    /** 网页用户手动上传来源标识。 */
+    public static final String UPLOAD_SOURCE_WEB = "WEB";
+    /** 构建插件自动上传来源标识。 */
+    public static final String UPLOAD_SOURCE_BUILD_PLUGIN = "BUILD_PLUGIN";
+
     /** 符号表记录标识。 */
     @Id
     @Column(name = "symbol_id", nullable = false)
@@ -60,9 +65,12 @@ public class SymbolFileEntity {
     /** 小写 SHA-256 摘要。 */
     @Column(nullable = false, length = 64)
     private String sha256;
-    /** 最后一次上传或替换的用户。 */
-    @Column(name = "uploaded_by", nullable = false)
+    /** 最后一次上传或替换的用户；构建自动上传时为空。 */
+    @Column(name = "uploaded_by")
     private UUID uploadedBy;
+    /** 上传来源：WEB 或 BUILD_PLUGIN。 */
+    @Column(name = "upload_source", nullable = false, length = 16)
+    private String uploadSource = UPLOAD_SOURCE_WEB;
     /** 首次上传时间。 */
     @Column(name = "uploaded_at", nullable = false)
     private Instant uploadedAt;
@@ -81,10 +89,20 @@ public class SymbolFileEntity {
     protected SymbolFileEntity() {
     }
 
-    /** 创建首次注册的符号表记录。 */
+    /** 创建首次注册的符号表记录（默认网页来源，uploadedBy 为空时按构建来源处理）。 */
     public SymbolFileEntity(UUID symbolId, UUID appId, String buildId, int revision,
                             String storageKey, String originalFilename, long sizeBytes,
                             String sha256, UUID uploadedBy, Instant uploadedAt, Instant updatedAt) {
+        this(symbolId, appId, buildId, revision, storageKey, originalFilename, sizeBytes, sha256,
+                uploadedBy, uploadedBy == null ? UPLOAD_SOURCE_BUILD_PLUGIN : UPLOAD_SOURCE_WEB, uploadedAt, updatedAt);
+    }
+
+    /** 创建指定上传来源的首次注册符号表记录，并校验来源与用户标识互斥约束。 */
+    public SymbolFileEntity(UUID symbolId, UUID appId, String buildId, int revision,
+                            String storageKey, String originalFilename, long sizeBytes,
+                            String sha256, UUID uploadedBy, String uploadSource,
+                            Instant uploadedAt, Instant updatedAt) {
+        validateActorSource(uploadSource, uploadedBy);
         this.symbolId = symbolId;
         this.appId = appId;
         this.buildId = buildId;
@@ -94,8 +112,26 @@ public class SymbolFileEntity {
         this.sizeBytes = sizeBytes;
         this.sha256 = sha256;
         this.uploadedBy = uploadedBy;
+        this.uploadSource = uploadSource;
         this.uploadedAt = uploadedAt;
         this.updatedAt = updatedAt;
+    }
+
+    /** 校验上传来源与操作用户标识的互斥关系。 */
+    public static void validateActorSource(String source, UUID actorUserId) {
+        if (UPLOAD_SOURCE_WEB.equals(source)) {
+            if (actorUserId == null) {
+                throw new IllegalArgumentException("WEB 来源必须关联真实操作用户");
+            }
+            return;
+        }
+        if (UPLOAD_SOURCE_BUILD_PLUGIN.equals(source)) {
+            if (actorUserId != null) {
+                throw new IllegalArgumentException("BUILD_PLUGIN 来源不得写入操作用户标识");
+            }
+            return;
+        }
+        throw new IllegalArgumentException("不支持的符号表上传来源: " + source);
     }
 
     /** 为新登记设置不可变版本及文件类型身份。 */
@@ -115,15 +151,17 @@ public class SymbolFileEntity {
     /** 返回文件类型。 */
     public String getSymbolType() { return symbolType; }
 
-    /** 以新版本替换当前记录。 */
+    /** 以新版本替换当前记录（仅允许网页管理员操作，替换后来源切换为 WEB）。 */
     public void replace(String newStorageKey, String newOriginalFilename, long newSizeBytes,
                         String newSha256, UUID newUploadedBy, Instant newUpdatedAt) {
+        validateActorSource(UPLOAD_SOURCE_WEB, newUploadedBy);
         this.revision++;
         this.storageKey = newStorageKey;
         this.originalFilename = newOriginalFilename;
         this.sizeBytes = newSizeBytes;
         this.sha256 = newSha256;
         this.uploadedBy = newUploadedBy;
+        this.uploadSource = UPLOAD_SOURCE_WEB;
         this.updatedAt = newUpdatedAt;
     }
 
@@ -134,7 +172,7 @@ public class SymbolFileEntity {
                 ? buildId == null ? "default" : "build" : null;
         return new SymbolFileMetadata(symbolId, appId, symbolType, appVersion, scope, buildId, nativeAbi,
                 elfBuildId, hasFunctionSymbols, hasDebugInfo, hasDebugLine, revision, originalFilename,
-                sizeBytes, sha256, uploadedBy, uploadedAt, updatedAt);
+                sizeBytes, sha256, uploadedBy, uploadSource, uploadedAt, updatedAt);
     }
 
     /** 返回符号表记录标识。 */
@@ -153,8 +191,10 @@ public class SymbolFileEntity {
     public long getSizeBytes() { return sizeBytes; }
     /** 返回 SHA-256。 */
     public String getSha256() { return sha256; }
-    /** 返回上传用户。 */
+    /** 返回上传用户；构建自动上传时为空。 */
     public UUID getUploadedBy() { return uploadedBy; }
+    /** 返回上传来源。 */
+    public String getUploadSource() { return uploadSource; }
     /** 返回首次上传时间。 */
     public Instant getUploadedAt() { return uploadedAt; }
     /** 返回更新时间。 */

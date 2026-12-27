@@ -23,7 +23,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 | 卡顿个例、场景 FPS 与前台挂起 | [卡顿接入](jank-monitoring.md)、[ZIP manifest 构造](jank-artifact-manifest.md) | [卡顿压缩包 API](../api/stack-artifact-api.md)、[卡顿指标 API](../api/jank-server-api.md) |
 | PSS、VSS 与 Java 堆运行峰值 | [内存峰值接入](memory-metrics.md) | [内存指标 API](../api/memory-metrics-api.md) |
 | Activity 泄漏与 KOOM 异常报告 | [内存泄漏报告接入](memory-leak-reports.md) | [内存泄漏报告 API](../api/memory-leak-reports-api.md) |
-| 发布构建与符号表 | [mapping 与 SO 管理及生效边界](symbol-mapping.md) | [符号表 API](../api/symbol-api.md) |
+| 发布构建与符号表 | [构建自动上传插件与网页管理](symbol-mapping.md) | [符号表 API](../api/symbol-api.md) |
 
 直接对接 HTTP 的调用方也应遵守以下公共规则，具体请求体按各能力的正式契约构造。
 
@@ -47,7 +47,7 @@ ANR 支持仅本地采集及显式启用上传，按 [ANR 接入](anr-local-coll
 - App Key 永久有效、不过期且不可轮换。不同包名变体分别创建应用；获取和授权规则见[应用管理 API](../api/app-api.md)。
 - 示例应用通过本机 Gradle 属性将 Key 注入 `BuildConfig`，因此 APK 会包含上报 Key。它可被逆向取得，不能充当用户密码；真实值不得提交到源码、文档、版本库，也不得输出到日志、URL、异常正文、事件、ZIP 或持久诊断资料。
 - `anonymousDeviceId` 使用匿名随机值，禁止使用 IMEI、广告 ID、账号或直接设备硬件标识。各来源均由服务端使用部署级盐计算设备摘要，不包含 `appId`。客户端不预先哈希，内存泄漏报告正文仍需自行脱敏。处理边界见 [Crash API](../api/crash-api.md#脱敏与兼容性)和[内存泄漏报告 API](../api/memory-leak-reports-api.md#上报报告)。
-- Android App Key 用于接收入口及[本应用的 SDK 配置拉取](sdk-remote-config.md)。网页 Session、[应用查询 Token](../api/query-token-api.md)、[Agent HTTP](../api/agent-query-api.md)及 [MCP](../api/mcp-api.md)的授权各自独立。
+- Android App Key 用于事件/产物接收入口、[本应用的 SDK 配置拉取](sdk-remote-config.md)以及[受限构建符号自动上传](symbol-mapping.md#构建期自动上传gradle-插件)（仅允许校验绑定包名后的新建与同内容幂等上传，禁止列表查询、版本默认 mapping 写入、覆盖替换与删除）。网页 Session、[应用查询 Token](../api/query-token-api.md)、[Agent HTTP](../api/agent-query-api.md)及 [MCP](../api/mcp-api.md)的授权各自独立。
 - 当前部署协议和 HTTPS 验收状态见[平台状态](../knowledge-base/00-当前实现与验证边界.md#环境最近核验)。生产 HTTPS 由 Nginx 入口提供，客户端保持证书校验。
 
 ## 批量响应与队列确认
