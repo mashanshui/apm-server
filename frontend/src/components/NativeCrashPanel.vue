@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { NativeCurrent } from '../types/crash'
 import type { DiagnosticPartition } from '../types/crashDiagnostics'
+import CopyableValue from './CopyableValue.vue'
 import NativeFrameList from './NativeFrameList.vue'
+import TruncatedId from './TruncatedId.vue'
 
 /** 服务端返回的唯一原始 Native 主现场。 */
 defineProps<{ crash: NativeCurrent; appId?: string; appVersion?: string; buildId?: string; canManage?: boolean }>()
@@ -43,11 +45,26 @@ function javaReason(reason: string): string {
     <p v-else class="native-empty">没有可取得的寄存器。</p>
     <h3>模块</h3>
     <p v-if="!crash.modules.length" class="native-empty">没有可取得的模块信息。</p>
-    <ul v-else class="native-modules"><li v-for="module in crash.modules" :key="module.id"><strong>{{ module.name }}</strong> · {{ module.abi }} · ELF Build ID {{ module.elfBuildId ?? '未知' }}<span v-if="module.path"> · {{ module.path }}</span><RouterLink v-if="canManage && appId && appVersion" class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'NATIVE_SO', appVersion, ...(module.elfBuildId ? { targetAbi: module.abi, targetElfBuildId: module.elfBuildId } : {}) } }">{{ module.elfBuildId ? '上传此模块 SO' : '身份未知 · 管理此版本 SO' }}</RouterLink></li></ul>
+    <ul v-else class="native-modules">
+      <li v-for="module in crash.modules" :key="module.id" class="native-module-item">
+        <strong>{{ module.name }}</strong>
+        <span>· {{ module.abi }}</span>
+        <span class="native-module-build">
+          <span>· ELF Build ID</span>
+          <template v-if="module.elfBuildId">
+            <TruncatedId :value="module.elfBuildId" class="native-build-id" />
+            <CopyableValue button-only label="ELF Build ID" :value="module.elfBuildId" />
+          </template>
+          <span v-else>未知</span>
+        </span>
+        <span v-if="module.path" class="native-module-path">· {{ module.path }}</span>
+        <RouterLink v-if="canManage && appId && appVersion" class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'NATIVE_SO', appVersion, ...(module.elfBuildId ? { targetAbi: module.abi, targetElfBuildId: module.elfBuildId } : {}) } }">{{ module.elfBuildId ? '上传此模块 SO' : '身份未知 · 管理此版本 SO' }}</RouterLink>
+      </li>
+    </ul>
     <template v-if="crash.javaStack">
       <h3>关联的 Java 栈 <small>{{ collectionText(crash.javaStack) }}</small></h3>
         <p>Java 栈状态：{{ javaState(crash.javaStack.symbolicationStatus) }}<template v-if="crash.javaStack.symbolicationReason"> · {{ javaReason(crash.javaStack.symbolicationReason) }}</template></p>
-        <p v-if="crash.javaStack.source">mapping {{ crash.javaStack.source.symbolFileId }} · revision {{ crash.javaStack.source.revision }} · SHA-256 {{ crash.javaStack.source.sha256 }}</p>
+        <p v-if="crash.javaStack.source">mapping revision {{ crash.javaStack.source.revision }}</p>
         <pre v-if="crash.javaStack.stack.format === 'retrace_text'">{{ crash.javaStack.stack.content }}</pre>
         <p v-else-if="!crash.javaStack.stack.content.length" class="native-empty">没有可可靠关联的 Java 堆栈帧。</p>
         <ol v-else class="native-java"><li v-for="(frame, index) in crash.javaStack.stack.content" :key="index"><code>{{ frame.className }}.{{ frame.methodName }}（{{ frame.fileName ?? '未知文件' }}:{{ frame.lineNumber ?? '?' }}）</code></li></ol>
@@ -65,4 +82,8 @@ function javaReason(reason: string): string {
 .native-empty { color: var(--text-secondary, #667085); }
 .native-modules, .native-java { padding-left: 20px; overflow-wrap: anywhere; }
 .native-modules li, .native-java li { padding: 4px 0; }
+.native-module-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.native-module-build { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.native-build-id { max-width: 240px; }
+.native-module-path { color: var(--text-secondary, #667085); overflow-wrap: anywhere; }
 </style>

@@ -31,12 +31,6 @@ export function formatSymbolTime(value: string, part: 'date' | 'time'): string {
     : date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
-/** 将长 ELF Build ID 缩略为单行摘要，复制与悬停仍使用完整值。 */
-export function truncateElfBuildId(value: string): string {
-  if (value.length <= 18) return value
-  return `${value.slice(0, 8)}...${value.slice(-6)}`
-}
-
 /** 格式化符号表记录的上传来源与操作者展示文本，兼容网页用户与构建自动上传。 */
 export function formatSymbolUploadSource(
   symbol: Pick<SymbolFileMetadata, 'uploadSource' | 'uploadedBy'>,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CopyableValue from './CopyableValue.vue'
+import TruncatedId from './TruncatedId.vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import EventIdentityFields from './EventIdentityFields.vue'
@@ -108,14 +109,14 @@ const metadata = computed(() => {
         <section class="panel report-panel"><div class="panel-header"><div><h2>运行时快照</h2><p>SDK 报告的现场状态</p></div></div><div class="snapshot-grid"><div v-for="metric in metrics" :key="metric.key" class="snapshot-card" :class="{ highlighted: highlights.includes(metric.key) }" :data-metric="metric.key"><span>{{ metric.label }}</span><strong>{{ metricValue(running[metric.key], metric.unit) }}</strong></div></div></section>
     </div>
     <div v-show="tab === 'metadata'" id="memory-panel-metadata" role="tabpanel" aria-labelledby="memory-tab-metadata">
-        <section class="panel report-panel"><div class="panel-header"><div><h2>事件元数据</h2><p>标识、版本与设备信息</p></div></div><dl class="metadata-list"><div v-for="entry in metadata" :key="String(entry[0])"><dt>{{ entry[0] }}</dt><dd>{{ textValue(entry[1]) }}</dd></div></dl><EventIdentityFields :app-id="appId" :occurred-at="props.report.occurredAt" :key="props.report.eventId" :anonymous-device-id="props.report.anonymousDeviceId" :session-id="props.report.sessionId" :process-id="props.report.processId ?? null" /></section>
+        <section class="panel report-panel"><div class="panel-header"><div><h2>事件元数据</h2><p>标识、版本与设备信息</p></div></div><dl class="metadata-list"><div v-for="entry in metadata" :key="String(entry[0])"><dt>{{ entry[0] }}</dt><dd v-if="entry[0] === 'buildId'" class="id-inline-row"><TruncatedId :value="typeof entry[1] === 'string' ? entry[1] : null" /></dd><dd v-else>{{ textValue(entry[1]) }}</dd></div></dl><EventIdentityFields :app-id="appId" :occurred-at="props.report.occurredAt" :key="props.report.eventId" :anonymous-device-id="props.report.anonymousDeviceId" :session-id="props.report.sessionId" :process-id="props.report.processId ?? null" /></section>
     </div>
     <div v-show="tab === 'path'" id="memory-panel-path" role="tabpanel" aria-labelledby="memory-tab-path">
       <section class="panel report-panel report-section" aria-label="疑似问题"><div class="panel-header"><div><h2>疑似问题</h2><p>{{ embedded ? '优先展示当前问题的路径，节点保留 SDK 顺序' : '报告中的引用链按 SDK 原始顺序展示' }}</p></div><span class="badge">{{ props.report.paths.length }} 条</span></div>
         <StatusMessage v-if="!props.report.paths.length" kind="empty" message="该报告没有疑似问题引用链" />
         <details v-for="path in orderedPaths" :key="path.signature" class="report-path" :open="path === initialPath" :class="{ selected: path.signature === sourceSignature }"><summary><strong>{{ path.path[path.path.length - 1]?.reference || '未知类名' }}</strong><span>{{ path.leakReason || '未知原因' }} · {{ path.path.length }} 个节点</span>
           <span v-if="!embedded && !isTrackedMemoryLeakReason(path.leakReason)">不计入泄漏问题统计</span>
-        </summary><div class="report-path-body"><p>GC Root：{{ path.gcRoot || '—' }} · Signature：<code>{{ path.signature }}</code></p><MemoryLeakPathChain :path="path.path" :package-name="props.report.packageName" /><RouterLink v-if="!embedded && isTrackedMemoryLeakReason(path.leakReason)" class="link-button issue-link" :to="issueTarget(path.signature)">查看问题详情</RouterLink></div></details>
+        </summary><div class="report-path-body"><p v-if="embedded && path.signature === sourceSignature">GC Root：{{ path.gcRoot || '—' }}</p><p v-else class="path-signature-row"><span class="path-signature-prefix">GC Root：{{ path.gcRoot || '—' }} · Signature：</span><TruncatedId :value="path.signature" /><CopyableValue button-only label="签名" :value="path.signature" /></p><MemoryLeakPathChain :path="path.path" :package-name="props.report.packageName" /><RouterLink v-if="!embedded && isTrackedMemoryLeakReason(path.leakReason)" class="link-button issue-link" :to="issueTarget(path.signature)">查看问题详情</RouterLink></div></details>
       </section>
 
     </div>
@@ -133,7 +134,7 @@ const metadata = computed(() => {
     <div v-show="tab === 'raw'" id="memory-panel-raw" role="tabpanel" aria-labelledby="memory-tab-raw">
       <section class="panel report-panel report-section" aria-label="原始报告">
         <header class="section-summary"><span><strong>原始报告 JSON</strong><small>查看 SDK 接收原文</small></span></header>
-        <div v-if="tab === 'raw'" class="raw-report"><CopyableValue button-only show-label label=" JSON" :value="rawJson" /><pre>{{ rawJson }}</pre></div>
+        <div v-if="tab === 'raw'" class="raw-report"><CopyableValue button-only show-label variant="button" label="JSON" button-text="复制 JSON" :value="rawJson" /><pre>{{ rawJson }}</pre></div>
       </section>
     </div>
   </div>
@@ -148,7 +149,10 @@ const metadata = computed(() => {
 .snapshot-card { display: grid; gap: 8px; min-height: 76px; padding: 11px; border: 1px solid #e2e9f1; border-radius: 8px; background: #f8fafc; overflow-wrap: anywhere; }
 .snapshot-card span { font-size: 12px; color: #64748b; }.snapshot-card strong { font-size: 16px; color: #203954; }
 .snapshot-card.highlighted { border-color: #e7b660; background: #fff8e9; box-shadow: inset 0 0 0 1px #e7b660; }
-.metadata-list { display: grid; gap: 0; margin: 0; }.metadata-list div { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; }.metadata-list dt { color: #718096; }.metadata-list dd { margin: 0; overflow-wrap: anywhere; color: #283d54; }
+.metadata-list { display: grid; gap: 0; margin: 0; }.metadata-list div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; align-items: center; }.metadata-list dt { color: #718096; }.metadata-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: #283d54; }.metadata-list dd.id-inline-row { overflow-wrap: normal; }
+.path-signature-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.path-signature-prefix { flex-shrink: 0; }
+.path-signature-row > .truncated-id { flex: 0 1 auto; min-width: 0; }
 :deep(.identity-fields) { grid-template-columns: minmax(0, 1fr); }
 .report-path { border: 1px solid #e2e9f1; border-radius: 8px; margin-top: 8px; }.report-path.selected { border-color: #82afd9; }.report-path summary { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; cursor: pointer; padding: 12px; overflow-wrap: anywhere; }.report-path summary span { color: #718096; font-size: 12px; }.report-path-body { padding: 0 12px 12px; overflow-wrap: anywhere; }.issue-link { display: inline-block; margin-top: 12px; }
 .section-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; }.section-summary span:first-child { display: grid; gap: 4px; }.section-summary small { color: #718096; }.threads-body { margin-top: 14px; }.thread-group { padding: 8px 0; border-bottom: 1px solid #edf1f5; }.thread-group summary { cursor: pointer; }.thread-group ul { max-height: 300px; overflow: auto; }.thread-group li { overflow-wrap: anywhere; }

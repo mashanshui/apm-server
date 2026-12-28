@@ -43,7 +43,7 @@ watch(() => props.eventId, () => { selected.value = 'raw' })
     <p v-if="trace" class="anr-hint">采集：{{ captureText(part) }}<template v-if="part?.capturedAt != null"> · {{ captureTime(part.capturedAt) }}</template><template v-if="part?.source"> · ART 首次写入</template></p>
     <p v-if="truncated" class="notice notice-warning">采集内容已截断。</p>
     <p v-if="view?.reason" class="anr-hint">处理原因：{{ view.reason }}</p>
-    <p v-if="view?.symbolFileId" class="anr-hint">mapping {{ view.symbolFileId }} · 修订 {{ view.symbolFileRevision ?? '—' }}<template v-if="view.symbolFileSha256"> · SHA-256 {{ view.symbolFileSha256 }}</template></p>
+    <p v-if="view?.symbolFileRevision != null || view?.symbolFileId" class="anr-hint">mapping 修订 {{ view?.symbolFileRevision ?? '—' }}</p>
     <div class="segmented-control" role="group" :aria-label="`${title}视图`"><button type="button" :class="{ active: selected === 'raw' }" @click="selected = 'raw'">原文</button><button type="button" :class="{ active: selected === 'retrace' }" :disabled="!hasRetrace" @click="selected = 'retrace'">Java 还原</button></div>
     <pre v-if="visible" class="anr-pre">{{ visible }}</pre><p v-else class="anr-hint">没有可展示的内容。</p>
   </section>

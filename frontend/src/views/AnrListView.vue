@@ -13,6 +13,7 @@ import { anrFiltersToQuery, anrPage, parseAnrFilters } from '../utils/anrQuery'
 import { formatDateTime, formatNumber } from '../utils/format'
 import type { AnrIssues, AnrOverview, AnrTrend, AnrSort, AnrPage } from '../types/anr'
 import CopyableValue from '../components/CopyableValue.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import AdvancedFilters from '../components/AdvancedFilters.vue'
 
 /** 本页沿用原查询跨度及输入精度。 */
@@ -187,10 +188,15 @@ function share(count: number, total: number) {
             <tbody><tr v-for="row in result.data.issues.slice(0, 20)" :key="row.group.fingerprint">
               <td><RouterLink class="link-button summary" :to="{ name: 'anr-issue-events', params: { appId, fingerprint: row.group.fingerprint },
                 query: { ...anrFiltersToQuery(filters), origin: listing ? 'issues' : 'overview', ...(listing ? page : {}) } }">{{ row.group.summary }}</RouterLink>
-                <div><span class="badge">{{ { temporary: '临时', formal: '正式', single: '独立事件' }[row.group.status] }}</span>
-                  <small v-if="row.group.status === 'temporary'"> {{ row.appVersion }} ({{ row.versionCode }}) · {{ row.buildId || '—' }}</small></div>
+                <div class="anr-group-meta">
+                  <span class="badge">{{ { temporary: '临时', formal: '正式', single: '独立事件' }[row.group.status] }}</span>
+                  <template v-if="row.group.status === 'temporary'">
+                    <small class="anr-group-version">{{ row.appVersion }} ({{ row.versionCode }}) ·</small>
+                    <TruncatedId :value="row.buildId" class="anr-build-id" />
+                  </template>
+                </div>
                 <div class="fingerprint-row">
-                  <code class="fingerprint" :title="row.group.fingerprint">{{ row.group.fingerprint }}</code>
+                  <TruncatedId :value="row.group.fingerprint" class="fingerprint" />
                   <CopyableValue button-only label="指纹" :value="row.group.fingerprint" />
                 </div>
               </td>
@@ -220,6 +226,9 @@ function share(count: number, total: number) {
 td:first-child { width: 46%; white-space: normal; overflow-wrap: anywhere; }
 .summary { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 code, small { font-size: 12px; color: #566780; }
+.anr-group-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; }
+.anr-group-version { flex-shrink: 0; white-space: nowrap; }
+.anr-build-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
 .fingerprint-row { margin-top: 5px; }
 .pagination-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pagination-bar input { width: 65px; padding: 8px; border: 1px solid #ccd5df; border-radius: 6px; }

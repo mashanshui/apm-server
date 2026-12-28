@@ -76,6 +76,7 @@ describe('QueryTokenPanel', () => {
     expect(wrapper.text()).toContain(created.token)
     expect(JSON.stringify(localStorage)).not.toContain(created.token)
     expect(JSON.stringify(sessionStorage)).not.toContain(created.token)
+    expect(wrapper.find('.query-token-result .button-primary svg.copy-icon-svg').exists()).toBe(true)
     await wrapper.get('.query-token-result .button-primary').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('复制失败')

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import CopyableValue from './CopyableValue.vue'
 import { inject, ref } from 'vue'
 import { routerKey } from 'vue-router'
+import CopyableValue from './CopyableValue.vue'
+import TruncatedId from './TruncatedId.vue'
 import { prepareTarget, type IdentityTarget } from '../api/userAnalysis'
 
 interface Props {
@@ -17,8 +18,19 @@ interface Props {
 
 /** 详情所属路由。 */
 const router = inject(routerKey, null)
-/** 点击字段本身定位对应时间线。 */
-async function trace(field: IdentityTarget['field'], value: string | null) {
+
+/** 当前事件身份。 */
+const props = defineProps<Props>()
+/** 最近一次跳转失败时展示的用户反馈。 */
+const traceError = ref<string | null>(null)
+
+/**
+ * 点击字段本身定位对应的用户分析时间线。
+ *
+ * @param field 身份字段类型
+ * @param value 完整身份原值
+ */
+async function trace(field: IdentityTarget['field'], value: string | null): Promise<void> {
   if (!router || !props.appId || !props.occurredAt || !hasValue(value)) return
   /** 仅撤销本次预填。 */
   const cancel = prepareTarget({ appId: props.appId, occurredAt: props.occurredAt, field, value })
@@ -32,21 +44,15 @@ async function trace(field: IdentityTarget['field'], value: string | null) {
   }
 }
 
-/** 当前事件身份。 */
-const props = defineProps<Props>()
-/** 最近一次跳转失败时展示的用户反馈。 */
-const traceError = ref<string | null>(null)
-
-/** 判断身份值是否可以复制，同时保留原始字符串的大小写和内容。 */
+/**
+ * 判断身份值是否可以复制，同时保留原始字符串的大小写和内容。
+ *
+ * @param value 原始身份字段值
+ * @returns 当值为非空字符串时返回 true
+ */
 function hasValue(value: string | null): value is string {
   return value !== null && value.trim().length > 0
 }
-
-/** 将缺失身份转换为统一的详情页占位符。 */
-function displayValue(value: string | null): string {
-  return hasValue(value) ? value : '—'
-}
-
 </script>
 
 <template>
@@ -54,27 +60,45 @@ function displayValue(value: string | null): string {
     <div class="meta-item">
       <dt>设备 ID</dt>
       <dd class="identity-value">
-        <button v-if="appId && occurredAt && hasValue(props.anonymousDeviceId)" type="button" class="identity-link"
-          @click="trace('deviceId', props.anonymousDeviceId)"><code>{{ props.anonymousDeviceId }}</code></button>
-        <code v-else>{{ displayValue(props.anonymousDeviceId) }}</code>
+        <TruncatedId
+          v-if="appId && occurredAt && hasValue(props.anonymousDeviceId)"
+          as="button"
+          :mono="true"
+          class="identity-link"
+          :value="props.anonymousDeviceId"
+          @click="trace('deviceId', props.anonymousDeviceId)"
+        />
+        <TruncatedId v-else :value="props.anonymousDeviceId" />
         <CopyableValue button-only label="设备 ID" :value="props.anonymousDeviceId" />
       </dd>
     </div>
     <div class="meta-item">
       <dt>启动 ID</dt>
       <dd class="identity-value">
-        <button v-if="appId && occurredAt && hasValue(props.sessionId)" type="button" class="identity-link"
-          @click="trace('sessionId', props.sessionId)"><code>{{ props.sessionId }}</code></button>
-        <code v-else>{{ displayValue(props.sessionId) }}</code>
+        <TruncatedId
+          v-if="appId && occurredAt && hasValue(props.sessionId)"
+          as="button"
+          :mono="true"
+          class="identity-link"
+          :value="props.sessionId"
+          @click="trace('sessionId', props.sessionId)"
+        />
+        <TruncatedId v-else :value="props.sessionId" />
         <CopyableValue button-only label="启动 ID" :value="props.sessionId" />
       </dd>
     </div>
     <div class="meta-item">
       <dt>进程 ID</dt>
       <dd class="identity-value">
-        <button v-if="appId && occurredAt && hasValue(props.processId)" type="button" class="identity-link"
-          @click="trace('processId', props.processId)"><code>{{ props.processId }}</code></button>
-        <code v-else>{{ displayValue(props.processId) }}</code>
+        <TruncatedId
+          v-if="appId && occurredAt && hasValue(props.processId)"
+          as="button"
+          :mono="true"
+          class="identity-link"
+          :value="props.processId"
+          @click="trace('processId', props.processId)"
+        />
+        <TruncatedId v-else :value="props.processId" />
         <CopyableValue button-only label="进程 ID" :value="props.processId" />
       </dd>
     </div>
@@ -83,6 +107,11 @@ function displayValue(value: string | null): string {
 </template>
 
 <style scoped>
-.identity-link { background: none; border: 0; padding: 0; text-align: left; color: #1559bf; cursor: pointer; overflow-wrap: anywhere; min-width: 0; }
-.identity-link:hover { text-decoration: underline; }
+.identity-link {
+  color: #1559bf;
+  cursor: pointer;
+}
+.identity-link:hover {
+  text-decoration: underline;
+}
 </style>

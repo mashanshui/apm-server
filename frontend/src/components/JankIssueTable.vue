@@ -2,6 +2,7 @@
 import type { JankIssueSummary } from '../types/jank'
 import { formatDateTime, formatNumber } from '../utils/format'
 import CopyableValue from './CopyableValue.vue'
+import TruncatedId from './TruncatedId.vue'
 
 /** 顺序完全由服务端决定。 */
 defineProps<{
@@ -48,8 +49,10 @@ function ms(n: number | null) {
               {{ item.summary || '暂无关键方法' }}
               <small v-if="item.summarySource === 'application'">业务帧（推断）</small>
             </div>
-            <button class="link-button fingerprint" :title="item.fingerprint">{{ item.fingerprint }}</button>
-            <CopyableValue button-only label="指纹" :value="item.fingerprint" />
+            <div class="fingerprint-row">
+              <TruncatedId as="button" :mono="true" class="link-button fingerprint" :value="item.fingerprint" />
+              <CopyableValue button-only label="指纹" :value="item.fingerprint" />
+            </div>
           </td>
           <td>{{ formatDateTime(item.lastSeenAt) }}</td>
           <td>{{ item.eventCount }}</td>
@@ -79,12 +82,11 @@ td:first-child {
 .fingerprint {
   white-space: nowrap;
   text-align: left;
-  font: 12px monospace;
+  font: 12px var(--font-mono);
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
-  margin-right: 8px;
 }
 td:last-child {
   position: relative;

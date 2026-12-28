@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CopyableValue from './CopyableValue.vue'
+import TruncatedId from './TruncatedId.vue'
 import { computed, ref } from 'vue'
 import type { CrashIssuePage, CrashIssueSummary, IssuePaging, IssueSort } from '../types/crash'
 import { formatDateTime, formatNumber } from '../utils/format'
@@ -75,11 +76,17 @@ function go(page: number) {
           <td v-if="!paging" class="rank">{{ index + 1 }}</td>
           <td class="issue-exception-cell">
             <div class="fingerprint-row">
-              <button class="link-button fingerprint" type="button" :title="issue.fingerprint" @click="emit('open', issue)">
-                {{ issue.fingerprint }}
-              </button>
+              <TruncatedId
+                as="button"
+                :mono="true"
+                class="link-button fingerprint"
+                :value="issue.fingerprint"
+                @click="emit('open', issue)"
+              />
               <CopyableValue button-only label="指纹" :value="issue.fingerprint" />
-              <span v-if="issue.groupingKind === 'temporary'" class="badge badge-warning" :title="issue.buildId ?? ''">临时 · {{ issue.buildId }}</span>
+              <span v-if="issue.groupingKind === 'temporary'" class="badge badge-warning badge-single-line">
+                <TruncatedId as="span" :mono="false" :value="`临时 · ${issue.buildId ?? ''}`" />
+              </span>
               <span v-else class="badge">正式</span>
             </div>
             <div>{{ issue.exceptionType || '未知异常' }}</div>
@@ -116,7 +123,8 @@ function go(page: number) {
 .arrows .down { border-top-color: currentColor; }
 [aria-sort="ascending"] .up, [aria-sort="descending"] .down, .sort:hover, tbody tr:nth-child(-n+3) .rank { color: var(--primary); }
 .rank { font-weight: 700; }
-.fingerprint-row .badge { max-width: 45%; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.fingerprint-row .badge { max-width: 45%; min-width: 0; white-space: nowrap; line-height: 1.4; }
+.fingerprint-row .badge-single-line { display: inline-flex; align-items: center; overflow: hidden; }
 .issue-exception-cell div + div { margin-top: 4px; }
 td span:not(.badge) { color: var(--muted); }
 .pagination-bar, .pagination-actions { flex-wrap: wrap; }

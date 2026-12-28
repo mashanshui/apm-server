@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLocalRange } from '../utils/localRange'
 import CopyableValue from '../components/CopyableValue.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import AppLayout from '../components/AppLayout.vue'
 import { ApiError, errorMessage, requestJson } from '../api/http'
 import { takeTarget } from '../api/userAnalysis'
@@ -278,14 +279,22 @@ onBeforeUnmount(() => active?.abort())
       </table>
       <template v-if="timeline">
         <details v-for="[key,events] in groups" :key="key" open class="run">
-          <summary>设备 {{ events[0]?.deviceId || '未知' }} · 启动 {{ events[0]?.sessionId || '未知' }}</summary>
-          <div class="group-actions">
-            <CopyableValue button-only show-label label="设备 ID" :value="events[0]?.deviceId" />
-            <CopyableValue button-only show-label label="启动 ID" :value="events[0]?.sessionId" />
-          </div>
+          <summary class="run-summary">
+            <span class="run-summary-item">
+              <span class="run-summary-label">设备 </span>
+              <TruncatedId :value="events[0]?.deviceId" placeholder="未知" class="run-id" />
+              <CopyableValue button-only label="设备 ID" :value="events[0]?.deviceId" />
+            </span>
+            <span class="run-summary-sep">·</span>
+            <span class="run-summary-item">
+              <span class="run-summary-label">启动 </span>
+              <TruncatedId :value="events[0]?.sessionId" placeholder="未知" class="run-id" />
+              <CopyableValue button-only label="启动 ID" :value="events[0]?.sessionId" />
+            </span>
+          </summary>
           <article v-for="row in events" :key="row.type + row.eventId">
             <time>发生 {{ local(row.occurredAt).replace('T',' ') }}<small>接收 {{ local(row.receivedAt).replace('T',' ') }}</small></time><strong>{{ labels[row.type] }}</strong>
-            <span>{{ row.summary || '—' }}<small>进程 {{ row.processId || '未知' }} <CopyableValue button-only label="进程 ID" :value="row.processId" /></small></span>
+            <span class="timeline-summary">{{ row.summary || '—' }}<small class="timeline-process-row"><span class="run-summary-label">进程 </span><TruncatedId :value="row.processId" placeholder="未知" class="run-id" /><CopyableValue button-only label="进程 ID" :value="row.processId" /></small></span>
             <RouterLink v-if="links[row.type]" @click.capture="rememberQuery" :to="{ name: links[row.type], params: { appId, eventId: row.eventId } }">详情</RouterLink>
           </article>
         </details>
@@ -311,7 +320,13 @@ footer { grid-column:1/-1; justify-content:flex-end }
 nav { border-bottom:1px solid #e4e9f1; margin-bottom:16px; gap:24px }
 nav button { font-size:16px; cursor:pointer; color:#5a6980; background:none; border:0; border-bottom:3px solid transparent; padding:0 0 14px }
 nav button[aria-pressed=true] { color:#1559bf; border-color:currentColor; font-weight:600 }
-.group-actions { display:flex; gap:12px; margin:8px 0; }
+.run-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; list-style-position: outside; }
+.run-summary-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(46%, 420px); }
+.run-summary-label, .run-summary-sep { flex-shrink: 0; white-space: nowrap; }
+.run-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
+.timeline-summary { min-width: 0; }
+.timeline-process-row { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; color: #64748b; }
+.timeline-process-row > .run-id { max-width: 320px; }
 .ua-results :is(table,time) { font-variant-numeric:tabular-nums; }
 .ua-results .subtitle { margin:6px 0; }
 table { width:100%; table-layout:fixed }

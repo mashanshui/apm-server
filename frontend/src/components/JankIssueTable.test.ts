@@ -29,6 +29,8 @@ describe('JankIssueTable', () => {
     expect(wrapper.text()).not.toContain('处理状态')
 
     await wrapper.get('button.fingerprint').trigger('click')
+    expect(wrapper.get('button.fingerprint').attributes('title')).toBeUndefined()
+    expect(wrapper.find('.fingerprint-row .copy-icon-button').exists()).toBe(true)
     expect(wrapper.emitted('open')?.[0]).toEqual([issue])
   })
 

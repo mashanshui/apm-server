@@ -85,14 +85,3 @@ export function coverage(covered: number, total: number): string {
     ? formatNumber((100 * covered) / total) + '%'
     : '不可用（总耗时或覆盖时长无效）'
 }
-
-/** 只复制用户选中的内容，日志不记录正文。 */
-export async function copyEvidence(value: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    return '已复制'
-  } catch {
-    console.warn('[卡顿] 剪贴板不可用')
-    return '复制失败，请手动复制'
-  }
-}

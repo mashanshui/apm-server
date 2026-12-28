@@ -5,6 +5,7 @@ import type { IssueKey } from '../types/issueTracking'
 import { useAppStore } from '../stores/apps'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
 import CopyableValue from '../components/CopyableValue.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, reactive, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -278,9 +279,9 @@ onBeforeUnmount(() => {
               :aria-label="formatDateTime(row.occurredAt) + ' ' + row.eventId" @click="select(row.eventId)">
               <strong>{{ formatDateTime(row.occurredAt) }}</strong>
               <span>{{ anrSourceLabel(row.source) }}</span>
-              <span>{{ row.appVersion }} ({{ row.versionCode }}) · {{ row.buildId || '—' }}</span>
+              <span class="report-id-line"><span class="report-id-label">{{ row.appVersion }} ({{ row.versionCode }}) ·</span><TruncatedId :focusable="false" :value="row.buildId" /></span>
               <span>{{ row.deviceModel }} · Android {{ row.osVersion }}</span>
-              <code :title="row.anonymousDeviceId">{{ row.anonymousDeviceId }}</code>
+              <TruncatedId :focusable="false" :value="row.anonymousDeviceId" class="report-device-id" />
             </button>
             <StatusMessage v-if="reports.appendError" kind="error" :message="reports.appendError"
               :action-label="reports.cursorInvalid ? '重新查询' : '重试'" @retry="reports.cursorInvalid ? loadReports() : reports.loadMore(readPage)" />
@@ -290,8 +291,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="diagnosis">
         <p v-if="notice" class="notice notice-warning">{{ notice }}</p>
-        <p v-if="event" class="subtitle">事件 ID {{ eventId }}
-          <CopyableValue button-only label="事件 ID" :value="eventId" /></p>
+        <p v-if="event" class="subtitle id-inline-row"><span class="event-id-label">事件 ID</span><TruncatedId :value="eventId" /><CopyableValue button-only label="事件 ID" :value="eventId" /></p>
         <IssueTrackingPanel v-if="!authInvalidated && (event || trackingIssue)" v-show="!!event"
           :issue="trackingIssue" :version-source="versionSource" :role="analysisRole" :sample="event?.metadata ?? undefined" />
         <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
           <section class="panel detail-card event-context" :key="event.metadata.eventId">
             <h2>事件信息 · {{ formatDateTime(event.metadata.occurredAt) }} · {{ event.metadata.appVersion }} · {{ anrSourceLabel(event.anr.source) }}</h2>
             <p>发生时间和身份来自原进程，诊断分区按实际采集状态展示。</p>
-            <dl class="meta-grid"><div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.metadata.occurredAt) }}</dd></div><div class="meta-item"><dt>应用版本 / 构建</dt><dd>{{ event.metadata.appVersion }} / {{ event.metadata.buildId }}</dd></div><div class="meta-item"><dt>设备 / 系统</dt><dd>{{ event.metadata.deviceModel }} / Android {{ event.metadata.osVersion }}</dd></div><div class="meta-item"><dt>前后台</dt><dd>{{ event.anr.foreground == null ? '未知' : event.anr.foreground ? '前台' : '后台' }}</dd></div><div class="meta-item"><dt>消息时间差</dt><dd>{{ event.anr.messageWhenMillis == null ? '—' : `${event.anr.messageWhenMillis} ms` }}</dd></div><div class="meta-item"><dt>队首消息</dt><dd>{{ event.anr.message ?? '—' }}</dd></div></dl>
+            <dl class="meta-grid"><div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.metadata.occurredAt) }}</dd></div><div class="meta-item"><dt>应用版本 / 构建</dt><dd class="id-inline-row"><span class="version-prefix">{{ event.metadata.appVersion }} /</span><TruncatedId :value="event.metadata.buildId" /></dd></div><div class="meta-item"><dt>设备 / 系统</dt><dd>{{ event.metadata.deviceModel }} / Android {{ event.metadata.osVersion }}</dd></div><div class="meta-item"><dt>前后台</dt><dd>{{ event.anr.foreground == null ? '未知' : event.anr.foreground ? '前台' : '后台' }}</dd></div><div class="meta-item"><dt>消息时间差</dt><dd>{{ event.anr.messageWhenMillis == null ? '—' : `${event.anr.messageWhenMillis} ms` }}</dd></div><div class="meta-item"><dt>队首消息</dt><dd>{{ event.anr.message ?? '—' }}</dd></div></dl>
             <EventIdentityFields :app-id="appId" :occurred-at="event.metadata.occurredAt" :key="event.metadata.eventId" :anonymous-device-id="event.metadata.anonymousDeviceId" :session-id="event.metadata.sessionId" :process-id="event.metadata.processId" />
           </section>
           <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="anr-detail" />
@@ -331,7 +331,11 @@ onBeforeUnmount(() => {
 .report { width: 100%; display: grid; gap: 4px; padding: 12px; text-align: left; cursor: pointer; font-size: 13px;
   border: 0; border-top: 1px solid #edf0f5; background: white; color: #53667f; overflow-wrap: anywhere; }
 .report strong { font-size: 14px; color: #1e334e; }
-.report code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.report-id-line { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; }
+.report-id-label { flex-shrink: 0; white-space: nowrap; }
+.report-id-line > .truncated-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
+.report-device-id { font-size: 11px; }
+.event-id-label, .version-prefix { flex-shrink: 0; white-space: nowrap; }
 .report:hover { background: #f6f9fc; }
 .report[aria-pressed=true] { box-shadow: inset 3px 0 #0e62d0; background: #eaf3ff; color: #17549f; }
 .diagnosis { min-width: 0; overflow-wrap: anywhere; }

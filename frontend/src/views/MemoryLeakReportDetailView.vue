@@ -4,8 +4,10 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { useRoute, type LocationQueryRaw } from 'vue-router'
 import { memoryLeakApi } from '../api/memoryLeakApi'
 import AppLayout from '../components/AppLayout.vue'
+import CopyableValue from '../components/CopyableValue.vue'
 import MemoryReportContent from '../components/MemoryReportContent.vue'
 import StatusMessage from '../components/StatusMessage.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import { createJankQueryRegion } from '../composables/useJankQuery'
 import type { MemoryLeakReportDetail } from '../types/memoryLeak'
 import { isTrackedMemoryLeakReason } from '../utils/memoryLeakReport'
@@ -72,12 +74,32 @@ onBeforeUnmount(detail.cancel)
 <template>
   <AppLayout :app-id="appId">
     <div class="breadcrumb"><RouterLink :to="backTarget">{{ backLabel }}</RouterLink><span class="breadcrumb-separator">/</span><span>报告详情</span></div>
-    <header class="page-header"><div><h1>内存报告详情</h1><p class="subtitle"><code>{{ eventId }}</code><template v-if="detail.data.value"> · {{ formatDateTime(detail.data.value.occurredAt) }}（本地） · {{ detail.data.value.appVersion }} · {{ detail.data.value.deviceModel || '—' }}</template></p></div><AnalysisReturn :app-id="appId">
+    <header class="page-header">
+      <div class="report-header-main">
+        <h1>内存报告详情</h1>
+        <p class="subtitle report-header-sub">
+          <span class="id-inline-row-compact">
+            <TruncatedId :value="eventId" class="report-event-id" />
+            <CopyableValue button-only label="事件 ID" :value="eventId" />
+          </span>
+          <template v-if="detail.data.value">
+            <span>· {{ formatDateTime(detail.data.value.occurredAt) }}（本地） · {{ detail.data.value.appVersion }} · {{ detail.data.value.deviceModel || '—' }}</span>
+          </template>
+        </p>
+      </div>
+      <AnalysisReturn :app-id="appId">
         <RouterLink class="button" :to="backTarget">返回{{ backLabel }}</RouterLink>
-      </AnalysisReturn></header>
+      </AnalysisReturn>
+    </header>
     <StatusMessage v-if="detail.error.value" kind="error" :message="detail.error.value" @retry="load" />
     <StatusMessage v-else-if="detail.loading.value" kind="loading" message="正在加载报告详情…" />
     <StatusMessage v-else-if="!detail.data.value" kind="empty" message="没有报告数据" />
     <MemoryReportContent v-else :key="eventId" :app-id="appId" :report="detail.data.value" :source-signature="sourceSignature" />
   </AppLayout>
 </template>
+
+<style scoped>
+.report-header-main { min-width: 0; flex: 1 1 auto; }
+.report-header-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.report-event-id { max-width: 320px; }
+</style>

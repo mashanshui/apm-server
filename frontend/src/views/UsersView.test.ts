@@ -66,6 +66,7 @@ it('校验创建、随机密码复制及关闭后清空', async () => {
   await wrapper.get('[role=dialog]').trigger('submit')
   await flushPromises()
   expect(api.create).toHaveBeenCalledWith('new@example.org', '新用户', value, expect.any(AbortSignal))
+  expect(wrapper.find('.directory-buttons .button-primary svg.copy-icon-svg').exists()).toBe(true)
   await wrapper.get('.directory-buttons .button-primary').trigger('click')
   expect(writeText).toHaveBeenCalledWith(value)
   await wrapper.get('.directory-buttons button').trigger('click')

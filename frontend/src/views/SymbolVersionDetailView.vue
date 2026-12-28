@@ -2,8 +2,10 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import CopyableValue from '../components/CopyableValue.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import SymbolUploadDialog, { type SymbolUploadCompleted } from '../components/SymbolUploadDialog.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import { ApiError, errorMessage } from '../api/http'
 import { symbolApi } from '../api/symbolApi'
 import { useAppStore } from '../stores/apps'
@@ -16,7 +18,6 @@ import {
   formatSymbolBytes,
   formatSymbolTime,
   formatSymbolUploadSource,
-  truncateElfBuildId,
 } from '../utils/symbolFormat'
 
 const route = useRoute()
@@ -65,11 +66,8 @@ const filterElf = ref('')
 
 /** 展开查看完整详情的行集合。 */
 const expandedIds = ref<Set<string>>(new Set())
-/** 复制 ELF Build ID 的即时状态反馈（按 symbolId 索引）。 */
-const copiedId = ref<string | null>(null)
 /** 剪贴板不可用时退化展示可手动选中的完整 ELF Build ID。 */
 const copyFallbackId = ref<string | null>(null)
-let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 上传弹窗状态与深链预填参数。 */
 const uploadOpen = ref(false)
@@ -329,24 +327,29 @@ function toggleDetails(symbolId: string) {
   expandedIds.value = next
 }
 
-/** 安全复制完整 ELF Build ID，不触发其他行交互；剪贴板受限时展开可选纯文本。 */
-async function copyElfBuildId(symbol: SymbolFileMetadata) {
-  if (!symbol.elfBuildId) return
-  if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
-  copyFallbackId.value = null
-  try {
-    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-    await navigator.clipboard.writeText(symbol.elfBuildId)
-    copiedId.value = symbol.symbolId
-    console.info('[SymbolVersionDetailView] 已复制完整 ELF Build ID', { symbolId: symbol.symbolId })
-    copyFeedbackTimer = setTimeout(() => { copiedId.value = null }, 2_000)
-  } catch {
-    copiedId.value = null
-    copyFallbackId.value = symbol.symbolId
-    const next = new Set(expandedIds.value)
-    next.add(symbol.symbolId)
-    expandedIds.value = next
+/**
+ * 列表内完整 ELF Build ID 复制成功时清除旧的手动降级提示。
+ *
+ * @param symbol 当前符号文件记录
+ */
+function handleElfCopied(symbol: SymbolFileMetadata): void {
+  if (copyFallbackId.value === symbol.symbolId) {
+    copyFallbackId.value = null
   }
+  console.info('[SymbolVersionDetailView] 已复制完整 ELF Build ID', { symbolId: symbol.symbolId })
+}
+
+/**
+ * 剪贴板不可用时展开当前行详情抽屉，保留手动选择完整 ELF Build ID 的降级通道。
+ *
+ * @param symbol 当前符号文件记录
+ */
+function handleElfCopyFailed(symbol: SymbolFileMetadata): void {
+  copyFallbackId.value = symbol.symbolId
+  const next = new Set(expandedIds.value)
+  next.add(symbol.symbolId)
+  expandedIds.value = next
+  console.warn('[SymbolVersionDetailView] 复制 ELF Build ID 失败，已展开详情供手动复制', { symbolId: symbol.symbolId })
 }
 
 /** 带修订号条件删除单个符号文件，成功后同步刷新摘要与列表。 */
@@ -419,7 +422,6 @@ function invalidateForAuth() {
   nextCursor.value = null
   loading.value = false
   loadingMore.value = false
-  copiedId.value = null
   copyFallbackId.value = null
   error.value = null
   success.value = null
@@ -460,7 +462,6 @@ watch(
     filterBuildId.value = ''
     filterAbi.value = ''
     filterElf.value = ''
-    copiedId.value = null
     copyFallbackId.value = null
     error.value = null
     success.value = null
@@ -503,7 +504,6 @@ watch(canEdit, allowed => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('apm:auth-expired', invalidateForAuth)
-  if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
   listToken += 1
   listController?.abort()
   summaryController?.abort()
@@ -727,13 +727,16 @@ onBeforeUnmount(() => {
                     </td>
                     <td>
                       <div v-if="item.elfBuildId" class="symbol-elf-cell">
-                        <code class="symbol-elf-short" :title="item.elfBuildId">{{ truncateElfBuildId(item.elfBuildId) }}</code>
-                        <button
-                          type="button"
-                          class="link-button symbol-copy-btn"
-                          :aria-label="`复制 ${item.originalFilename} 的完整 ELF Build ID`"
-                          @click="copyElfBuildId(item)"
-                        >{{ copiedId === item.symbolId ? '已复制' : '复制' }}</button>
+                        <TruncatedId :value="item.elfBuildId" class="symbol-elf-short" />
+                        <CopyableValue
+                          button-only
+                          :label="`${item.originalFilename} 的完整 ELF Build ID`"
+                          :value="item.elfBuildId"
+                          :show-fallback="false"
+                          class="symbol-copy-btn"
+                          @copied="handleElfCopied(item)"
+                          @failed="handleElfCopyFailed(item)"
+                        />
                       </div>
                     </td>
                     <td>
@@ -754,12 +757,22 @@ onBeforeUnmount(() => {
                       <dl class="symbol-expanded-dl">
                         <div>
                           <dt>完整 ELF Build ID</dt>
-                          <dd>
-                            <code>{{ item.elfBuildId }}</code>
-                            <span v-if="copyFallbackId === item.symbolId" class="copy-fallback-hint">剪贴板不可用，请手动复制上方完整标识。</span>
+                          <dd v-if="copyFallbackId === item.symbolId">
+                            <code class="symbol-fallback-code">{{ item.elfBuildId }}</code>
+                            <span class="copy-fallback-hint" role="alert">剪贴板不可用，请手动复制上方完整标识。</span>
+                          </dd>
+                          <dd v-else class="id-inline-row">
+                            <TruncatedId :value="item.elfBuildId" />
+                            <CopyableValue button-only label="完整 ELF Build ID" :value="item.elfBuildId" />
                           </dd>
                         </div>
-                        <div><dt>SHA-256</dt><dd><code>{{ item.sha256 }}</code></dd></div>
+                        <div>
+                          <dt>SHA-256</dt>
+                          <dd class="id-inline-row">
+                            <TruncatedId :value="item.sha256" />
+                            <CopyableValue button-only label="SHA-256" :value="item.sha256" />
+                          </dd>
+                        </div>
                         <div><dt>文件修订号 / 上传来源</dt><dd>修订号 {{ item.revision }} · {{ formatSymbolUploadSource(item) }}</dd></div>
                       </dl>
                     </td>
@@ -776,7 +789,10 @@ onBeforeUnmount(() => {
                       </span>
                     </td>
                     <td>
-                      <code v-if="item.buildId" class="symbol-build">{{ item.buildId }}</code>
+                      <div v-if="item.buildId" class="id-inline-row">
+                        <TruncatedId :value="item.buildId" class="symbol-build" />
+                        <CopyableValue button-only label="构建标识" :value="item.buildId" />
+                      </div>
                       <span v-else class="symbol-secondary">无专用登记时使用</span>
                     </td>
                     <td>
@@ -802,7 +818,13 @@ onBeforeUnmount(() => {
                   <tr v-if="expandedIds.has(item.symbolId)" class="symbol-detail-drawer-row">
                     <td colspan="5">
                       <dl class="symbol-expanded-dl">
-                        <div><dt>SHA-256</dt><dd><code>{{ item.sha256 }}</code></dd></div>
+                        <div>
+                          <dt>SHA-256</dt>
+                          <dd class="id-inline-row">
+                            <TruncatedId :value="item.sha256" />
+                            <CopyableValue button-only label="SHA-256" :value="item.sha256" />
+                          </dd>
+                        </div>
                         <div><dt>文件修订号 / 上传来源</dt><dd>修订号 {{ item.revision }} · {{ formatSymbolUploadSource(item) }}</dd></div>
                       </dl>
                     </td>
@@ -901,10 +923,10 @@ onBeforeUnmount(() => {
 .symbol-cap-badges { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 .cap-chip { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; line-height: 1.6; border: 1px dashed #d5dde8; color: #9aa7b8; background: #f8fafc; }
 .cap-chip.present { border-style: solid; border-color: #c2daf6; background: #edf5ff; color: #245ca3; font-weight: 600; }
-.symbol-elf-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.symbol-elf-short { font-size: 11px; color: var(--muted-strong); white-space: nowrap; }
-.symbol-copy-btn { font-size: 11px; flex-shrink: 0; }
-.symbol-build { font-size: 12px; color: var(--muted-strong); }
+.symbol-elf-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.symbol-elf-short { flex: 0 1 auto; min-width: 0; font-size: 11px; color: var(--muted-strong); }
+.symbol-copy-btn { flex-shrink: 0; }
+.symbol-build { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted-strong); }
 .symbol-date { white-space: nowrap; font-size: 12px; display: block; }
 .symbol-secondary { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
 .symbol-inline-actions { display: flex; align-items: center; gap: 12px; }
@@ -913,8 +935,11 @@ onBeforeUnmount(() => {
 .symbol-delete:hover { color: #ce4451; }
 .symbol-detail-drawer-row td { background: #f8fafd; padding: 12px 20px; }
 .symbol-expanded-dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
+.symbol-expanded-dl > div { min-width: 0; }
 .symbol-expanded-dl dt { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-.symbol-expanded-dl dd { margin: 0; font-size: 11px; overflow-wrap: anywhere; }
+.symbol-expanded-dl dd { margin: 0; min-width: 0; font-size: 11px; overflow-wrap: anywhere; }
+.symbol-expanded-dl dd.id-inline-row { overflow-wrap: normal; }
+.symbol-fallback-code { display: block; overflow-wrap: anywhere; user-select: all; }
 .copy-fallback-hint { display: block; margin-top: 4px; color: #966622; }
 .symbol-list-footer { padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .symbol-empty { padding: 44px 24px; }

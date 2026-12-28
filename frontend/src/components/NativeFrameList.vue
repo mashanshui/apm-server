@@ -69,9 +69,10 @@ function reasonText(reason: string): string {
             </ol>
             <details v-if="frame.resolution.source || frame.resolution.attemptedSource" class="frame-source">
               <summary>{{ frame.resolution.source ? '查看符号来源' : '查看尝试的符号来源' }}</summary>
-              <dl><dt>SO 文件 ID</dt><dd><code>{{ (frame.resolution.source ?? frame.resolution.attemptedSource)?.symbolFileId }}</code></dd>
-                <dt>修订号</dt><dd>{{ (frame.resolution.source ?? frame.resolution.attemptedSource)?.revision }}</dd>
-                <dt>SHA-256</dt><dd><code>{{ (frame.resolution.source ?? frame.resolution.attemptedSource)?.sha256 }}</code></dd></dl>
+              <dl>
+                <dt>修订号</dt>
+                <dd>{{ (frame.resolution.source ?? frame.resolution.attemptedSource)?.revision }}</dd>
+              </dl>
             </details>
         </div>
       </li>

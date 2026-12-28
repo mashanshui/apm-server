@@ -44,6 +44,8 @@ describe('ANR 工作区', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.findAll('tbody tr')).toHaveLength(20)
+    expect(wrapper.get('tbody .fingerprint').attributes('title')).toBeUndefined()
+    expect(wrapper.find('tbody .copy-icon-button').exists()).toBe(true)
     expect(anrApi.issues).toHaveBeenCalledWith('app-1', expect.anything(), { sortBy: 'eventCount', order: 'desc', page: 1 }, expect.anything())
     await wrapper.get('#anr-model').setValue('A+B')
     expect(anrApi.issues).toHaveBeenCalledTimes(1)

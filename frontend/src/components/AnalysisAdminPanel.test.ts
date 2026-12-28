@@ -49,6 +49,7 @@ describe('AnalysisAdminPanel', () => {
     await wrapper.get('#analysis-worker-name').setValue('本地 Worker')
     await wrapper.get('.analysis-worker-form').trigger('submit'); await flushPromises()
     expect(wrapper.text()).toContain('apm_aw_synthetic_secret')
+    expect(wrapper.find('.analysis-secret button svg.copy-icon-svg').exists()).toBe(true)
     expect(JSON.stringify(localStorage)).not.toContain('apm_aw_synthetic_secret'); expect(JSON.stringify(sessionStorage)).not.toContain('apm_aw_synthetic_secret')
     await wrapper.findAll('button').find(button => button.text() === '关闭完整值')!.trigger('click')
     expect(wrapper.text()).not.toContain('apm_aw_synthetic_secret')

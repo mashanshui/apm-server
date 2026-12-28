@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import CopyableValue from './CopyableValue.vue'
 import { analysisApi } from '../api/analysisApi'
 import { ApiError, errorMessage, isAbortError } from '../api/http'
 import type { WorkerMetadata } from '../types/analysis'
@@ -81,12 +82,12 @@ async function revoke(id: string) {
   } finally { controllers.delete(controller); if (current === generation) writing.value = false }
 }
 
-/** 复制只由用户触发，复制完成后也不保存秘密到浏览器存储。 */
-async function copySecret() {
+/**
+ * 复制凭据失败时提示管理员手动选择完整值，不在浏览器存储秘密。
+ */
+function handleSecretCopyFailed(): void {
   if (!secret.value) return
-  const current = generation
-  try { await navigator.clipboard.writeText(secret.value) }
-  catch { if (current === generation) error.value = '复制失败，请手动选择完整凭据' }
+  error.value = '复制失败，请手动选择完整凭据'
 }
 
 /** 登录失效必须立即清空敏感创建结果。 */
@@ -102,7 +103,7 @@ onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired);
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <h3>独立 Worker 凭据</h3><p>仅限定当前应用，30 天有效。查询 Token 和应用上报 Key 不能替代。</p>
     <form class="analysis-worker-form" @submit.prevent="createWorker"><div class="field"><label for="analysis-worker-name">名称</label><input id="analysis-worker-name" v-model="workerName" maxlength="100" required autocomplete="off" :disabled="writing"></div><button class="button button-primary" :disabled="writing">创建 Worker 凭据</button></form>
-    <div v-if="secret" class="notice analysis-secret" role="status"><p>完整值仅显示这一次，请立即保存到受保护本地配置。关闭或离开后无法再次读取。</p><code>{{ secret }}</code><div class="analysis-actions"><button class="button" type="button" @click="copySecret">复制凭据</button><button class="button" type="button" @click="secret = null">关闭完整值</button></div></div>
+    <div v-if="secret" class="notice analysis-secret" role="status"><p>完整值仅显示这一次，请立即保存到受保护本地配置。关闭或离开后无法再次读取。</p><code>{{ secret }}</code><div class="analysis-actions"><CopyableValue button-only show-label variant="button" label="凭据" button-text="复制凭据" :value="secret" :show-fallback="false" @copied="error = null" @failed="handleSecretCopyFailed" /><button class="button" type="button" @click="secret = null">关闭完整值</button></div></div>
     <div class="table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>前缀</th><th>到期</th><th>状态 / 操作</th></tr></thead><tbody><tr v-for="worker in workers" :key="worker.credentialId"><td>{{ worker.name }}</td><td><code>{{ worker.displayPrefix }}…</code></td><td>{{ new Date(worker.expiresAt).toLocaleString('zh-CN') }}</td><td><span v-if="worker.revokedAt">已撤销</span><span v-else-if="new Date(worker.expiresAt).getTime() <= Date.now()">已到期</span><button v-else class="button" :disabled="writing" @click="revoke(worker.credentialId)">撤销 Worker 凭据</button></td></tr></tbody></table></div>
     <div class="analysis-actions"><button class="button" :disabled="workerPage === 0 || loading" @click="workerPage--; load()">上一凭据页</button><span>第 {{ workerPage + 1 }} 页</span><button class="button" :disabled="workers.length < 20 || workerPage >= 1000 || loading" @click="workerPage++; load()">下一凭据页</button></div>
   </section>

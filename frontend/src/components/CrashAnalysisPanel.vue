@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import CopyableValue from './CopyableValue.vue'
+import TruncatedId from './TruncatedId.vue'
 import { analysisApi, requireCurrentTasks, requireCurrentRuns } from '../api/analysisApi'
 import { ApiError, errorMessage, isAbortError } from '../api/http'
 import type { AnalysisRunDetail, AnalysisTask } from '../types/analysis'
@@ -188,7 +190,7 @@ onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired);
     <div class="analysis-actions"><button class="button" :disabled="loading || writing" @click="load(page)">刷新历史</button><button class="button" :disabled="page === 0 || loading" @click="load(page - 1)">上一页</button><span>任务第 {{ page + 1 }} 页</span><button class="button" :disabled="tasks.length < 20 || page >= 1000 || loading" @click="load(page + 1)">下一页</button></div>
     <div class="analysis-task-list"><button v-for="task in tasks" :key="task.taskId" class="button" :class="{ 'button-primary': task.taskId === selectedId }" @click="select(task.taskId)">{{ states[task.state] }} · {{ new Date(task.createdAt).toLocaleString('zh-CN') }}</button></div>
     <template v-if="selected">
-      <dl class="meta-grid analysis-meta"><div class="meta-item"><dt>状态</dt><dd>{{ states[selected.state] }}</dd></div><div class="meta-item"><dt>分析任务</dt><dd><code>{{ selected.taskId }}</code></dd></div><div class="meta-item"><dt>源码来源</dt><dd>宿主当前工作区</dd></div><div class="meta-item"><dt>模型</dt><dd>沿用宿主设置，实际标识可能未知</dd></div></dl>
+      <dl class="meta-grid analysis-meta"><div class="meta-item"><dt>状态</dt><dd>{{ states[selected.state] }}</dd></div><div class="meta-item"><dt>分析任务</dt><dd class="id-inline-row"><TruncatedId :value="selected.taskId" /><CopyableValue button-only label="分析任务 ID" :value="selected.taskId" /></dd></div><div class="meta-item"><dt>源码来源</dt><dd>宿主当前工作区</dd></div><div class="meta-item"><dt>模型</dt><dd>沿用宿主设置，实际标识可能未知</dd></div></dl>
       <p v-if="selected.blockReason" class="notice">{{ reasons[selected.blockReason] ?? selected.blockReason }}</p>
       <p v-if="selected.contentExpired" class="notice">分析内容已过期，保留任务及摘要。</p>
       <template v-if="selected.state === 'READY' && selected.evidenceSchemaVersion === 3"><p>在当前项目中使用已安装 Skill、已配置平台地址和 Worker 凭据的宿主输入：</p><h4>仅分析</h4><pre class="analysis-code">{{ command }}</pre><h4>明确请求本地修复</h4><pre class="analysis-code">{{ repairCommand }}</pre><p class="muted">无需登记 APK 提交或仓库映射。当前代码无法证明历史版本根因；宿主自行读取当前代码，明确修复时自行修改和验证；Python 管理证据、租约和回传。修改与测试是宿主报告，源码片段仅在提交时核对当前位置。</p></template>
@@ -208,9 +210,9 @@ onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired);
           <h3>{{ item.result.conclusion === 'INSUFFICIENT_EVIDENCE' ? '证据不足' : '根因候选' }}</h3><p class="analysis-text">{{ item.result.summary }}</p>
           <p>宿主 {{ item.result.execution.host ?? '未知' }}（{{ item.result.execution.metadataSource === 'HOST_REPORTED' ? '自报信息' : '来源未知' }}） · 模型 {{ item.result.execution.modelId ?? '未知' }} · Python {{ item.result.execution.toolVersion }}</p>
           <p>输入 {{ item.result.usage.inputTokens ?? '未知' }} · 输出 {{ item.result.usage.outputTokens ?? '未知' }} · 缓存读取 {{ item.result.usage.cacheReadTokens ?? '未知' }} · 费用未知</p>
-          <template v-if="item.result.schemaVersion === 4"><p>宿主直接分析 · Run <code>{{ item.result.runId }}</code> · 当前代码与历史 APK 可能不一致</p><section v-if="item.result.repair" class="analysis-outcome"><h4>本地修改：{{ repairStates[item.result.repair.status] }}</h4><p>来源：宿主报告，Python 不执行或独立验证修改。</p><p>{{ item.result.repair.reason }}</p><ul v-if="item.result.repair.files.length"><li v-for="file in item.result.repair.files" :key="file.path"><code>{{ file.path }}</code><p>{{ file.summary }}</p></li></ul></section><section v-if="item.result.verification" class="analysis-outcome"><h4>验证：{{ verificationStates[item.result.verification.status] }}</h4><p>来源：宿主报告；未独立核验测试或验证后工作区一致性。</p><p>{{ item.result.verification.reason }}</p><div v-for="(check, index) in item.result.verification.commands" :key="index"><pre class="analysis-code">{{ check.command }}</pre><p>退出码 {{ check.exitCode }}</p><p class="analysis-text">{{ check.summary }}</p></div></section><p class="muted">报告保存成功、代码修改完成和验证通过分别判断。</p></template>
+          <template v-if="item.result.schemaVersion === 4"><p>宿主直接分析 · 当前代码与历史 APK 可能不一致</p><section v-if="item.result.repair" class="analysis-outcome"><h4>本地修改：{{ repairStates[item.result.repair.status] }}</h4><p>来源：宿主报告，Python 不执行或独立验证修改。</p><p>{{ item.result.repair.reason }}</p><ul v-if="item.result.repair.files.length"><li v-for="file in item.result.repair.files" :key="file.path"><code>{{ file.path }}</code><p>{{ file.summary }}</p></li></ul></section><section v-if="item.result.verification" class="analysis-outcome"><h4>验证：{{ verificationStates[item.result.verification.status] }}</h4><p>来源：宿主报告；未独立核验测试或验证后工作区一致性。</p><p>{{ item.result.verification.reason }}</p><div v-for="(check, index) in item.result.verification.commands" :key="index"><pre class="analysis-code">{{ check.command }}</pre><p>退出码 {{ check.exitCode }}</p><p class="analysis-text">{{ check.summary }}</p></div></section><p class="muted">报告保存成功、代码修改完成和验证通过分别判断。</p></template>
           <div v-for="(candidate, index) in item.result.candidates" :key="index"><h4>{{ candidate.title }}</h4><p class="analysis-text">{{ candidate.reason }}</p><small>证据：{{ candidate.evidenceRefs.join('、') }}</small></div>
-          <div v-for="(source, index) in item.result.sourceRefs" :key="index"><h4>{{ source.path }}:{{ source.startLine }}–{{ source.endLine }}</h4><p class="muted">片段来源：宿主报告；不证明宿主此前实际读取，明确凭据值已脱敏，行号保留。</p><p v-if="item.result.schemaVersion === 4">提交时当前位置核对：{{ source.currentCheck === 'CURRENT_MATCH' ? '与当前代码相符' : source.currentCheck === 'CURRENT_DIFFERENT' ? '与当前代码不同（可能已修改）' : '无法核验' }}</p><pre class="analysis-code">{{ source.snippet }}</pre><small>片段 SHA-256 {{ source.snippetSha256 }}</small></div>
+          <div v-for="(source, index) in item.result.sourceRefs" :key="index"><h4>{{ source.path }}:{{ source.startLine }}–{{ source.endLine }}</h4><p class="muted">片段来源：宿主报告；不证明宿主此前实际读取，明确凭据值已脱敏，行号保留。</p><p v-if="item.result.schemaVersion === 4">提交时当前位置核对：{{ source.currentCheck === 'CURRENT_MATCH' ? '与当前代码相符' : source.currentCheck === 'CURRENT_DIFFERENT' ? '与当前代码不同（可能已修改）' : '无法核验' }}</p><pre class="analysis-code">{{ source.snippet }}</pre></div>
           <template v-for="(entries, label) in { '未知项': item.result.unknowns, '风险': item.result.risks, '修复建议（未执行）': item.result.fixSuggestions, '验证建议（未执行）': item.result.validationSuggestions }" :key="label"><h4 v-if="entries.length">{{ label }}</h4><ul v-if="entries.length"><li v-for="(entry, index) in entries" :key="index" class="analysis-text">{{ entry }}</li></ul></template>
         </template>
       </article>
@@ -225,9 +227,8 @@ onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired);
 .analysis-panel > .panel-header { padding: 0 0 16px; flex-wrap: wrap; align-items: flex-start; }
 .analysis-panel > .panel-header > div { flex: 1 1 320px; min-width: 0; }
 .analysis-panel > .panel-header > .button { flex-shrink: 0; }
-/* 复用元信息样式，去除默认定义列表缩进并允许长标识换行。 */
+/* 复用元信息样式，分析任务 ID 保持单行省略。 */
 .analysis-meta .meta-item { min-width: 0; }
-.analysis-meta dd code { overflow-wrap: anywhere; }
 .analysis-actions, .analysis-task-list { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
 .analysis-code { background: var(--color-bg, #f7f9fc); padding: 14px; overflow: auto; white-space: pre; border-radius: 8px; }
 .analysis-text { white-space: pre-wrap; overflow-wrap: anywhere; }

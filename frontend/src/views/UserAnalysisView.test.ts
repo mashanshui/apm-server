@@ -241,6 +241,19 @@ describe('用户分析', () => {
     ])
     expect(groups[1].get('summary').text()).toContain('current')
     expect(groups[1].text()).not.toContain('补传事件')
+    // 点击分组标题内的复制图标按钮不折叠 details，且完整复制原值。
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const firstGroup = groups[0].element as HTMLDetailsElement
+    expect(firstGroup.open).toBe(true)
+    expect(groups[0].find('summary .run-id.truncated-id').exists()).toBe(true)
+    await groups[0].get('summary button[aria-label="复制设备 ID"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith(device)
+    expect(firstGroup.open).toBe(true)
+    await groups[0].get('summary button[aria-label="复制启动 ID"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('previous')
+    expect(firstGroup.open).toBe(true)
+    vi.unstubAllGlobals()
   })
   /** 复制与跳转独立，只传递设备摘要。 */
   it('按详情摘要预填设备标识', async () => {

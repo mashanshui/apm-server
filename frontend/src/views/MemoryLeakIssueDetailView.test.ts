@@ -61,6 +61,10 @@ describe('MemoryLeakIssueDetailView', () => {
     const link = wrapper.findAllComponents(RouterLinkStub).find(item => item.text() === '查看独立报告')
     expect(link?.props('to')).toEqual(expect.objectContaining({ name: 'memory-leak-report-detail', params: { appId: 'app-1', eventId: 'event-1' },
       query: expect.objectContaining({ reportPage: '2', issueSignature: 'sig-a', page: '3' }) }))
+    expect(wrapper.find('.issue-signature .truncated-id').text()).toBe('sig-a')
+    expect(wrapper.find('.issue-signature .copy-icon-button').exists()).toBe(true)
+    expect(wrapper.find('.evidence > p > code').exists()).toBe(false)
+    expect(wrapper.get('#memory-panel-path .report-path-body').text()).not.toContain('Signature：')
   })
 
   it('默认选样后返回第 3 页保留原设备，来源参数不重复携带设备', async () => {
@@ -96,7 +100,9 @@ describe('MemoryLeakIssueDetailView', () => {
     expect(api.report).toHaveBeenCalledTimes(1)
     expect(api.report.mock.invocationCallOrder[0]).toBeLessThan(api.reports.mock.invocationCallOrder[0])
     expect(api.reports.mock.calls[0][2].keyword).toBeUndefined()
-    expect(view.get('.evidence').text()).toContain('pinned')
+    const standalone = view.findAllComponents(RouterLinkStub).find(item => item.text() === '查看独立报告')
+    expect(standalone?.props('to')).toEqual(expect.objectContaining({ params: { appId: 'app-1', eventId: 'pinned' } }))
+    expect(view.find('.evidence > p > code').exists()).toBe(false)
     expect(api.reports).toHaveBeenCalledTimes(1)
   })
   it('固定样本切换到同组报告时不恢复冲突关键词，返回时保留原入口', async () => {
@@ -185,7 +191,8 @@ describe('MemoryLeakIssueDetailView', () => {
       .mockRejectedValueOnce(new ApiError({status:404,code:'APP_NOT_FOUND',message:'失权'}))
     await view.findAll('.report-row')[1].trigger('click')
     await flushPromises()
-    expect(view.get('.evidence').text()).toContain('one')
+    const standalone = view.findAllComponents(RouterLinkStub).find(item => item.text() === '查看独立报告')
+    expect(standalone?.props('to')).toEqual(expect.objectContaining({ params: { appId: 'app-1', eventId: 'one' } }))
     expect(view.text()).toContain('报告超限')
     await view.get('.evidence .error-state button').trigger('click')
     await flushPromises()
@@ -208,7 +215,8 @@ describe('MemoryLeakIssueDetailView', () => {
     finish({eventId:'two',paths:[{signature:'sig-a',leakReason:'Fragment Leak',path:[]}]})
     await flushPromises()
     expect(view.find('.comparison').exists()).toBe(false)
-    expect(view.get('.evidence').text()).toContain('one')
+    const standalone = view.findAllComponents(RouterLinkStub).find(item => item.text() === '查看独立报告')
+    expect(standalone?.props('to')).toEqual(expect.objectContaining({ params: { appId: 'app-1', eventId: 'one' } }))
     expect(view.text()).toContain('第 1 / 2 页')
   })
   /** 筛选无结果或摘要缺少路径时，不提供没有正文的折叠入口。 */
@@ -249,5 +257,33 @@ describe('MemoryLeakIssueDetailView', () => {
     await flushPromises()
     await wrapper.get('[aria-label="关联报告"] .pagination-actions button').trigger('click')
     expect(router.push).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ reportPage: '3' }) }))
+  })
+
+  it('多签名且历史堆重分析时隐藏当前问题签名，仅对其他路径展示单行省略签名与复制图标', async () => {
+    api.report.mockResolvedValue({
+      eventId: 'event-1',
+      occurredAt: '2026-01-01T12:00:00Z',
+      receivedAt: '2026-01-01T12:01:00Z',
+      packageName: 'com.example',
+      anonymousDeviceId: null,
+      sessionId: null,
+      processId: null,
+      dumpReason: 'reanalysis',
+      paths: [
+        { signature: 'sig-b', gcRoot: 'Static', leakReason: 'Activity Leak', path: [{ reference: 'com.example.Other', referenceType: 'instance' }] },
+        { signature: 'sig-a', gcRoot: 'Thread', leakReason: 'Fragment Leak', path: [{ reference: 'com.example.Widget', referenceType: 'instance' }] },
+      ],
+      report: {},
+    })
+    const wrapper = render()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('历史堆重分析')
+    const pathPanels = wrapper.findAll('#memory-panel-path .report-path')
+    expect(pathPanels).toHaveLength(2)
+    expect(pathPanels[0].attributes('open')).toBeDefined()
+    expect(pathPanels[0].get('.report-path-body').text()).not.toContain('Signature：')
+    expect(pathPanels[1].get('.path-signature-row .truncated-id').text()).toBe('sig-b')
+    expect(pathPanels[1].find('.path-signature-row .copy-icon-button').exists()).toBe(true)
   })
 })

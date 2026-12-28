@@ -146,6 +146,8 @@ it('断线、覆盖提示、独立重试和样本链接保留双侧日期',async
   expect(page.text()).toContain('最近 A')
   expect(page.text()).toContain('2 组、7 次异常不可跨版本')
   expect(page.text()).toContain('样本过期')
+  expect(page.find('.basis-id.truncated-id').text()).toBe('a'.repeat(64))
+  expect(page.find('.basis-build-id.truncated-id').text()).toBe('build')
   const links=page.findAllComponents(RouterLinkStub).map(l=>l.props('to'))
   expect(page.text()).toContain('处理中')
   expect(page.text()).toContain('小林')

@@ -15,6 +15,7 @@ describe('EventTable', () => {
       },
     })
     expect(wrapper.text()).toContain('游标已失效，请重新查询')
+    expect(wrapper.findAll('.report-row .truncated-id').map((item) => item.text())).toEqual(['d1', 'build-1'])
     expect(wrapper.get('.pagination-actions button').attributes('disabled')).toBeDefined()
     await wrapper.get('.pagination-actions button').trigger('click')
     expect(wrapper.emitted('next')).toBeUndefined()

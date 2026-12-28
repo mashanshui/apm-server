@@ -5,6 +5,7 @@ import { memoryLeakApi } from '../api/memoryLeakApi'
 import type { MemoryLeakReportDetail } from '../types/memoryLeak'
 import { readMemorySource, saveMemorySource } from '../utils/memorySource'
 import CopyableValue from '../components/CopyableValue.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import MemoryTimelineButton from '../components/MemoryTimelineButton.vue'
 import { isTrackedMemoryLeakReason, memoryReason } from '../utils/memoryLeakReport'
 import MemoryReportContent from '../components/MemoryReportContent.vue'
@@ -308,7 +309,7 @@ onBeforeUnmount(clearAll)
     <template v-else>
     <p v-if="source.deviceExpired" role="status" class="warning-state">原设备筛选已失效，返回后请重新选择设备。</p>
     <div class="breadcrumb"><RouterLink :to="backToList">{{ backLabel }}</RouterLink><span class="breadcrumb-separator">/</span><span>问题详情</span></div>
-    <header class="page-header"><div><h1 :title="issue?.leakClass || ''">{{ issue?.leakClass?.split('.').pop() || '内存泄漏问题详情' }}</h1><p v-if="issue?.leakClass?.includes('.')" class="full-class-name"><code>{{ issue.leakClass }}</code></p><p class="subtitle">SDK 报告的疑似问题 <span v-if="issue?.leakReason">· {{ issue.leakReason }}</span></p><p class="issue-signature"><code>{{ signature }}</code><CopyableValue button-only show-label label="签名" :value="signature" /></p></div><RouterLink class="button" :to="backToList">返回{{ backLabel }}</RouterLink></header>
+    <header class="page-header"><div class="issue-header-main"><h1 :title="issue?.leakClass || ''">{{ issue?.leakClass?.split('.').pop() || '内存泄漏问题详情' }}</h1><p v-if="issue?.leakClass?.includes('.')" class="full-class-name"><code>{{ issue.leakClass }}</code></p><p class="subtitle">SDK 报告的疑似问题 <span v-if="issue?.leakReason">· {{ issue.leakReason }}</span></p><p class="issue-signature id-inline-row"><TruncatedId :value="signature" /><CopyableValue button-only label="签名" :value="signature" /></p></div><RouterLink class="button" :to="backToList">返回{{ backLabel }}</RouterLink></header>
     <section class="issue-region" aria-label="问题摘要">
       <StatusMessage v-if="summary.error.value" kind="error" :message="summary.error.value" @retry="loadSummary" />
       <StatusMessage v-else-if="summary.loading.value" kind="loading" message="正在加载问题摘要…" />
@@ -373,7 +374,6 @@ onBeforeUnmount(clearAll)
             <MemoryTimelineButton :app-id="appId" :anchor="current.data.value.occurredAt" :device="current.data.value.anonymousDeviceId"
               :process="current.data.value.processId" :historical="historical" />
           </header>
-          <p><code>{{ selected }}</code></p>
           <StatusMessage v-if="other.error.value" kind="error" :message="other.error.value" @retry="readReport(alternative,true)" />
           <p v-if="other.loading.value">正在加载对比报告…</p>
           <MemoryComparison v-if="other.data.value" :key="alternative" :current="current.data.value" :other="other.data.value" :signature="signature" />
@@ -396,9 +396,9 @@ onBeforeUnmount(clearAll)
 .sample-title strong { flex-basis:100%; }
 .issue-stats .stat-card { padding:12px 16px; min-height:0; }
 .full-class-name { margin: 6px 0; color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
-.issue-signature { margin:6px 0; }
+.issue-header-main { min-width: 0; flex: 1 1 auto; }
 .page-header h1 { overflow-wrap:anywhere; }
-.issue-signature { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; color: #65758a; }
+.issue-signature { margin: 6px 0; color: #65758a; }
 .issue-root { color: #53677e; font-size: 13px; }
 .issue-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .issue-stat-text { margin-top: 12px; overflow-wrap: anywhere; font-size: 15px; color: #273b54; }

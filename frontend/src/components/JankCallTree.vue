@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import CopyableValue from './CopyableValue.vue'
 import type { JankCallTreeNode as Node } from '../types/jank'
-import { callTreeLabel, copyEvidence, formatNanoseconds } from '../utils/jankEvidence'
+import { callTreeLabel, formatNanoseconds } from '../utils/jankEvidence'
 
 /** 单事件原始树。 */
 const props = defineProps<{ nodes: Node[]; covered?: number }>()
@@ -80,10 +81,6 @@ const rows = computed(() => {
   visit(props.nodes, [])
   return result
 })
-/** 复制方法或完整路径。 */
-async function copy(text: string) {
-  message.value = await copyEvidence(text)
-}
 /** 折叠并清除筛选。 */
 function collapse() {
   search.value = ''
@@ -137,8 +134,28 @@ function collapse() {
         {{ ratio === null ? '—' : ratio.toFixed(1) + '%' }}
         <i v-if="ratio !== null" :style="{ width: Math.min(100, ratio) + '%' }"
       /></span>
-      <button class="link-button" @click="copy(callTreeLabel(node))">复制方法</button>
-      <button class="link-button" @click="copy(path.join(' → '))">复制路径</button>
+      <CopyableValue
+        button-only
+        show-label
+        variant="link"
+        label="方法"
+        button-text="复制方法"
+        :value="callTreeLabel(node)"
+        :show-fallback="false"
+        @copied="message = '已复制'"
+        @failed="message = '复制失败，请手动复制'"
+      />
+      <CopyableValue
+        button-only
+        show-label
+        variant="link"
+        label="路径"
+        button-text="复制路径"
+        :value="path.join(' → ')"
+        :show-fallback="false"
+        @copied="message = '已复制'"
+        @failed="message = '复制失败，请手动复制'"
+      />
       <button class="link-button" @click="emit('locate', node.stackIds ?? [])">定位</button>
     </div>
   </template>

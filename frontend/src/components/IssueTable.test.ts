@@ -26,6 +26,8 @@ describe('IssueTable', () => {
     const wrapper = mount(IssueTable, { props: { result, paging: { ...paging, page: 2 } } })
     await wrapper.get('.link-button').trigger('click')
     expect(wrapper.emitted('open')?.[0]?.[0]).toEqual(issue)
+    expect(wrapper.get('.link-button.fingerprint').attributes('title')).toBeUndefined()
+    expect(wrapper.find('.fingerprint-row .copy-icon-button').exists()).toBe(true)
     expect(wrapper.text()).toContain('3（30%）')
     expect(wrapper.text()).toContain('2（66.67%）')
     expect(wrapper.get('[aria-sort="descending"]').text()).toContain('最近上报')

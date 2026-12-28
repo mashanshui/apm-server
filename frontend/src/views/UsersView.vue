@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
+import CopyableValue from '../components/CopyableValue.vue'
 import ManagementList from '../components/ManagementList.vue'
 import { platformUserApi as api } from '../api/platformUserApi'
 import { errorMessage } from '../api/http'
@@ -32,8 +33,6 @@ const error = ref('')
 const saving = ref(false)
 /** 一次性结果。 */
 const success = ref(false)
-/** 剪贴板反馈。 */
-const copied = ref(false)
 /** 当前写入请求。 */
 let pending: AbortController | undefined
 
@@ -42,7 +41,7 @@ function close() {
   pending?.abort()
   password.value = email.value = name.value = error.value = ''
   action.value = target.value = undefined
-  saving.value = success.value = copied.value = false
+  saving.value = success.value = false
 }
 
 /** 自己重置密码时，复制结束后立即触发标准会话过期处理。 */
@@ -62,16 +61,18 @@ function open(mode: keyof typeof titles, row?: PlatformUser) {
   name.value = row?.displayName ?? ''
 }
 
-/** 仅复制本次已提交的密码。 */
-async function copy() {
-  /** 防止剪贴板迟到反馈。 */
-  const ticket = pending
-  try {
-    await navigator.clipboard.writeText(password.value)
-    if (!ticket?.signal.aborted) copied.value = true
-  } catch {
-    if (!ticket?.signal.aborted) error.value = '复制失败，请手动复制上方密码'
-  }
+/**
+ * 密码复制成功时清理旧的复制错误提示。
+ */
+function handlePasswordCopied(): void {
+  error.value = ''
+}
+
+/**
+ * 密码剪贴板写入失败时提示手动复制上方明文。
+ */
+function handlePasswordCopyFailed(): void {
+  error.value = '复制失败，请手动复制上方密码'
 }
 
 /** 校验后提交，失败允许原地重试。 */
@@ -181,7 +182,18 @@ onBeforeUnmount(close)
           <p v-if="error" class="field-error" role="alert">{{ error }}</p>
           <div class="directory-buttons">
             <button type="button" class="button" :disabled="saving" @click="dismiss">{{ success ? '关闭' : '取消' }}</button>
-            <button v-if="success" type="button" class="button button-primary" @click="copy">{{ copied ? '已复制' : '复制密码' }}</button>
+            <CopyableValue
+              v-if="success"
+              button-only
+              show-label
+              variant="primary"
+              label="密码"
+              button-text="复制密码"
+              :value="password"
+              :show-fallback="false"
+              @copied="handlePasswordCopied"
+              @failed="handlePasswordCopyFailed"
+            />
             <button v-else class="button" :class="action === 'disable' ? 'button-danger' : 'button-primary'" :disabled="saving">
               {{ saving ? '提交中…' : '确认' }}
             </button>

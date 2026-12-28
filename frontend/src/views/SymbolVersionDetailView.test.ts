@@ -272,7 +272,7 @@ describe('SymbolVersionDetailView', () => {
     expect(mockedSymbolApi.versionProgress).toHaveBeenCalledTimes(3)
   })
 
-  /** SO 标签页支持紧凑能力徽章、截断复制完整 ELF Build ID、展开详情与条件删除。 */
+  /** SO 标签页支持紧凑能力徽章、单行省略与复制完整 ELF Build ID、展开详情与条件删除。 */
   it('switches to SO tab, copies full ELF Build ID, expands details and deletes conditionally', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -284,22 +284,43 @@ describe('SymbolVersionDetailView', () => {
     await wrapper.get('#version-tab-NATIVE_SO').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('libnativelib.so')
-    expect(wrapper.text()).toContain('fd30b7a5...c305bd')
+    expect(wrapper.get('.symbol-elf-short.truncated-id').text()).toBe(soItem.elfBuildId)
+    expect(wrapper.get('.symbol-elf-short.truncated-id').attributes('title')).toBeUndefined()
     expect(wrapper.findAll('.cap-chip.present').map(item => item.text())).toEqual(['函数', '调试'])
 
-    await wrapper.get('.symbol-copy-btn').trigger('click')
+    const copyButton = wrapper.get('.symbol-copy-btn button.copy-icon-button')
+    await copyButton.trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith(soItem.elfBuildId)
-    expect(wrapper.get('.symbol-copy-btn').text()).toBe('已复制')
+    expect(copyButton.classes()).toContain('is-copied')
 
     await wrapper.get('.symbol-inline-actions .link-button').trigger('click')
     expect(wrapper.text()).toContain(soItem.sha256)
     expect(wrapper.text()).toContain(soItem.elfBuildId)
+    expect(wrapper.findAll('.symbol-expanded-dl .truncated-id')).toHaveLength(2)
+    expect(wrapper.findAll('.symbol-expanded-dl .copy-icon-button')).toHaveLength(2)
 
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     await wrapper.get('.symbol-delete').trigger('click')
     await flushPromises()
     expect(mockedSymbolApi.remove).toHaveBeenCalledWith('app-1', 'so-1', 1, expect.any(AbortSignal))
+  })
+
+  /** 剪贴板不可用时自动展开详情抽屉并提供可手动复制的完整 ELF Build ID。 */
+  it('expands details drawer as manual copy fallback when clipboard fails', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+
+    const wrapper = mountDetail()
+    await flushPromises()
+    await wrapper.get('#version-tab-NATIVE_SO').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('.symbol-copy-btn button.copy-icon-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.symbol-detail-drawer-row').exists()).toBe(true)
+    expect(wrapper.get('.symbol-fallback-code').text()).toBe(soItem.elfBuildId)
+    expect(wrapper.text()).toContain('剪贴板不可用，请手动复制上方完整标识')
   })
 
   /** 缺少有效 appVersion 参数时提示并返回总览，不发无效请求。 */

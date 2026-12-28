@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import CopyableValue from './CopyableValue.vue'
 import type { JankCallTreeNode } from '../types/jank'
 import {
-  copyEvidence,
   buildFlameLayout,
   formatNanoseconds,
   MAX_FLAME_NODES,
@@ -37,17 +37,11 @@ function enlarge(rect: FlameRect) {
   // 放大后原矩形的相对编号已失效，选中重算后的根。
   selected.value = rectangles.value[0] ?? null
 }
-/** 复制当前路径。 */
-async function copy(rect: FlameRect) {
-  feedback.value = await copyEvidence(
-    path(rect)
-      .map((r) => r.label)
-      .join(' → '),
-  )
-}
 const maxDepth = computed(() => rectangles.value.reduce((max, item) => Math.max(max, item.depth), 0))
 const height = computed(() => (maxDepth.value + 1) * rowHeight + 8)
 const selected = ref<FlameRect | null>(null)
+/** 当前选中节点的完整路径文本。 */
+const selectedPath = computed(() => (selected.value ? path(selected.value).map((r) => r.label).join(' → ') : ''))
 /** 不把未知归属标为业务。 */
 function color(rect: FlameRect) {
   if (search.value && rect.label.toLowerCase().includes(search.value.toLowerCase())) return '#c86614'
@@ -118,12 +112,18 @@ function reset() {
       </svg>
     </div>
     <div v-if="selected" class="flame-selection">
-      <strong>{{
-        path(selected)
-          .map((r) => r.label)
-          .join(' → ')
-      }}</strong>
-      <button class="link-button" @click="copy(selected)">复制路径</button>
+      <strong>{{ selectedPath }}</strong>
+      <CopyableValue
+        button-only
+        show-label
+        variant="link"
+        label="路径"
+        button-text="复制路径"
+        :value="selectedPath"
+        :show-fallback="false"
+        @copied="feedback = '已复制'"
+        @failed="feedback = '复制失败，请手动复制'"
+      />
       <button class="link-button" @click="emit('locate', selected.node.stackIds ?? [])">定位</button
       ><span>采样估算 {{ formatNanoseconds(selected.estimatedDurationNs) }}</span
       ><span>未归属采样估算 {{ formatNanoseconds(selected.estimatedUnattributedDurationNs) }}</span>

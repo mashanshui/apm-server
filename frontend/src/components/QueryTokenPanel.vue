@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import CopyableValue from './CopyableValue.vue'
 import { queryTokenApi } from '../api/queryTokenApi'
 import { ApiError, errorMessage, isAbortError } from '../api/http'
 import type { QueryTokenCreated, QueryTokenMetadata } from '../types/queryToken'
@@ -146,17 +147,21 @@ function closeCreated() {
   copyError.value = null
 }
 
-/** 复制本次创建结果，失败时保留手动选择方式。 */
-async function copyCreated() {
+/**
+ * 复制 Token 成功后展示状态提示。
+ */
+function handleTokenCopied(): void {
   if (!created.value) return
-  const currentGeneration = generation
-  const currentToken = created.value.token
-  try {
-    await navigator.clipboard.writeText(currentToken)
-    if (currentGeneration === generation && created.value?.token === currentToken) copied.value = true
-  } catch {
-    if (currentGeneration === generation) copyError.value = '复制失败，请手动选择 Token'
-  }
+  copyError.value = null
+  copied.value = true
+}
+
+/**
+ * 复制 Token 失败时保留页面上的纯文本 Token 供手动选择。
+ */
+function handleTokenCopyFailed(): void {
+  copied.value = false
+  copyError.value = '复制失败，请手动选择 Token'
 }
 
 /** 只在二次确认后撤销指定应用的指定 Token。 */
@@ -198,7 +203,7 @@ function displayTime(value: string) { return new Date(value).toLocaleString('zh-
     <div v-if="created" class="query-token-result" role="status">
       <p>请立即复制并妥善保存。关闭后无法再次查看完整 Token。</p>
       <code class="query-token-secret">{{ created.token }}</code>
-      <div class="query-token-actions"><button class="button button-primary" type="button" @click="copyCreated">复制 Token</button><button class="button" type="button" @click="closeCreated">关闭结果</button></div>
+      <div class="query-token-actions"><CopyableValue button-only show-label variant="primary" label="Token" button-text="复制 Token" :value="created.token" :show-fallback="false" @copied="handleTokenCopied" @failed="handleTokenCopyFailed" /><button class="button" type="button" @click="closeCreated">关闭结果</button></div>
       <p v-if="copied" class="notice notice-success">已复制。</p><p v-if="copyError" class="field-error" role="alert">{{ copyError }}</p>
     </div>
     <div class="query-token-list">

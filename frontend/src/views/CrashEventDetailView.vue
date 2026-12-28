@@ -4,6 +4,7 @@ import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
 import type { IssueKey } from '../types/issueTracking'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
 import CopyableValue from '../components/CopyableValue.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import CrashReports from '../components/CrashReports.vue'
@@ -233,13 +234,17 @@ onBeforeUnmount(() => {
     <template v-else>
       <header class="issue-heading">
         <h1>问题详情</h1>
-        <code>{{ fingerprint }}</code>
-        <CopyableValue button-only label="指纹" :value="fingerprint" />
-        <RouterLink v-if="versionBack" class="button" :to="versionBack">返回版本分析</RouterLink>
-        <AnalysisReturn v-else :app-id="appId">
-          <RouterLink v-if="origin && !origin.paging" class="button" :to="overviewTarget">返回概述</RouterLink>
-          <RouterLink v-else class="button" :to="listTarget">返回问题列表</RouterLink>
-        </AnalysisReturn>
+        <div class="issue-heading-id-wrap">
+          <TruncatedId :value="fingerprint" class="issue-heading-id" />
+          <CopyableValue button-only label="指纹" :value="fingerprint" />
+        </div>
+        <div class="issue-heading-actions">
+          <RouterLink v-if="versionBack" class="button" :to="versionBack">返回版本分析</RouterLink>
+          <AnalysisReturn v-else :app-id="appId">
+            <RouterLink v-if="origin && !origin.paging" class="button" :to="overviewTarget">返回概述</RouterLink>
+            <RouterLink v-else class="button" :to="listTarget">返回问题列表</RouterLink>
+          </AnalysisReturn>
+        </div>
       </header>
       <details v-if="fingerprint" class="issue-filter">
         <summary>筛选上报（本地，结束不含）　{{ formatDateTime(filters.from) }} — {{ formatDateTime(filters.to) }}</summary>
@@ -279,28 +284,31 @@ onBeforeUnmount(() => {
               <h2>错误详情 · {{ formatDateTime(event.occurredAt) }} · {{ event.appVersion }} · {{ event.exceptionType || event.crashKind }}
                 <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</span>
               </h2>
-              <p>App {{ event.appId }} · 包名 {{ event.packageName }}</p>
+              <p>包名 {{ event.packageName }}</p>
               <dl class="meta-grid">
                 <div class="meta-item"><dt>发生时间</dt><dd>{{ formatDateTime(event.occurredAt) }}</dd></div>
                 <div class="meta-item"><dt>接收时间</dt><dd>{{ formatDateTime(event.receivedAt) }}</dd></div>
                 <div class="meta-item"><dt>崩溃类型</dt><dd>{{ event.crashKind === 'native' ? 'Native' : 'JVM' }}</dd></div>
                 <div class="meta-item"><dt>异常类型</dt><dd>{{ event.exceptionType || '未知异常' }}</dd></div>
                 <div class="meta-item"><dt>应用版本</dt><dd>{{ event.appVersion }}（{{ event.versionCode ?? '—' }}）</dd></div>
-                <div class="meta-item"><dt>构建</dt><dd>{{ event.buildId || '—' }}</dd></div>
+                <div class="meta-item"><dt>构建</dt><dd class="id-inline-row"><TruncatedId :value="event.buildId" /></dd></div>
                 <div class="meta-item"><dt>渠道 / 环境</dt><dd>{{ event.channel || '—' }} / {{ event.environment || '—' }}</dd></div>
                 <div class="meta-item"><dt>Android / 设备</dt><dd>{{ event.osVersion || '—' }} / {{ event.deviceModel || '—' }}</dd></div>
                 <div class="meta-item"><dt>网络类型</dt><dd>{{ event.networkType || '—' }}</dd></div>
-                <div class="meta-item"><dt>指纹</dt><dd>{{ event.fingerprint }}</dd></div>
-                <div class="meta-item"><dt>事件 ID</dt><dd>{{ eventId }} <CopyableValue button-only label="事件 ID" :value="eventId" /></dd></div>
+                <div class="meta-item"><dt>事件 ID</dt><dd class="id-inline-row"><TruncatedId :value="eventId" /><CopyableValue button-only label="事件 ID" :value="eventId" /></dd></div>
                 <div class="meta-item"><dt>指纹版本</dt><dd>{{ event.fingerprintVersion || '—' }}</dd></div>
                 <template v-if="event.crashKind === 'jvm'">
                   <div class="meta-item"><dt>符号表版本</dt><dd>{{ event.symbolFileRevision ? `revision ${event.symbolFileRevision}` : '—' }}</dd></div>
-                  <div class="meta-item"><dt>实际符号表 ID</dt><dd>{{ event.symbolFileId ?? '—' }}</dd></div>
-                  <div class="meta-item"><dt>实际 SHA-256</dt><dd>{{ event.symbolFileSha256 ?? '—' }}</dd></div>
                   <div class="meta-item"><dt>处理时间</dt><dd>{{ event.processedAt ? formatDateTime(event.processedAt) : '—' }}</dd></div>
                   <div class="meta-item"><dt>处理原因</dt><dd>{{ symbolicationReason(event.symbolicationReason) }}</dd></div>
                 </template>
-                <div class="meta-item"><dt>归组</dt><dd>{{ event.groupingKind === 'temporary' ? `临时问题 · ${event.buildId}` : '正式问题' }}</dd></div>
+                <div class="meta-item">
+                  <dt>归组</dt>
+                  <dd v-if="event.groupingKind === 'temporary'" class="id-inline-row">
+                    <TruncatedId as="span" :mono="false" :value="`临时问题 · ${event.buildId}`" />
+                  </dd>
+                  <dd v-else>正式问题</dd>
+                </div>
               </dl>
               <EventIdentityFields :app-id="appId" :occurred-at="event.occurredAt"
                 :anonymous-device-id="event.anonymousDeviceId"
@@ -335,9 +343,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.issue-heading { display: flex; align-items: center; gap: 16px; }
-.issue-heading h1, .issue-heading .button { flex-shrink: 0; margin: 0; }
-.issue-heading code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
+.issue-heading { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.issue-heading h1, .issue-heading-actions { flex-shrink: 0; margin: 0; }
+.issue-heading-id-wrap { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.issue-heading-id { flex: 0 1 auto; min-width: 0; font-size: 13px; color: var(--muted); }
+.issue-heading-actions { margin-left: auto; }
 .issue-filter { margin: 8px 0 16px; font-size: 13px; color: var(--muted-strong); }
 .issue-filter summary { cursor: pointer; width: fit-content; padding: 4px 0; }
 .crash-workspace {
@@ -352,10 +362,12 @@ onBeforeUnmount(() => {
 .crash-pane h2 { border-left: 4px solid var(--primary); padding-left: 9px; }
 .crash-pane > .detail-card :deep(.meta-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
 .crash-pane > .detail-card :deep(.meta-item) {
-  display: flex; gap: 10px; background: transparent; padding: 0; border: 0; line-height: 1.6;
+  display: flex; align-items: center; gap: 10px; background: transparent; padding: 0; border: 0; line-height: 1.6; min-width: 0;
 }
 .crash-pane > .detail-card :deep(dt) { color: var(--muted); white-space: nowrap; font-size: 13px; font-weight: 400; margin: 0; }
-.crash-pane > .detail-card :deep(dd) { min-width: 0; max-width: none; font-size: 13px; overflow-wrap: anywhere; }
+.crash-pane > .detail-card :deep(dd) { min-width: 0; flex: 1 1 auto; max-width: none; font-size: 13px; overflow-wrap: anywhere; }
+.crash-pane > .detail-card :deep(dd.id-inline-row),
+.crash-pane > .detail-card :deep(dd.identity-value) { overflow-wrap: normal; }
 .crash-pane :deep(.identity-link) { min-width: 0; }
 .crash-pane :deep(.detail-tabs button) { padding: 0 10px; }
 .crash-pane :deep(.detail-tab-panel) { min-width: 0; overflow: auto; }

@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import CopyableValue from '../components/CopyableValue.vue'
 import StatusMessage from '../components/StatusMessage.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import { ApiError, errorMessage } from '../api/http'
 import { symbolApi } from '../api/symbolApi'
 import { useAppStore } from '../stores/apps'
@@ -213,7 +215,13 @@ onBeforeUnmount(() => {
                 <td>
                   <span class="symbol-badge symbol-badge-warning">未登记版本</span>
                 </td>
-                <td><code class="symbol-build">{{ item.buildId ?? '—' }}</code></td>
+                <td>
+                  <div v-if="item.buildId" class="id-inline-row">
+                    <TruncatedId :value="item.buildId" class="symbol-build" />
+                    <CopyableValue button-only label="构建标识" :value="item.buildId" />
+                  </div>
+                  <span v-else class="symbol-secondary">—</span>
+                </td>
                 <td>
                   <strong class="symbol-filename">{{ item.originalFilename }}</strong>
                   <span class="symbol-meta-line">
@@ -237,7 +245,13 @@ onBeforeUnmount(() => {
               <tr v-if="expandedIds.has(item.symbolId)" class="symbol-detail-drawer-row">
                 <td colspan="5">
                   <dl class="symbol-expanded-dl">
-                    <div><dt>SHA-256</dt><dd><code>{{ item.sha256 }}</code></dd></div>
+                    <div>
+                      <dt>SHA-256</dt>
+                      <dd class="id-inline-row">
+                        <TruncatedId :value="item.sha256" />
+                        <CopyableValue button-only label="SHA-256" :value="item.sha256" />
+                      </dd>
+                    </div>
                     <div><dt>文件修订号 / 上传来源</dt><dd>修订号 {{ item.revision }} · {{ formatSymbolUploadSource(item) }}</dd></div>
                   </dl>
                 </td>
@@ -286,8 +300,10 @@ onBeforeUnmount(() => {
 .symbol-delete:hover { color: #ce4451; }
 .symbol-detail-drawer-row td { background: #f8fafd; padding: 12px 20px; }
 .symbol-expanded-dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
+.symbol-expanded-dl > div { min-width: 0; }
 .symbol-expanded-dl dt { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-.symbol-expanded-dl dd { margin: 0; font-size: 11px; overflow-wrap: anywhere; }
+.symbol-expanded-dl dd { margin: 0; min-width: 0; font-size: 11px; overflow-wrap: anywhere; }
+.symbol-expanded-dl dd.id-inline-row { overflow-wrap: normal; }
 .symbol-list-footer { padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .symbol-empty { padding: 44px 24px; }
 .symbol-empty h3 { color: var(--muted-strong); font-size: 14px; margin: 0 0 8px; }

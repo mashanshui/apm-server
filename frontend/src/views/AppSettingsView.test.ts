@@ -104,11 +104,15 @@ describe('AppSettingsView', () => {
 
     expect(mockedAppApi.getIngestCredential).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('com.example.mobile')
+    expect(wrapper.get('.settings-id-dd .truncated-id').text()).toBe('mobile-apm')
+    await wrapper.get('.settings-id-dd button.copy-icon-button').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('mobile-apm')
     await wrapper.get('.credential-panel button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('apm_ak_secret')
     expect(JSON.stringify(getActivePinia()?.state.value)).not.toContain('apm_ak_secret')
 
+    expect(wrapper.find('.credential-panel .button-primary svg.copy-icon-svg').exists()).toBe(true)
     await wrapper.get('.credential-panel .button-primary').trigger('click')
     expect(writeText).toHaveBeenCalledWith('apm_ak_secret')
     await wrapper.get('.credential-panel button').trigger('click')

@@ -153,6 +153,14 @@ describe('CrashEventDetailView', () => {
 
     expect(wrapper.text()).toContain('com.example.RealClass.realMethod')
     expect(wrapper.text()).toContain('revision 2')
+    expect(wrapper.text()).not.toContain('App app-1')
+    expect(wrapper.text()).not.toContain('实际符号表 ID')
+    expect(wrapper.text()).not.toContain('实际 SHA-256')
+    expect(wrapper.text()).not.toContain('symbol-1')
+    expect(wrapper.text()).not.toContain('a'.repeat(64))
+    expect(wrapper.findAll('.meta-item dt').map(item => item.text())).not.toContain('指纹')
+    expect(wrapper.find('.issue-heading .truncated-id').text()).toBe('fingerprint')
+    expect(wrapper.find('.issue-heading .copy-icon-button').exists()).toBe(true)
     expect(wrapper.find('.segmented-control').exists()).toBe(false)
     expect(wrapper.find('.raw-stack').exists()).toBe(false)
     expect(wrapper.find('.analysis-stub').exists()).toBe(true)
@@ -298,7 +306,7 @@ describe('CrashEventDetailView', () => {
     let completeOld!: (value: ReturnType<typeof eventResponse>) => void
     mockedCrashApi.event.mockImplementationOnce(() => new Promise(resolve => { completeOld = resolve }))
     mockedCrashApi.event.mockResolvedValueOnce(eventResponse({
-      appId: 'app-2', eventId: 'event-2',
+      appId: 'app-2', eventId: 'event-2', packageName: 'com.example.app2',
       diagnostics: { coreTruncation: { truncated: true, reason: 'size_limit' } },
     }))
     const wrapper = mount(CrashEventDetailView, { global: { stubs: {
@@ -308,12 +316,14 @@ describe('CrashEventDetailView', () => {
     routeMock.params.eventId = 'event-2'
     routeMock.fullPath = '/apps/app-2/crashes/events/event-2'
     await flushPromises()
-    expect(wrapper.text()).toContain('App app-2')
+    expect(wrapper.text()).toContain('包名 com.example.app2')
+    expect(wrapper.text()).not.toContain('App app-2')
     expect(wrapper.text()).toContain('主异常在设备端因大小限制被裁剪')
     completeOld(eventResponse())
     await flushPromises()
-    expect(wrapper.text()).toContain('App app-2')
-    expect(wrapper.text()).not.toContain('App app-1')
+    expect(wrapper.text()).toContain('包名 com.example.app2')
+    expect(wrapper.text()).not.toContain('com.example.app ')
+    expect(wrapper.text()).not.toContain('event-1')
     wrapper.unmount()
   })
 

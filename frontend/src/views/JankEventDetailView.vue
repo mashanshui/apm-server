@@ -15,6 +15,7 @@ import { createJankQueryRegion } from '../composables/useJankQuery'
 import type { JankEventDetailResponse } from '../types/jank'
 import { formatDateTime } from '../utils/format'
 import CopyableValue from '../components/CopyableValue.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import { coverage, formatNanoseconds } from '../utils/jankEvidence'
 import { issueOrder, jankFiltersToQuery, parseJankFilters } from '../utils/jankQuery'
 
@@ -178,10 +179,12 @@ onBeforeUnmount(() => {
           :aria-pressed="row.eventId === eventId"
           @click="select(row.eventId)"
         >
-          <strong>{{ formatDateTime(row.occurredAt) }}</strong> · {{ row.exactMessageDurationMs ?? '—' }} ms<br />
-          {{ row.deviceModel }} · Android {{ row.osVersion }}<br />{{ row.appVersion }}（{{
-            row.versionCode ?? '—'
-          }}） · {{ row.buildId }}
+          <strong>{{ formatDateTime(row.occurredAt) }}</strong> · {{ row.exactMessageDurationMs ?? '—' }} ms
+          <span class="report-meta">{{ row.deviceModel }} · Android {{ row.osVersion }}</span>
+          <span class="report-id-line">
+            <span class="report-id-label">{{ row.appVersion }}（{{ row.versionCode ?? '—' }}） ·</span>
+            <TruncatedId :focusable="false" :value="row.buildId" />
+          </span>
         </button>
         <p v-if="group.appendError.value">{{ group.appendError.value }}</p>
         <button v-if="group.cursorInvalid.value" class="button" @click="first">重新查询</button>
@@ -215,12 +218,12 @@ onBeforeUnmount(() => {
               {{ coverage(event.analysis.coveredDurationNs, event.analysis.exactMessageDurationNs) }}
             </p>
             <p v-if="event.criticalPath?.length">关键路径　{{ event.criticalPath.join(' → ') }}</p>
-            <CopyableValue button-only show-label label="指纹" :value="event.fingerprint" />
-            <CopyableValue button-only show-label label="事件 ID" :value="event.eventId" />
-            <CopyableValue button-only show-label label="详情链接" :value="detailUrl()" />
+            <div class="summary-actions">
+              <CopyableValue button-only show-label variant="button" label="详情链接" button-text="复制详情链接" :value="detailUrl()" />
+            </div>
             <section>
               <h2>运行环境与用户分析</h2>
-              <p>{{ event.packageName }} · {{ event.eventId }}</p>
+              <p>{{ event.packageName || '—' }}</p>
               <dl class="meta-grid">
                 <div class="meta-item">
                   <dt>发生 / 接收时间</dt>
@@ -232,8 +235,9 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="meta-item">
                   <dt>应用版本 / 构建</dt>
-                  <dd>
-                    {{ event.appVersion || '—' }}（{{ event.versionCode ?? '—' }}）/ {{ event.buildId || '—' }}
+                  <dd class="id-inline-row">
+                    <span class="version-prefix">{{ event.appVersion || '—' }}（{{ event.versionCode ?? '—' }}）/</span>
+                    <TruncatedId :value="event.buildId" />
                   </dd>
                 </div>
                 <div class="meta-item">
@@ -249,8 +253,18 @@ onBeforeUnmount(() => {
                   <dd>{{ event.networkType || '—' }}</dd>
                 </div>
                 <div class="meta-item">
+                  <dt>事件 ID</dt>
+                  <dd class="id-inline-row">
+                    <TruncatedId :value="event.eventId" />
+                    <CopyableValue button-only label="事件 ID" :value="event.eventId" />
+                  </dd>
+                </div>
+                <div class="meta-item">
                   <dt>问题指纹</dt>
-                  <dd>{{ event.fingerprint }}</dd>
+                  <dd class="id-inline-row">
+                    <TruncatedId :value="event.fingerprint" />
+                    <CopyableValue button-only label="问题指纹" :value="event.fingerprint" />
+                  </dd>
                 </div>
                 <div class="meta-item">
                   <dt>指纹版本</dt>
@@ -348,15 +362,43 @@ article {
   min-width: 0;
 }
 .report {
+  display: grid;
+  gap: 2px;
   width: 100%;
   border: 0;
   border-bottom: 1px solid #dee6ef;
   padding: 14px 10px;
-  line-height: 1.8;
+  line-height: 1.65;
   background: white;
   text-align: left;
   color: #40516a;
   cursor: pointer;
+}
+.report-meta {
+  display: block;
+}
+.report-id-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.report-id-label,
+.version-prefix {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.report-id-line > .truncated-id {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+}
+.summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 .report:hover,
 .report[aria-pressed='true'] {

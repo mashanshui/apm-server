@@ -23,6 +23,8 @@ describe('同组路径首差',()=>{
     expect(view.text()).toContain('第 3 个节点')
     expect(view.findAll('.difference')).toHaveLength(2)
     expect(view.text()).toContain('changed')
+    expect(view.findAll('.comparison-event-id.truncated-id').map((el) => el.text())).toEqual(['a', 'b'])
+    expect(view.findAll('.comparison-event-row .copy-icon-button')).toHaveLength(2)
   })
   it('标出额外节点的位置与长度差',()=>{
     const view=mount(MemoryComparison,{props:{current:sample('a'),other:sample('b',9),signature:'target'}})

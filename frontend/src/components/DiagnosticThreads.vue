@@ -66,7 +66,7 @@ watch(() => props.diagnostics, () => {
             <p v-if="nativeCrash" class="diagnostic-hint">系统 TID {{ selectedThread.systemTid ?? '未知' }} · {{ selectedThread.relationToCrash === 'other' ? '已确认不是崩溃线程' : '与崩溃线程的关系未知' }}</p>
             <p class="diagnostic-hint">{{ selectedThread.state }} · 优先级 {{ selectedThread.priority }} · {{ selectedThread.daemon ? '守护线程' : '非守护线程' }}<template v-if="selectedThread.truncated"> · 堆栈已截断</template></p>
             <p class="diagnostic-hint">{{ threadStatus(selectedThread.symbolicationStatus) }}<template v-if="selectedThread.symbolicationReason"> · {{ reasonText(selectedThread.symbolicationReason) }}</template></p>
-            <p v-if="selectedThread.symbolicationStatus === 'symbolicated'" class="diagnostic-hint">mapping {{ selectedThread.symbolFileId }} · revision {{ selectedThread.symbolFileRevision }} · SHA-256 {{ selectedThread.symbolFileSha256 }}</p>
+            <p v-if="selectedThread.symbolicationStatus === 'symbolicated'" class="diagnostic-hint">mapping revision {{ selectedThread.symbolFileRevision ?? '—' }}</p>
             <RouterLink v-if="nativeCrash && canManage && appId && appVersion && selectedThread.symbolicationStatus !== 'symbolicated' && selectedThread.symbolicationStatus !== 'not_applicable'" class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'MAPPING', appVersion, ...(buildId ? { buildId } : {}) } }">上传此版本 mapping</RouterLink>
             <pre v-if="selectedThread.stack.format === 'retrace_text'" class="diagnostic-pre">{{ selectedThread.stack.content }}</pre>
             <p v-else-if="selectedThread.stack.content.length === 0" class="diagnostic-empty">没有可取得的 Java 堆栈帧。</p>

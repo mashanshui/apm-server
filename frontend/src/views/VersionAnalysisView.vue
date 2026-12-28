@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import FixVerificationBadge from '../components/FixVerificationBadge.vue'
 import AppLayout from '../components/AppLayout.vue'
 import HealthTrend from '../components/HealthTrend.vue'
+import TruncatedId from '../components/TruncatedId.vue'
 import { versionOrigin } from '../utils/versionReturn'
 import { categories, fixedVersion, statusLabels, date, day, midnight, modules, percent, reasons, time, usePanel,
   type Bucket,type Delta,type Issue,type Issues,type Module,type Page,type Pair,type Rate,type Version } from './versionAnalysis'
@@ -348,7 +349,7 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
           </div>
           <details><summary>查看依据 · {{i.reasons.map(r=>reasons[r]||r).join('、')}}</summary>
             <p>基准 {{date(pair.base.summary.from)}} 至 {{date(pair.base.summary.to-1)}} · 目标 {{date(pair.target.summary.from)}} 至 {{date(pair.target.summary.to-1)}}</p>
-            <p>{{i.fingerprintVersion}} · {{i.fingerprint}} · {{signed(i.deltaPoints,' 个百分点')}} · 相对 {{percent(i.relativeChange)}}</p>
+            <p class="basis-id-line"><span class="basis-meta-text">{{i.fingerprintVersion}} ·</span><TruncatedId :value="i.fingerprint" class="basis-id" /><span class="basis-meta-text">· {{signed(i.deltaPoints,' 个百分点')}} · 相对 {{percent(i.relativeChange)}}</span></p>
             <p>回看观测 {{i.historyDays}} 天 · 较早版本 {{i.olderCount}} / {{i.olderVersions}} 命中 · 最近 {{i.olderName}} {{time(i.lastOlder)}} · 基准最近 {{time(i.lastBase)}} · 目标最早 {{time(i.firstTarget)}}</p>
             <p v-if="!i.base.events && i.gapFrom<i.gapTo">基准观察间隔 {{date(i.gapFrom)}} 至 {{date(i.gapTo-1)}} · 有效 {{i.gd}} / {{i.ga}} 台</p>
             <div v-for="(label,k) in roles" :key="k" v-show="k==='target' || i.category!=='uncomparable'" class="line">
@@ -357,7 +358,7 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
               <span>全量 {{i[k].events}} 次 / {{i[k].affected}} 台</span>
               <span>有效覆盖 {{i[k].rate.denominator}} / {{i[k].activeDevices}} 台</span>
               <span>模块正式归组 {{i[k].moduleEvents?percent(i[k].formalEvents/i[k].moduleEvents)+' · '+i[k].formalEvents+'/'+i[k].moduleEvents:'无事件'}}</span>
-              <template v-if="i[k].eventId"><RouterLink :to="detail(i,k)">上报样本 · {{i[k].buildId}}</RouterLink>
+              <template v-if="i[k].eventId"><RouterLink class="sample-build-link" :to="detail(i,k)"><span>上报样本 ·</span><TruncatedId :focusable="false" :value="i[k].buildId" class="basis-build-id" /></RouterLink>
                 <RouterLink v-if="i.category!=='uncomparable' && i.tracking.trackable && /^[0-9a-f]{64}$/.test(i.fingerprint)" :to="detail(i,k,true)">同组上报</RouterLink></template>
             </div><small>专项含未匹配观测的上报。样本过期或归组迁移后请返回刷新。</small>
           </details>
@@ -393,5 +394,11 @@ small,.sub{color:#576880}
 summary,a{cursor:pointer;color:#155cb3}
 article{padding:10px 0;border-bottom:1px solid #e3e9f1}
 .notice,[role=alert]{color:#934408}
+.basis-id-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.basis-meta-text{flex-shrink:0}
+.basis-id{flex:0 1 auto;min-width:0;max-width:320px;font-size:12px}
+.sample-build-link{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:260px}
+.sample-build-link>span{flex-shrink:0}
+.basis-build-id{flex:0 1 auto;min-width:0;font-size:12px}
 h2,h3{margin:0;font-size:18px}
 </style>

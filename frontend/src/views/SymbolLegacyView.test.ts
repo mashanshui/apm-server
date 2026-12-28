@@ -122,9 +122,13 @@ describe('SymbolLegacyView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('构建自动上传')
+    expect(wrapper.find('.symbol-build.truncated-id').text()).toBe('old-plugin-build')
+    expect(wrapper.find('tbody .copy-icon-button').exists()).toBe(true)
     const detailButtons = wrapper.findAll('.symbol-inline-actions .link-button').filter(btn => btn.text() === '详情')
     await detailButtons[0].trigger('click')
     await detailButtons[1].trigger('click')
+    expect(wrapper.findAll('.symbol-expanded-dl .truncated-id').length).toBeGreaterThanOrEqual(2)
+    expect(wrapper.findAll('.symbol-expanded-dl .copy-icon-button').length).toBeGreaterThanOrEqual(2)
     expect(wrapper.text()).toContain('修订号 2 · 构建自动上传')
     expect(wrapper.text()).toContain('修订号 2 · user-1')
     expect(wrapper.text()).not.toContain('null')

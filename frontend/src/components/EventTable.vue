@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TruncatedId from './TruncatedId.vue'
 import type { CrashEventSummary } from '../types/crash'
 import { formatDateTime } from '../utils/format'
 
@@ -26,10 +27,13 @@ const emit = defineEmits<{
     <button v-for="event in events" :key="event.eventId" type="button" class="report-row"
       :aria-pressed="selected === event.eventId" @click="emit('open', event)">
       <span class="report-line"><strong :title="event.appVersion">版本 {{ event.appVersion }}</strong><time>{{ formatDateTime(event.occurredAt) }}</time></span>
-      <span :title="event.anonymousDeviceId ?? ''">设备 ID　{{ event.anonymousDeviceId || '—' }}</span>
+      <span class="report-id-line"><span class="report-id-label">设备 ID</span><TruncatedId :focusable="false" :value="event.anonymousDeviceId" /></span>
       <span :title="event.deviceModel ?? undefined">Android {{ event.osVersion || '—' }}　{{ event.deviceModel || '—' }}</span>
       <span class="report-line">
-        <span :title="event.buildId">{{ event.groupingKind === 'temporary' ? '临时' : '正式' }} · {{ event.buildId || '—' }}</span>
+        <span class="report-id-line">
+          <span class="report-id-label">{{ event.groupingKind === 'temporary' ? '临时' : '正式' }} ·</span>
+          <TruncatedId :focusable="false" :value="event.buildId" />
+        </span>
         <span>{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</span>
       </span>
     </button>
@@ -54,7 +58,10 @@ const emit = defineEmits<{
   color: var(--text); border: 0; border-bottom: 1px solid var(--line);
   background: white; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums;
 }
-.report-row > span, .report-line > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.report-row > span, .report-line > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.report-id-line { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.report-id-label { flex-shrink: 0; }
+.report-id-line > .truncated-id { flex: 0 1 auto; min-width: 0; }
 .report-line { display: flex; justify-content: space-between; gap: 8px; }
 .report-line > :last-child { flex-shrink: 0; }
 .report-row > span:last-child { font-size: 12px; color: var(--muted); }
