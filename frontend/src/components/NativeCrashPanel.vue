@@ -29,7 +29,7 @@ function javaReason(reason: string): string {
 
 <template>
   <section class="panel detail-card native-crash" aria-label="Native 崩溃现场">
-    <div class="panel-header" style="padding: 0 0 16px"><div><h2>Native 崩溃现场</h2><p>保留原始地址与采集状态；每帧展示独立还原结果和实际来源。</p></div></div>
+    <div class="panel-header" style="padding: 0 0 var(--space-16)"><div><h2>Native 崩溃现场</h2><p>保留原始地址与采集状态；每帧展示独立还原结果和实际来源。</p></div></div>
     <h3>崩溃线程回溯 <small>{{ collectionText(crash.backtrace) }}</small></h3>
     <NativeFrameList :frames="crash.backtrace.frames" :modules="crash.modules" />
     <dl class="native-meta">
@@ -74,16 +74,16 @@ function javaReason(reason: string): string {
 </template>
 
 <style scoped>
-.native-crash h3 { margin: 22px 0 10px; }
-.native-crash h3 small { font-size: 12px; color: var(--text-secondary, #667085); font-weight: normal; }
-.native-meta, .native-registers { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 20px; margin: 0; }
-.native-meta dt, .native-registers dt { color: var(--text-secondary, #667085); font-size: 12px; }
-.native-meta dd, .native-registers dd { margin: 4px 0 0; overflow-wrap: anywhere; }
-.native-empty { color: var(--text-secondary, #667085); }
-.native-modules, .native-java { padding-left: 20px; overflow-wrap: anywhere; }
-.native-modules li, .native-java li { padding: 4px 0; }
-.native-module-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.native-module-build { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.native-crash h3 { margin: var(--space-22) 0 var(--space-10); }
+.native-crash h3 small { font-size: var(--font-size-12); color: var(--text-secondary); font-weight: normal; }
+.native-meta, .native-registers { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-12) var(--space-20); margin: 0; }
+.native-meta dt, .native-registers dt { color: var(--text-secondary); font-size: var(--font-size-12); }
+.native-meta dd, .native-registers dd { margin: var(--space-4) 0 0; overflow-wrap: anywhere; }
+.native-empty { color: var(--text-secondary); }
+.native-modules, .native-java { padding-left: var(--space-20); overflow-wrap: anywhere; }
+.native-modules li, .native-java li { padding: var(--space-4) 0; }
+.native-module-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); min-width: 0; }
+.native-module-build { display: inline-flex; align-items: center; gap: var(--space-6); min-width: 0; max-width: 100%; }
 .native-build-id { max-width: 240px; }
-.native-module-path { color: var(--text-secondary, #667085); overflow-wrap: anywhere; }
+.native-module-path { color: var(--text-secondary); overflow-wrap: anywhere; }
 </style>

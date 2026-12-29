@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import { useLocalRange } from '../utils/localRange'
 
 import { toDateTimeLocal } from '../utils/format'
@@ -138,7 +139,7 @@ function stats(key: MemoryMetric) {
       </div>
       <div class="filter-actions">
         <TimeRangeBar :from="applied.from" :to="applied.to" @select="selectQuickRange" />
-        <button class="button button-primary">应用筛选</button>
+        <AppButton variant="primary" type="submit">应用筛选</AppButton>
       </div>
       <p v-if="rangeError" role="alert">{{ rangeError }}</p>
     </form>
@@ -200,31 +201,31 @@ function stats(key: MemoryMetric) {
   </AppLayout>
 </template>
 <style scoped>
-.cards,.charts { display:grid; gap:14px; grid-template-columns:repeat(3,minmax(0,1fr)); }
-.overview-fields { display:grid; gap:10px 12px; grid-template-columns:repeat(2,minmax(205px,1.6fr)) repeat(3,minmax(110px,1fr)); align-items:end; }
+.cards,.charts { display:grid; gap:var(--space-14); grid-template-columns:repeat(3,minmax(0,1fr)); }
+.overview-fields { display:grid; gap:var(--space-10) var(--space-12); grid-template-columns:repeat(2,minmax(205px,1.6fr)) repeat(3,minmax(110px,1fr)); align-items:end; }
 input { width:100%; min-width:0; }
 .peak-panel { container-type:inline-size; }
 .cards button {
-  display:grid; align-content:start; gap:14px; padding:14px 16px; min-width:0;
+  display:grid; align-content:start; gap:var(--space-14); padding:var(--space-14) var(--space-16); min-width:0;
   text-align:left; background:var(--surface); border:1px solid var(--line); color:var(--muted-strong);
-  border-radius:var(--radius-lg); cursor:pointer; font:inherit; font-size:12px; line-height:1.4;
+  border-radius:var(--radius-lg); cursor:pointer; font:inherit; font-size:var(--font-size-12); line-height:var(--leading-1-4);
 }
 .cards button:hover { border-color:var(--primary); }
 .cards button[aria-pressed=true] { background:var(--primary-soft); border-color:var(--primary); }
 .cards button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
-.metric-heading { display:flex; align-items:baseline; justify-content:space-between; gap:6px; flex-wrap:wrap; }
-.metric-heading strong { color:var(--text-strong); font-size:15px; }
+.metric-heading { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-6); flex-wrap:wrap; }
+.metric-heading strong { color:var(--text-strong); font-size:var(--font-size-15); }
 .percentiles {
   display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
   font-variant-numeric:tabular-nums; white-space:nowrap;
 }
-.percentiles b { display:block; margin-top:3px; font-size:clamp(14px,1.6cqi,17px); font-weight:500; color:var(--text); }
+.percentiles b { display:block; margin-top:var(--space-3); font-size:clamp(var(--font-size-14),1.6cqi,var(--font-size-17)); font-weight:500; color:var(--text); }
 .primary-percentile { text-align:center; }
 .percentiles > span:last-child { text-align:right; }
 .primary-percentile, .primary-percentile b, .cards [aria-pressed=true] strong { color:var(--primary-dark); font-weight:700; }
 .metric-status { align-self:center; }
 @container (max-width: 890px) {
-  .peak-panel .cards { grid-template-columns:1fr; gap:8px; }
+  .peak-panel .cards { grid-template-columns:1fr; gap:var(--space-8); }
   .cards button { grid-template-columns:1fr 2fr; align-items:center; }
   .metric-heading { flex-direction:column; }
 }
@@ -233,10 +234,10 @@ input { width:100%; min-width:0; }
   .metric-heading { flex-direction:row; }
 }
 .charts { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
-.chart-card { display:flex; flex-direction:column; min-width:0; padding:18px 16px 8px; }
-.chart-card-head { min-height: 58px; margin-bottom: 6px; }
-.chart-card-head h2 { margin-bottom: 4px; }
-.cards { padding:0 16px 16px; }
+.chart-card { display:flex; flex-direction:column; min-width:0; padding:var(--space-18) var(--space-16) var(--space-8); }
+.chart-card-head { min-height: 58px; margin-bottom: var(--space-6); }
+.chart-card-head h2 { margin-bottom: var(--space-4); }
+.cards { padding:0 var(--space-16) var(--space-16); }
 td { overflow-wrap:break-word; white-space:normal; }
 @media(max-width:1380px){.overview-fields {grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>

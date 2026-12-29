@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { computed, ref, watch } from 'vue'
 import type { JankSampleSlice, JankStackFrame } from '../types/jank'
 import { formatNanoseconds } from '../utils/jankEvidence'
@@ -122,16 +123,15 @@ function styleOf(slice: JankSampleSlice): Record<string, string> {
     </div>
     <label>缩放 <input type="range" min="1" max="24" v-model.number="zoom" /></label>
     <label><input type="checkbox" v-model="merge" />合并相邻同栈</label>
-    <button class="button" :disabled="!selectedIndex" @click="selectedIndex = (selectedIndex ?? 0) - 1">
+    <AppButton :disabled="!selectedIndex" @click="selectedIndex = (selectedIndex ?? 0) - 1">
       前一点
-    </button>
-    <button
-      class="button"
+    </AppButton>
+    <AppButton
       :disabled="selectedIndex === slices.length - 1"
       @click="selectedIndex = (selectedIndex ?? 0) + 1"
     >
       后一点
-    </button>
+    </AppButton>
     <template v-if="matches?.length"
       >匹配 {{ hits.length }} 处
       <span class="timeline-hit-select">
@@ -195,7 +195,7 @@ function styleOf(slice: JankSampleSlice): Record<string, string> {
   overflow: hidden;
 }
 .timeline-slice[aria-pressed='true'] {
-  outline: 2px solid #0a305d;
+  outline: 2px solid var(--jank-detail);
   outline-offset: -2px;
 }
 .timeline-scroll {

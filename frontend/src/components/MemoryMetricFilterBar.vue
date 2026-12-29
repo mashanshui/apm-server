@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { useLocalRange } from '../utils/localRange'
 import { cleanDimension } from '../utils/memoryDimensions'
 import { reactive, watch } from 'vue'
@@ -84,7 +85,7 @@ function submit(event: Event) {
       <div class="field"><label for="memory-interval">趋势粒度</label><AppSelect id="memory-interval" v-model="draft.interval" :options="intervalOptions" aria-label="趋势粒度" size="sm" /></div>
     </AdvancedFilters>
 
-    <div class="filter-actions"><TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" /><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button></div>
+    <div class="filter-actions"><TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" /><AppButton variant="primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</AppButton></div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>
 </template>

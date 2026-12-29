@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -243,14 +244,14 @@ onBeforeUnmount(() => {
         <p class="subtitle">按应用版本汇总查看 mapping 与 SO 符号覆盖，点击版本进入详情查看还原进度与文件明细。</p>
       </div>
       <div class="symbol-header-actions">
-        <button v-if="canEdit" class="button button-primary symbol-upload-trigger" type="button" @click="openUpload">
+        <AppButton v-if="canEdit" variant="primary" class="symbol-upload-trigger" type="button" @click="openUpload">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5" />
           </svg>
           上传符号表
-        </button>
+        </AppButton>
         <span v-else class="symbol-readonly">只读权限</span>
-        <button class="button" type="button" @click="router.push({ name: 'app-settings', params: { appId } })">返回设置</button>
+        <AppButton type="button" @click="router.push({ name: 'app-settings', params: { appId } })">返回设置</AppButton>
       </div>
     </header>
 
@@ -281,8 +282,8 @@ onBeforeUnmount(() => {
             <AppSelect id="symbol-version-filter-abi" v-model="filterAbi" :options="abiOptions" :disabled="filterType === 'MAPPING'" aria-label="ABI 筛选" />
           </div>
           <div class="symbol-filter-actions">
-            <button class="button" type="button" :disabled="loading" @click="resetFilters">重置</button>
-            <button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '查询' }}</button>
+            <AppButton size="lg" type="button" :disabled="loading" @click="resetFilters">重置</AppButton>
+            <AppButton size="lg" variant="primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '查询' }}</AppButton>
           </div>
         </div>
       </form>
@@ -348,9 +349,9 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="!loading" class="symbol-list-footer">
           <span>{{ nextCursor ? '还有更多版本，可继续加载' : `已显示全部 ${versions.length} 个版本` }}</span>
-          <button v-if="nextCursor" class="button symbol-pagination" type="button" :disabled="loading || loadingMore" @click="loadNextPage">
+          <AppButton v-if="nextCursor" class="symbol-pagination" type="button" :disabled="loading || loadingMore" @click="loadNextPage">
             {{ loadingMore ? '正在加载…' : '加载更多' }}
-          </button>
+          </AppButton>
         </div>
       </div>
     </section>
@@ -367,43 +368,43 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.symbol-page-heading { margin-bottom: 20px; }
-.symbol-header-actions { display: flex; align-items: center; gap: 10px; }
-.symbol-upload-trigger { display: inline-flex; gap: 8px; align-items: center; }
-.symbol-readonly { font-size: 12px; color: var(--muted); }
-.symbol-success-banner { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; }
-.symbol-legacy-banner { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; padding: 12px 18px; border: 1px solid #ecd6a5; background: #fffaf0; color: #7e571c; border-radius: 10px; font-size: 13px; }
-.symbol-workspace { overflow: hidden; margin-bottom: 20px; }
-.symbol-filter-form { display: block; padding: 18px 24px; border-bottom: 1px solid var(--line); background: #fafbfd; }
-.symbol-filter-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: end; }
-.symbol-filter-form .field { gap: 6px; min-width: 0; }
+.symbol-page-heading { margin-bottom: var(--space-20); }
+.symbol-header-actions { display: flex; align-items: center; gap: var(--space-10); }
+.symbol-upload-trigger { display: inline-flex; gap: var(--space-8); align-items: center; }
+.symbol-readonly { font-size: var(--font-size-12); color: var(--muted); }
+.symbol-success-banner { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); margin-bottom: var(--space-16); }
+.symbol-legacy-banner { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); margin-bottom: var(--space-16); padding: var(--space-12) var(--space-18); border: 1px solid var(--symbol-warning-border); background: var(--symbol-warning-bg); color: var(--symbol-warning); border-radius: var(--radius-lg); font-size: var(--font-size-13); }
+.symbol-workspace { overflow: hidden; margin-bottom: var(--space-20); }
+.symbol-filter-form { display: block; padding: var(--space-18) var(--space-24); border-bottom: 1px solid var(--line); background: var(--alternate-row); }
+.symbol-filter-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-16); align-items: end; }
+.symbol-filter-form .field { gap: var(--space-6); min-width: 0; }
 .symbol-filter-form input, .symbol-filter-form select { min-width: 0; width: 100%; }
-.symbol-filter-actions { display: flex; align-items: center; gap: 8px; }
-.symbol-filter-actions .button { min-width: 68px; height: 38px; }
-.symbol-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px 14px; }
-.symbol-list-title { display: flex; gap: 12px; align-items: center; }
-.symbol-list-title h2 { margin: 0; font-size: 16px; }
-.symbol-count { color: var(--muted); font-size: 12px; }
-.symbol-capability-hint { color: var(--muted); font-size: 12px; }
+.symbol-filter-actions { display: flex; align-items: center; gap: var(--space-8); }
+.symbol-filter-actions .button { min-width: 68px; }
+.symbol-list-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); padding: var(--space-20) var(--space-24) var(--space-14); }
+.symbol-list-title { display: flex; gap: var(--space-12); align-items: center; }
+.symbol-list-title h2 { margin: 0; font-size: var(--font-size-16); }
+.symbol-count { color: var(--muted); font-size: var(--font-size-12); }
+.symbol-capability-hint { color: var(--muted); font-size: var(--font-size-12); }
 .symbol-versions-table { width: 100%; table-layout: fixed; }
-.symbol-versions-table th, .symbol-versions-table td { white-space: normal; overflow-wrap: anywhere; padding: 14px 20px; vertical-align: middle; }
-.symbol-versions-table th { background: #f7f9fc; font-size: 11px; font-weight: 600; }
+.symbol-versions-table th, .symbol-versions-table td { white-space: normal; overflow-wrap: anywhere; padding: var(--space-14) var(--space-20); vertical-align: middle; }
+.symbol-versions-table th { background: var(--symbol-bg); font-size: var(--font-size-11); font-weight: 600; }
 .col-version { width: 22%; }
 .col-mapping { width: 20%; }
 .col-so { width: 32%; }
 .col-updated { width: 14%; }
 .col-actions { width: 12%; }
-.symbol-version-link { font-size: 14px; font-weight: 700; text-align: left; }
-.symbol-so-coverage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.symbol-so-count { font-size: 13px; margin-right: 4px; }
-.symbol-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; background: #f0f3f7; color: #52647c; font-size: 11px; line-height: 1.6; }
-.symbol-badge-default { color: #2869ba; background: #edf5ff; }
-.symbol-badge-muted { color: var(--muted); background: #f5f7fa; }
-.symbol-date { white-space: nowrap; font-size: 12px; display: block; }
-.symbol-secondary { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
-.symbol-list-footer { padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-.symbol-empty { padding: 48px 24px; }
-.symbol-empty svg { margin: 0 auto 14px; color: #9aafc8; }
-.symbol-empty h3 { color: var(--muted-strong); font-size: 14px; margin: 0 0 8px; }
-.symbol-empty-help { font-size: 12px; margin-top: 6px; }
+.symbol-version-link { font-size: var(--font-size-14); font-weight: 700; text-align: left; }
+.symbol-so-coverage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); }
+.symbol-so-count { font-size: var(--font-size-13); margin-right: var(--space-4); }
+.symbol-badge { display: inline-block; padding: var(--space-2) var(--space-8); border-radius: var(--radius-4); background: var(--symbol-tag-bg); color: var(--symbol-tag); font-size: var(--font-size-11); line-height: var(--leading-1-6); }
+.symbol-badge-default { color: var(--symbol-link); background: var(--symbol-info); }
+.symbol-badge-muted { color: var(--muted); background: var(--symbol-muted); }
+.symbol-date { white-space: nowrap; font-size: var(--font-size-12); display: block; }
+.symbol-secondary { color: var(--muted); font-size: var(--font-size-11); display: block; margin-top: var(--space-2); }
+.symbol-list-footer { padding: var(--space-16) var(--space-24); display: flex; justify-content: space-between; align-items: center; gap: var(--space-12); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--font-size-12); }
+.symbol-empty { padding: var(--space-48) var(--space-24); }
+.symbol-empty svg { margin: 0 auto var(--space-14); color: var(--symbol-placeholder); }
+.symbol-empty h3 { color: var(--muted-strong); font-size: var(--font-size-14); margin: 0 0 var(--space-8); }
+.symbol-empty-help { font-size: var(--font-size-12); margin-top: var(--space-6); }
 </style>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -238,45 +240,45 @@ async function handleReset() {
           </p>
         </div>
         <div class="header-actions">
-          <button
+          <AppButton
             v-if="canEdit"
             type="button"
-            class="button btn-secondary"
+            class="btn-secondary"
             :disabled="loading || submitting"
             @click="handleReset"
           >
             恢复默认
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-if="canEdit"
             type="button"
-            class="button btn-secondary"
+            class="btn-secondary"
             :disabled="loading || submitting"
             @click="handleTestConfig"
           >
             测试配置
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-if="canEdit"
             type="button"
-            class="button button-primary btn-primary"
+            variant="primary" class="btn-primary"
             :disabled="loading || submitting"
             @click="handleSave"
           >
             {{ submitting ? '保存中...' : '保存并发布' }}
-          </button>
+          </AppButton>
         </div>
       </header>
 
       <div class="meta-bar">
-        <span class="badge">当前版本：v{{ version }}</span>
-        <span class="badge" :class="customized ? 'badge-primary' : ''">
+        <AppBadge>当前版本：v{{ version }}</AppBadge>
+        <AppBadge :tone="customized ? 'primary' : undefined">
           {{ customized ? '已自定义' : '默认态' }}
-        </span>
-        <span class="badge">最后更新：{{ formatTimestamp(updatedAt) }}</span>
-        <span v-if="!loading && !canEdit" class="badge badge-warning">
+        </AppBadge>
+        <AppBadge>最后更新：{{ formatTimestamp(updatedAt) }}</AppBadge>
+        <AppBadge v-if="!loading && !canEdit" tone="warning">
           只读模式（仅所有者 / 管理员可编辑）
-        </span>
+        </AppBadge>
       </div>
 
       <div v-if="feedbackMessage" class="feedback-banner" :class="`feedback-${feedbackKind}`" role="status">
@@ -372,10 +374,10 @@ async function handleReset() {
           <span>发布后客户端将在下一次冷启动生效</span>
         </div>
         <div class="dirty-bar-actions">
-          <button type="button" class="button" :disabled="submitting" @click="discardChanges">放弃改动</button>
-          <button type="button" class="button button-primary" :disabled="submitting" @click="handleSave">
+          <AppButton type="button" :disabled="submitting" @click="discardChanges">放弃改动</AppButton>
+          <AppButton type="button" variant="primary" :disabled="submitting" @click="handleSave">
             {{ submitting ? '保存中...' : '保存并发布' }}
-          </button>
+          </AppButton>
         </div>
       </div>
     </section>
@@ -386,17 +388,17 @@ async function handleReset() {
 .sdk-config-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .sdk-config-page.has-dirty-bar {
-  padding-bottom: 64px;
+  padding-bottom: var(--space-64);
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   margin-left: auto;
   flex-shrink: 0;
 }
@@ -404,24 +406,19 @@ async function handleReset() {
 .meta-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
-.badge-primary {
-  border-color: #c2dafb;
-  background: var(--primary-soft);
-  color: var(--primary);
-}
 
 .feedback-banner {
-  padding: 11px 14px;
+  padding: var(--space-11) var(--space-14);
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .feedback-info {
   background: var(--primary-soft);
-  border: 1px solid #c2dafb;
+  border: 1px solid var(--primary-border);
   color: var(--primary-dark);
 }
 
@@ -438,7 +435,7 @@ async function handleReset() {
 }
 
 .state-card {
-  padding: 28px;
+  padding: var(--space-28);
   color: var(--muted-strong);
 }
 
@@ -451,12 +448,12 @@ async function handleReset() {
 .sections-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-16);
   align-items: start;
 }
 
 .config-card {
-  padding: 18px 20px;
+  padding: var(--space-18) var(--space-20);
 }
 
 .config-card-wide {
@@ -464,33 +461,33 @@ async function handleReset() {
 }
 
 .card-header {
-  margin-bottom: 14px;
-  padding-bottom: 10px;
+  margin-bottom: var(--space-14);
+  padding-bottom: var(--space-10);
   border-bottom: 1px solid var(--line);
 }
 
 .card-header h2 {
-  margin: 0 0 4px;
-  font-size: 15px;
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-15);
   color: var(--text-strong);
 }
 
 .card-header p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--muted);
 }
 
 .field-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .field-list-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 28px;
+  gap: var(--space-12) var(--space-28);
 }
 
 .field-row {
@@ -498,7 +495,7 @@ async function handleReset() {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .field-label-wrap {
@@ -507,11 +504,11 @@ async function handleReset() {
   align-items: center;
   justify-content: space-between;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--control-xs);
 }
 
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-13);
   font-weight: 500;
   color: var(--text);
 }
@@ -528,9 +525,9 @@ async function handleReset() {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  font-size: 12.5px;
+  gap: var(--space-8);
+  min-height: var(--control-xs);
+  font-size: var(--font-size-12-5);
   color: var(--muted-strong);
   cursor: pointer;
   user-select: none;
@@ -556,8 +553,8 @@ async function handleReset() {
   align-items: center;
   width: 36px;
   height: 20px;
-  padding: 2px;
-  border-radius: 999px;
+  padding: var(--space-2);
+  border-radius: var(--radius-999);
   background: var(--line-strong);
   transition: background-color 140ms ease;
 }
@@ -594,20 +591,20 @@ async function handleReset() {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 3px;
+  gap: var(--space-3);
 }
 
 .number-input-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .number-input {
   width: 128px;
-  height: 32px;
-  padding: 0 8px;
-  font-size: 13px;
+  height: var(--control-xs);
+  padding: 0 var(--space-8);
+  font-size: var(--font-size-13);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -622,20 +619,20 @@ async function handleReset() {
 }
 
 .field-unit {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--muted);
   min-width: 24px;
 }
 
 .duration-hint {
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.3;
+  font-size: var(--font-size-11);
+  line-height: var(--leading-1-3);
 }
 
 .field-error {
-  margin: 4px 0 0;
-  font-size: 12px;
+  margin: var(--space-4) 0 0;
+  font-size: var(--font-size-12);
   color: var(--danger);
   text-align: right;
 }
@@ -647,11 +644,11 @@ async function handleReset() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 18px;
-  border: 1px solid #c2dafb;
+  gap: var(--space-16);
+  padding: var(--space-12) var(--space-18);
+  border: 1px solid var(--primary-border);
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--dirty-bar-bg);
   backdrop-filter: blur(8px);
   box-shadow: var(--shadow-md);
 }
@@ -660,23 +657,23 @@ async function handleReset() {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: var(--space-6) var(--space-12);
 }
 
 .dirty-bar-copy strong {
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .dirty-bar-copy span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .dirty-bar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   flex-shrink: 0;
 }
 

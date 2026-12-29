@@ -1,0 +1,172 @@
+/* =========================
+ * 登录页：精密遥测深石板品牌区 + 干净认证卡片
+ * ========================= */
+.auth-shell {
+  display: grid;
+  grid-template-columns: minmax(480px, 1.08fr) minmax(440px, 0.92fr);
+  min-height: 100vh;
+  background: var(--surface);
+}
+
+.auth-intro {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--space-44) clamp(var(--space-44), 6vw, var(--space-88));
+  color: var(--auth-text);
+  background-color: var(--auth-bg);
+  background-image:
+    radial-gradient(circle at 18% 20%, var(--auth-glow), transparent 48%),
+    radial-gradient(circle at 84% 78%, var(--auth-secondary-glow), transparent 45%),
+    linear-gradient(var(--auth-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--auth-grid) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+}
+
+.auth-brand { width: max-content; padding: 0; }
+.auth-brand:hover { background: transparent; }
+.auth-brand .brand-copy strong { color: var(--on-accent); font-size: var(--font-size-15); }
+.auth-brand .brand-copy span { color: var(--text-subdued); }
+
+.auth-intro-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 520px;
+  margin-top: var(--space-40);
+}
+
+.auth-intro-copy h1 {
+  max-width: 480px;
+  margin-bottom: var(--space-14);
+  color: var(--text-inverse);
+  font-size: clamp(var(--font-size-28), 3.1vw, var(--font-size-40));
+  font-weight: 700;
+  line-height: var(--leading-1-2);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.auth-intro-copy p {
+  max-width: 440px;
+  color: var(--text-subdued);
+  font-size: var(--font-size-14-5);
+  line-height: var(--leading-1-7);
+}
+
+.auth-telemetry-preview {
+  margin-top: var(--space-28);
+  padding: var(--space-16) var(--space-18);
+  border: 1px solid var(--auth-border);
+  border-radius: var(--radius-lg);
+  background: var(--auth-panel);
+  backdrop-filter: blur(6px);
+}
+
+.auth-telemetry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-12);
+  color: var(--text-subdued);
+  font-size: var(--font-size-11-5);
+  font-family: var(--font-mono);
+}
+
+.auth-telemetry-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--auth-success);
+}
+
+.auth-telemetry-live i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--auth-success);
+}
+
+.auth-telemetry-svg {
+  display: block;
+  width: 100%;
+  height: 76px;
+}
+
+.auth-points {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: var(--space-11);
+  margin-top: var(--space-32);
+  color: var(--auth-feature-text);
+  font-size: var(--font-size-13);
+}
+
+.auth-points span { display: flex; align-items: center; gap: var(--space-10); }
+
+.auth-point-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--auth-chart);
+}
+
+.auth-card-wrap {
+  display: grid;
+  place-items: center;
+  padding: var(--space-40);
+  background: var(--page-bg);
+}
+
+.auth-card {
+  width: min(410px, 100%);
+  padding: var(--space-34) var(--space-34) var(--space-28);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
+}
+
+@media (max-width: 1024px) {
+  .auth-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .auth-intro {
+    padding: var(--space-20) var(--space-24);
+    gap: var(--space-12);
+  }
+
+  .auth-intro-copy {
+    margin-top: var(--space-8);
+    max-width: none;
+  }
+
+  .auth-intro-copy h1 {
+    font-size: var(--font-size-24);
+    margin-bottom: var(--space-6);
+  }
+
+  .auth-intro-copy p {
+    font-size: var(--font-size-13);
+    margin-bottom: 0;
+  }
+
+  .auth-telemetry-preview,
+  .auth-points {
+    display: none;
+  }
+
+  .auth-card-wrap {
+    padding: var(--space-24) var(--space-20) var(--space-32);
+    align-content: start;
+  }
+}
+
+.auth-card-heading { margin-bottom: var(--space-24); }
+.auth-card-heading h2 { margin-bottom: var(--space-6); font-size: var(--font-size-22); font-weight: 700; letter-spacing: -0.025em; }
+.auth-card-heading p { margin: 0; color: var(--muted); font-size: var(--font-size-13); }
+.auth-form { display: grid; gap: var(--space-18); }
+.auth-footnote { margin: var(--space-20) 0 0; color: var(--muted); font-size: var(--font-size-12); text-align: center; }

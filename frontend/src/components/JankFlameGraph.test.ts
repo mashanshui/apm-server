@@ -43,7 +43,7 @@ it('聚焦显示完整路径、搜索着色与放大回退', async () => {
   // 使用自适应 SVG。
   const wrapper = mount(JankFlameGraph, { props: { nodes: [{ ...node, methodName: 'main', children: [node] }] } })
   await wrapper.get('input').setValue('work')
-  expect(wrapper.findAll('.flame-svg rect')[1].attributes('fill')).toBe('#c86614')
+  expect(wrapper.findAll('.flame-svg rect')[1].attributes('fill')).toBe('var(--flame-match)')
   await wrapper.findAll('g')[1].trigger('focus')
   expect(wrapper.text()).toContain('Demo.main → Demo.work')
   // 键盘选中可复制完整路径，按钮采用统一复制图标 + 文案样式。

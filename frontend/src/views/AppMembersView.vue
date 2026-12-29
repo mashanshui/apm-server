@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppDialog from '../components/common/AppDialog.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -141,13 +143,13 @@ onBeforeUnmount(() => scope?.abort())
       <span class="directory-role" v-if="role">我的角色 · {{ roles[role] }}</span>
     </header>
     <div v-if="failed" class="panel directory-state" role="alert">
-      {{ failed }} <button class="button" @click="initialize">重试</button> <RouterLink to="/apps">返回我的应用</RouterLink>
+      {{ failed }} <AppButton @click="initialize">重试</AppButton> <RouterLink to="/apps">返回我的应用</RouterLink>
     </div>
     <template v-else-if="role">
       <form class="panel directory-add" v-if="allowed.length" @submit.prevent="save()">
         <div class="field"><input v-model="email" aria-label="成员邮箱" type="text" inputmode="email" pattern="\s*[^\s@]+@[^\s@]+\s*" required maxlength="320" placeholder="输入完整的登录邮箱" :disabled="saving" /></div>
         <div class="field directory-select-field"><AppSelect v-model="assigned" :options="roleOptions" aria-label="分配角色" :disabled="saving" /></div>
-        <button class="button button-primary" :disabled="saving">添加成员</button>
+        <AppButton variant="primary" size="lg" type="submit" :disabled="saving">添加成员</AppButton>
         <span v-if="error && !removing" class="directory-error" role="alert">{{ error }}</span>
       </form>
       <ManagementList ref="list" :key="id" :load="load" :roles="roles" @failed="denied" v-slot="{ items }">
@@ -179,17 +181,14 @@ onBeforeUnmount(() => scope?.abort())
           </tbody>
         </table>
       </ManagementList>
-      <div v-if="removing" class="directory-overlay" @keydown.esc="!saving && (removing = undefined)">
-        <section class="panel directory-dialog" role="dialog" aria-modal="true" aria-label="移除成员">
-          <h2>移除成员</h2>
-          <p>确认移除 {{ removing.displayName }}（{{ removing.email }}）？该成员将立即失去本应用的访问权限。</p>
-          <p class="field-error" v-if="error" role="alert">{{ error }}</p>
-          <div class="directory-buttons">
-            <button class="button" :disabled="saving" @click="removing = undefined; error = ''">取消</button>
-            <button class="button button-danger" :disabled="saving" @click="save(removing)">确认移除</button>
-          </div>
-        </section>
-      </div>
+      <AppDialog v-if="removing" title="移除成员" @dismiss="!saving && (removing = undefined)">
+        <p>确认移除 {{ removing.displayName }}（{{ removing.email }}）？该成员将立即失去本应用的访问权限。</p>
+        <p class="field-error" v-if="error" role="alert">{{ error }}</p>
+        <template #actions>
+          <AppButton :disabled="saving" @click="removing = undefined; error = ''">取消</AppButton>
+          <AppButton variant="danger" :disabled="saving" @click="save(removing)">确认移除</AppButton>
+        </template>
+      </AppDialog>
     </template>
     <div class="panel directory-state" v-else>正在加载应用…</div>
   </AppLayout>

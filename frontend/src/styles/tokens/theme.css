@@ -1,0 +1,299 @@
+/* 控制台默认主题。相同色值按用途独立配置，避免品牌调整影响诊断信号。 */
+:root {
+  /* 字体变量 */
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  /* 画布与表面层级 */
+  --page-bg: #f2f4f7;
+  --surface: #ffffff;
+  --surface-soft: #f7f9fb;
+  --surface-muted: #edf1f6;
+  --color-bg: var(--surface-soft);
+
+  /* 边线与分割线（子组件别名引用同一边线） */
+  --line: #dde4ec;
+  --line-strong: #c5d0de;
+  --color-border: var(--line);
+
+  /* 文本层级（满足 WCAG 2.1 AA 对比度基准） */
+  --text: #1e293b;
+  --text-strong: #0f172a;
+  --text-secondary: #4e5d71;
+  --muted: #526277;
+  --muted-strong: #3d4d63;
+
+  /* 品牌及关联交互色。修改主色通道会同步更新主按钮、透明阴影、焦点与趋势图。 */
+  --primary-rgb: 14, 98, 208;
+  --primary: rgb(var(--primary-rgb));
+  --primary-dark: #0a4ea8;
+  --primary-soft: #eaf2ff;
+  --primary-ring: rgba(var(--primary-rgb), 0.16);
+  --sidebar-active-bg: rgba(56, 139, 253, 0.16);
+  --sidebar-active-text: #7cc0ff;
+  --primary-selected-hover: #dfecff;
+  --brand-start: #1b74e4;
+  --brand-end: #109e8b;
+  --sidebar-indicator: #4ca3ff;
+  --sidebar-focus: #5aa9ff;
+  --primary-outline: #cce0ff;
+  --primary-border: #c2dafb;
+  --primary-copy-hover: #d6e7ff;
+  --primary-tile-border: #c7ddfc;
+
+  --danger: #cf3448;
+  --danger-soft: #fef1f2;
+  --danger-border: #f5c2c8;
+
+  --warning: #9a570a;
+  --warning-soft: #fff8eb;
+  --warning-border: #f0d49b;
+
+  --success: #0f7b56;
+  --success-soft: #ecfdf5;
+  --success-border: #b6e6d1;
+
+  /* 暗色石板导航栏变量 */
+  --sidebar-bg: #0f1722;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #cbd5e1;
+  --sidebar-muted: #7b8da4;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+
+  /* 克制的层级阴影与圆角 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.05);
+
+  /* 交互、表面及业务信号 */
+  --placeholder: #6b7a90;
+  --line-hover: #94a3b8;
+  --option-hover: #f1f5f9;
+  --status-icon: #7b8da4;
+  --copy-disabled: #cbd5e1;
+  --help-divider: #e2e8f0;
+  --on-accent: #ffffff;
+  --sidebar-edge: #0b111a;
+  --sidebar-scroll: rgba(255, 255, 255, 0.16);
+  --text-inverse: #f8fafc;
+  --sidebar-guide: rgba(255, 255, 255, 0.1);
+  --sidebar-secondary: #9fb0c6;
+  --topbar-bg: rgba(255, 255, 255, 0.9);
+  --danger-hover: #fde2e5;
+  --danger-hover-border: #eea8b1;
+  --spinner-track: rgba(255, 255, 255, 0.35);
+  --stat-neutral: #d6e0eb;
+  --stat-warning: #e08e24;
+  --stat-success: #149669;
+  --stat-danger-text: #b42336;
+  --stat-success-text: #0c6b4b;
+  --text-subdued: #94a3b8;
+  --row-hover: #f6f9fe;
+  --danger-text: #a42335;
+  --loading-track: #dbe5f0;
+  --warning-accent: #d98218;
+  --warning-text: #8c520a;
+  --info-text: #134b99;
+  --success-text: #0b6446;
+  --detail-line: #e6ecf3;
+  --exception-bg: #fdfafb;
+  --stack-line: #edf2f7;
+  --alternate-row: #fafbfd;
+  --conflict-bg: #fffdf7;
+  --surface-subtle: #f8fafc;
+
+  /* 登录页 */
+  --auth-glow: rgba(var(--primary-rgb), 0.28);
+  --auth-feature-text: #cbd5e1;
+  --auth-text: #e2e8f0;
+  --auth-bg: #0d1520;
+  --auth-secondary-glow: rgba(16, 158, 139, 0.2);
+  --auth-grid: rgba(148, 163, 184, 0.06);
+  --auth-border: rgba(148, 163, 184, 0.16);
+  --auth-panel: rgba(15, 23, 34, 0.72);
+  --auth-success: #4ade80;
+  --auth-chart: #38bdf8;
+  --auth-chart-grid: rgba(148,163,184,0.14);
+
+  /* 趋势图标注、时间轴与指标摘要 */
+  --trend-bg: #eff6ff;
+  --trend-text: #154b91;
+  --timeline-covered: #2679d9;
+  --neutral-soft: #eef2f6;
+  --timeline-stripe: #dbe3ec;
+  --timeline-border: #1662bc;
+  --timeline-start: #3288e8;
+  --timeline-end: #1968c4;
+  --timeline-gap-line: #bdc8d4;
+  --timeline-gap-bg: #f1f4f7;
+  --timeline-gap-stripe: #dbe3eb;
+  --metric-hover: #9db7d8;
+  --metric-primary-text: #154b91;
+  --metric-primary-bg: #f0f6ff;
+  --metric-primary-line: #aac9f4;
+  --memory-note: #83540f;
+  --tooltip-bg: #262b33;
+
+  /* ANR 调度时间轴 */
+  --dispatch-label: #50617c;
+  --dispatch-muted: #7f90aa;
+  --dispatch-text: #29364a;
+  --dispatch-tick: #91a2b9;
+  --dispatch-separator: #cbd6e4;
+  --dispatch-line: #dce5f0;
+  --dispatch-title: #253752;
+  --dispatch-surface: #f4f7fb;
+  --dispatch-outline: #96a9c2;
+  --dispatch-long-border: #f5ad71;
+  --dispatch-long-bg: #fff4eb;
+  --dispatch-running-border: #ee777d;
+  --dispatch-running-bg: #fff0f1;
+  --dispatch-detail: #5f7087;
+  --dispatch-gap-bg: #f5f6f8;
+  --dispatch-strong: #20324e;
+  --dispatch-secondary: #62728a;
+  --dispatch-heading: #263852;
+  --dispatch-error: #a95459;
+  --dispatch-caption: #52637e;
+  --dispatch-guide: #aebbc9;
+  --dispatch-divider: #e0e7f0;
+  --dispatch-grid: #dbe4ee;
+  --dispatch-marker: #a7b9d2;
+  --dispatch-slow: #e7a243;
+  --dispatch-gap: #a8b5c5;
+  --dispatch-running: #d45d5d;
+  --dispatch-sample: #b63e44;
+
+  /* 事件与管理列表 */
+  --identity-link: #1559bf;
+  --crash-report-bg: #f4f7fb;
+  --report-active: #085fd7;
+  --report-bg: #e6f3ff;
+  --text-slate: #475569;
+  --regression-bg: #fee2e2;
+  --regression-text: #991b1b;
+  --verification-bg: #fef3c7;
+  --verification-text: #92400e;
+  --help-border: #cbd5e1;
+  --flame-unknown: #64748b;
+  --flame-match: #c86614;
+  --flame-app: #087c68;
+  --flame-library: #2866b9;
+  --text-dim: #64748b;
+  --jank-warning: #aa5209;
+  --jank-title: #172b48;
+  --jank-detail: #0a305d;
+  --directory-hover: #f8fbff;
+  --directory-active: #147052;
+  --directory-inactive: #9e461a;
+  --directory-admin: #22549d;
+  --directory-admin-bg: #edf4ff;
+  --dialog-mask: #0f172a66;
+  --comparison-bg: #f5f8fd;
+  --memory-secondary: #53677e;
+
+  /* 引用链与快照 */
+  --chain-line: #d8e2ee;
+  --chain-root: #2873c6;
+  --chain-root-bg: #eef6ff;
+  --chain-leak: #d7932d;
+  --memory-highlight: #fff8e9;
+  --chain-link: #135ca9;
+  --chain-tag-bg: #e6edf5;
+  --chain-tag: #526477;
+  --chain-static-bg: #e8edff;
+  --chain-static: #4f54a8;
+  --chain-field-bg: #f9eada;
+  --chain-field: #9a5d15;
+  --chain-array-bg: #e1f3ed;
+  --chain-array: #137455;
+  --chain-focus: #dc8b1d;
+  --chain-focus-bg: #fff8e6;
+  --snapshot-line: #e2e9f1;
+  --snapshot-title: #203954;
+  --snapshot-accent: #e7b660;
+  --snapshot-track: #edf1f5;
+  --snapshot-muted: #718096;
+  --snapshot-text: #283d54;
+  --snapshot-bar: #82afd9;
+  --surface-code: #f6f8fb;
+  --native-status-bg: #f2f4f7;
+  --native-line: #e5eaf1;
+  --native-hover: #fffbeb;
+  --native-index: #8993a1;
+  --native-gutter: #f7f8fa;
+  --native-raw: #273449;
+  --native-resolved: #2471c8;
+
+  /* Native 堆栈 */
+  --native-muted: #667085;
+  --native-success: #067647;
+  --native-success-bg: #ecfdf3;
+  --native-pending: #946200;
+  --native-pending-bg: #fffaeb;
+  --native-failed: #b42318;
+  --native-failed-bg: #fef3f2;
+  --native-function: #1f4e93;
+  --native-source: #4f6f9e;
+  --native-label: #8290a3;
+  --toggle-muted: #8c96aa;
+  --toggle-active: #536784;
+
+  /* 符号文件 */
+  --upload-mask: #152c4b66;
+  --upload-close: #f3f6fa;
+  --upload-switch: #f1f4f9;
+  --symbol-muted: #f5f7fa;
+  --upload-error: #d36363;
+  --upload-picker-bg: #f8fbff;
+  --upload-border: #b8cce4;
+  --upload-focus: #f1f7ff;
+  --upload-accent: #5c8dcc;
+  --symbol-info: #edf5ff;
+  --upload-info: #245ca3;
+  --upload-selected: #83aee3;
+  --upload-selected-bg: #f3f8ff;
+  --upload-warning-line: #ead2a0;
+  --upload-warning-bg: #fffcf5;
+  --upload-divider: #efe5d0;
+  --dirty-bar-bg: rgba(255, 255, 255, 0.96);
+  --symbol-bg: #f7f9fc;
+  --legacy-warning: #966622;
+  --legacy-warning-bg: #fff5de;
+  --legacy-info: #1f5c99;
+  --legacy-info-bg: #e8f2fd;
+  --legacy-muted: #8b98a8;
+  --legacy-error: #ce4451;
+  --legacy-surface: #f8fafd;
+  --symbol-tab-border: #c2daf6;
+  --symbol-warning-border: #ecd6a5;
+  --symbol-warning-bg: #fffaf0;
+  --symbol-warning: #7e571c;
+  --symbol-tag-bg: #f0f3f7;
+  --symbol-tag: #52647c;
+  --symbol-link: #2869ba;
+  --symbol-placeholder: #9aafc8;
+
+  /* 分析页面 */
+  --analysis-violet: #7c3aed;
+  --analysis-violet-border: #ddd6fe;
+  --analysis-violet-bg: #f5f3ff;
+  --analysis-violet-text: #6d28d9;
+  --version-selected: #82afe8;
+
+  /* 组件投影 */
+  --shadow-focus: 0 0 0 3px var(--primary-ring);
+  --shadow-brand: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 12px rgba(var(--primary-rgb), 0.32);
+  --shadow-button: 0 1px 2px rgba(var(--primary-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --shadow-tab: inset 0 -2px 0 var(--primary);
+  --shadow-tooltip: 0 6px 18px rgba(15, 23, 42, 0.24);
+  --shadow-dispatch: 0 10px 34px rgba(26, 42, 65, .22);
+  --shadow-report: inset -4px 0 #176cff;
+  --shadow-help: 0 12px 28px rgba(15, 23, 42, 0.16);
+  --shadow-snapshot: inset 0 0 0 1px var(--snapshot-accent);
+  --shadow-upload: 0 24px 90px #192f5140;
+  --shadow-upload-switch: 0 1px 3px #0f25441a;
+  --shadow-selected-row: inset 3px 0 var(--primary);
+}

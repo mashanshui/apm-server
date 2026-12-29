@@ -100,6 +100,6 @@ onBeforeUnmount(detail.cancel)
 
 <style scoped>
 .report-header-main { min-width: 0; flex: 1 1 auto; }
-.report-header-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.report-header-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); min-width: 0; }
 .report-event-id { max-width: 320px; }
 </style>

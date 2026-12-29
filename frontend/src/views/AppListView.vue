@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -87,8 +88,8 @@ function openApp(appId: string) {
             <input id="app-search" v-model="query" type="search" placeholder="按应用名称或标识搜索">
           </div>
         </div>
-        <button class="button" type="submit" :disabled="apps.loading">搜索</button>
-        <button v-if="searched" class="button button-quiet" type="button" @click="query = ''; searched = false; void loadApps()">清除</button>
+        <AppButton type="submit" :disabled="apps.loading">搜索</AppButton>
+        <AppButton v-if="searched" variant="quiet" type="button" @click="query = ''; searched = false; void loadApps()">清除</AppButton>
       </form>
       <span class="toolbar-count">{{ apps.apps.length }} 个应用</span>
     </section>
@@ -102,7 +103,7 @@ function openApp(appId: string) {
           </svg>
         </span>
         <p>{{ localError }}</p>
-        <button class="button" type="button" @click="loadApps">重试</button>
+        <AppButton type="button" @click="loadApps">重试</AppButton>
       </div>
     </div>
 

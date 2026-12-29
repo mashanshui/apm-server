@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import CopyableValue from './CopyableValue.vue'
 import TruncatedId from './TruncatedId.vue'
@@ -183,28 +184,28 @@ onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired);
 <template>
   <section class="panel detail-card analysis-panel" aria-label="单事件本地分析">
     <div class="panel-header"><div><h2>单事件本地分析</h2><p>针对当前 eventId 和宿主当前项目代码分析。当前工作区可包含未提交修改，与历史 APK 可能不同；明确要求修复后才修改本地源码，网页创建不会启动本地进程。</p></div>
-      <button v-if="canCreate" class="button button-primary" data-testid="create-analysis" :disabled="writing" @click="create">{{ writing ? '处理中…' : '创建分析任务' }}</button>
+      <AppButton v-if="canCreate" variant="primary" data-testid="create-analysis" :disabled="writing" @click="create">{{ writing ? '处理中…' : '创建分析任务' }}</AppButton>
     </div>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <p v-if="!loading && !tasks.length">暂无此事件的分析任务。</p>
-    <div class="analysis-actions"><button class="button" :disabled="loading || writing" @click="load(page)">刷新历史</button><button class="button" :disabled="page === 0 || loading" @click="load(page - 1)">上一页</button><span>任务第 {{ page + 1 }} 页</span><button class="button" :disabled="tasks.length < 20 || page >= 1000 || loading" @click="load(page + 1)">下一页</button></div>
-    <div class="analysis-task-list"><button v-for="task in tasks" :key="task.taskId" class="button" :class="{ 'button-primary': task.taskId === selectedId }" @click="select(task.taskId)">{{ states[task.state] }} · {{ new Date(task.createdAt).toLocaleString('zh-CN') }}</button></div>
+    <div class="analysis-actions"><AppButton :disabled="loading || writing" @click="load(page)">刷新历史</AppButton><AppButton :disabled="page === 0 || loading" @click="load(page - 1)">上一页</AppButton><span>任务第 {{ page + 1 }} 页</span><AppButton :disabled="tasks.length < 20 || page >= 1000 || loading" @click="load(page + 1)">下一页</AppButton></div>
+    <div class="analysis-task-list"><AppButton v-for="task in tasks" :key="task.taskId" :variant="task.taskId === selectedId ? 'primary' : undefined" @click="select(task.taskId)">{{ states[task.state] }} · {{ new Date(task.createdAt).toLocaleString('zh-CN') }}</AppButton></div>
     <template v-if="selected">
       <dl class="meta-grid analysis-meta"><div class="meta-item"><dt>状态</dt><dd>{{ states[selected.state] }}</dd></div><div class="meta-item"><dt>分析任务</dt><dd class="id-inline-row"><TruncatedId :value="selected.taskId" /><CopyableValue button-only label="分析任务 ID" :value="selected.taskId" /></dd></div><div class="meta-item"><dt>源码来源</dt><dd>宿主当前工作区</dd></div><div class="meta-item"><dt>模型</dt><dd>沿用宿主设置，实际标识可能未知</dd></div></dl>
       <p v-if="selected.blockReason" class="notice">{{ reasons[selected.blockReason] ?? selected.blockReason }}</p>
       <p v-if="selected.contentExpired" class="notice">分析内容已过期，保留任务及摘要。</p>
       <template v-if="selected.state === 'READY' && selected.evidenceSchemaVersion === 3"><p>在当前项目中使用已安装 Skill、已配置平台地址和 Worker 凭据的宿主输入：</p><h4>仅分析</h4><pre class="analysis-code">{{ command }}</pre><h4>明确请求本地修复</h4><pre class="analysis-code">{{ repairCommand }}</pre><p class="muted">无需登记 APK 提交或仓库映射。当前代码无法证明历史版本根因；宿主自行读取当前代码，明确修复时自行修改和验证；Python 管理证据、租约和回传。修改与测试是宿主报告，源码片段仅在提交时核对当前位置。</p></template>
       <div class="analysis-actions">
-        <button v-if="canCreate && selected.state === 'BLOCKED' && !selected.evidenceId" class="button" :disabled="writing" @click="action('recheck')">重新检查前提</button>
-        <button v-if="canCreate && ['FAILED', 'CANCELLED'].includes(selected.state) && selected.evidenceSchemaVersion === 3 && selected.evidenceId && !selected.contentExpired" class="button" :disabled="writing || runsLoading || runs.some(item => !item.run.stopConfirmed)" @click="action('retry')">显式重试</button>
-        <button v-if="['BLOCKED', 'READY', 'RUNNING', 'CANCELLING'].includes(selected.state) && canCreate && (canManage || selected.createdBy === userId)" class="button" :disabled="writing" @click="action('cancel')">取消任务</button>
+        <AppButton v-if="canCreate && selected.state === 'BLOCKED' && !selected.evidenceId" :disabled="writing" @click="action('recheck')">重新检查前提</AppButton>
+        <AppButton v-if="canCreate && ['FAILED', 'CANCELLED'].includes(selected.state) && selected.evidenceSchemaVersion === 3 && selected.evidenceId && !selected.contentExpired" :disabled="writing || runsLoading || runs.some(item => !item.run.stopConfirmed)" @click="action('retry')">显式重试</AppButton>
+        <AppButton v-if="['BLOCKED', 'READY', 'RUNNING', 'CANCELLING'].includes(selected.state) && canCreate && (canManage || selected.createdBy === userId)" :disabled="writing" @click="action('cancel')">取消任务</AppButton>
       </div>
       <article v-for="item in runs" :key="item.run.runId" class="analysis-run">
         <h3>第 {{ item.run.attempt }} 次尝试 · {{ item.run.state }}</h3>
         <p v-if="!item.run.stopConfirmed" class="notice notice-warning">本次执行停止尚未确认，不能重试；材料工具关闭不能证明宿主模型已停止。</p>
         <p v-if="item.run.hostStopState === 'UNKNOWN'" class="muted">本地材料工具：{{ item.run.localToolsStopped ? '已关闭' : '尚未确认关闭' }} · 宿主停止：未知</p>
         <p v-if="item.run.errorCode" class="field-error">{{ reasons[item.run.errorCode] ?? item.run.errorCode }}</p>
-        <form v-if="canManage && !item.run.stopConfirmed && (['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(item.run.state) || selected.state === 'CANCELLING')" @submit.prevent="confirmStop(item.run.runId)"><label>实际核验本次分析结束的依据<input v-model="stopBasis" maxlength="2000" required placeholder="记录本地工具关闭及本次宿主分析结束的实际依据"></label><button class="button" :disabled="writing || !stopBasis.trim()">已核验环境停止</button></form>
+        <form v-if="canManage && !item.run.stopConfirmed && (['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(item.run.state) || selected.state === 'CANCELLING')" @submit.prevent="confirmStop(item.run.runId)"><label>实际核验本次分析结束的依据<input v-model="stopBasis" maxlength="2000" required placeholder="记录本地工具关闭及本次宿主分析结束的实际依据"></label><AppButton type="submit" :disabled="writing || !stopBasis.trim()">已核验环境停止</AppButton></form>
         <p v-if="item.contentExpired" class="notice">此结果内容已过期。</p>
         <template v-else-if="item.result">
           <h3>{{ item.result.conclusion === 'INSUFFICIENT_EVIDENCE' ? '证据不足' : '根因候选' }}</h3><p class="analysis-text">{{ item.result.summary }}</p>
@@ -216,24 +217,24 @@ onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired);
           <template v-for="(entries, label) in { '未知项': item.result.unknowns, '风险': item.result.risks, '修复建议（未执行）': item.result.fixSuggestions, '验证建议（未执行）': item.result.validationSuggestions }" :key="label"><h4 v-if="entries.length">{{ label }}</h4><ul v-if="entries.length"><li v-for="(entry, index) in entries" :key="index" class="analysis-text">{{ entry }}</li></ul></template>
         </template>
       </article>
-      <div v-if="runs.length || runPage > 0" class="analysis-actions"><button class="button" :disabled="runPage === 0" @click="loadRuns(runPage - 1)">上次尝试页</button><span>尝试第 {{ runPage + 1 }} 页</span><button class="button" :disabled="runs.length < 20 || runPage >= 1000" @click="loadRuns(runPage + 1)">下次尝试页</button></div>
+      <div v-if="runs.length || runPage > 0" class="analysis-actions"><AppButton :disabled="runPage === 0" @click="loadRuns(runPage - 1)">上次尝试页</AppButton><span>尝试第 {{ runPage + 1 }} 页</span><AppButton :disabled="runs.length < 20 || runPage >= 1000" @click="loadRuns(runPage + 1)">下次尝试页</AppButton></div>
     </template>
   </section>
 </template>
 
 <style scoped>
-.analysis-panel { margin-top: 20px; }
+.analysis-panel { margin-top: var(--space-20); }
 /* 外层卡片已提供内边距，标题与正文共享左侧基线。 */
-.analysis-panel > .panel-header { padding: 0 0 16px; flex-wrap: wrap; align-items: flex-start; }
+.analysis-panel > .panel-header { padding: 0 0 var(--space-16); flex-wrap: wrap; align-items: flex-start; }
 .analysis-panel > .panel-header > div { flex: 1 1 320px; min-width: 0; }
 .analysis-panel > .panel-header > .button { flex-shrink: 0; }
 /* 复用元信息样式，分析任务 ID 保持单行省略。 */
 .analysis-meta .meta-item { min-width: 0; }
-.analysis-actions, .analysis-task-list { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
-.analysis-code { background: var(--color-bg, #f7f9fc); padding: 14px; overflow: auto; white-space: pre; border-radius: 8px; }
+.analysis-actions, .analysis-task-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10); margin: var(--space-14) 0; }
+.analysis-code { background: var(--color-bg); padding: var(--space-14); overflow: auto; white-space: pre; border-radius: var(--radius-md); }
 .analysis-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.analysis-run { border-top: 1px solid var(--color-border, #e4e8f0); margin-top: 18px; padding-top: 16px; }
-.analysis-outcome { margin: 16px 0; }
+.analysis-run { border-top: 1px solid var(--color-border); margin-top: var(--space-18); padding-top: var(--space-16); }
+.analysis-outcome { margin: var(--space-16) 0; }
 .analysis-outcome li small { display: block; }
-.analysis-run input { display: block; width: 100%; margin: 8px 0; }
+.analysis-run input { display: block; width: 100%; margin: var(--space-8) 0; }
 </style>

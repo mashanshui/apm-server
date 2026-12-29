@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import StatusMessage from './StatusMessage.vue'
 import { ApiError, errorMessage } from '../api/http'
@@ -423,10 +424,10 @@ onBeforeUnmount(() => {
               : '请上传与崩溃版本对应的符号文件。仅有函数符号时无法显示源码行号，建议优先上传包含调试信息的文件。首次还原成功后，替换符号文件不会补充该帧行号。冲突时需确认整批；上传成功仅表示文件和工作已登记。' }}
           </p>
           <div v-if="!conflict && !nativeConflict" class="symbol-dialog-actions">
-            <button class="button" type="button" :disabled="uploading" @click="requestClose">取消</button>
-            <button class="button button-primary" type="submit" :disabled="uploading || !appVersion || !selectedFile">
+            <AppButton type="button" :disabled="uploading" @click="requestClose">取消</AppButton>
+            <AppButton variant="primary" type="submit" :disabled="uploading || !appVersion || !selectedFile">
               {{ uploading ? '校验并上传中…' : symbolType === 'MAPPING' ? '上传 mapping' : '上传 SO ZIP' }}
-            </button>
+            </AppButton>
           </div>
         </form>
       </section>
@@ -441,8 +442,8 @@ onBeforeUnmount(() => {
           <p>传入 SHA-256：{{ entry.incomingSha256 }}</p>
         </div>
         <div class="symbol-dialog-actions">
-          <button class="button" type="button" :disabled="uploading" @click="nativeConflict = null; nativeConflictFile = null">取消</button>
-          <button class="button button-primary" type="button" :disabled="uploading" @click="confirmNative">确认整批</button>
+          <AppButton type="button" :disabled="uploading" @click="nativeConflict = null; nativeConflictFile = null">取消</AppButton>
+          <AppButton variant="primary" type="button" :disabled="uploading" @click="confirmNative">确认整批</AppButton>
         </div>
       </section>
 
@@ -461,8 +462,8 @@ onBeforeUnmount(() => {
           <div class="meta-item"><dt>新 SHA-256</dt><dd><code v-if="conflictFileSha256">{{ conflictFileSha256 }}</code><span v-else-if="uploading">正在计算…</span><span v-else class="field-error">计算失败，已阻止替换。请取消后在支持 SHA-256 的安全页面重试。</span></dd></div>
         </dl>
         <div class="symbol-dialog-actions">
-          <button class="button" type="button" :disabled="uploading" @click="conflict = null; conflictFile = null">取消</button>
-          <button class="button button-primary" type="button" :disabled="uploading || !conflictFileSha256" @click="confirmReplace">确认替换</button>
+          <AppButton type="button" :disabled="uploading" @click="conflict = null; conflictFile = null">取消</AppButton>
+          <AppButton variant="primary" type="button" :disabled="uploading || !conflictFileSha256" @click="confirmReplace">确认替换</AppButton>
         </div>
       </section>
     </div>
@@ -470,44 +471,44 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.symbol-upload-dialog { width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 64px); padding: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 90px #192f5140; color: var(--text); background: var(--surface, white); }
-.symbol-upload-dialog::backdrop { background: #152c4b66; backdrop-filter: blur(3px); }
-.symbol-dialog-header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 22px 26px; background: white; border-bottom: 1px solid var(--line); }
-.symbol-dialog-kind { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .1em; }
-.symbol-dialog-header h2 { margin: 6px 0 0; font-size: 19px; }
-.symbol-dialog-close { border: 0; background: #f3f6fa; width: 30px; height: 30px; border-radius: 6px; font-size: 22px; color: var(--muted); cursor: pointer; }
+.symbol-upload-dialog { width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 64px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius-14); box-shadow: var(--shadow-upload); color: var(--text); background: var(--surface); }
+.symbol-upload-dialog::backdrop { background: var(--upload-mask); backdrop-filter: blur(3px); }
+.symbol-dialog-header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: var(--space-22) var(--space-26); background: var(--surface); border-bottom: 1px solid var(--line); }
+.symbol-dialog-kind { color: var(--muted); font-size: var(--font-size-10); font-weight: 700; letter-spacing: .1em; }
+.symbol-dialog-header h2 { margin: var(--space-6) 0 0; font-size: var(--font-size-19); }
+.symbol-dialog-close { border: 0; background: var(--upload-close); width: 30px; height: 30px; border-radius: var(--radius-sm); font-size: var(--font-size-22); color: var(--muted); cursor: pointer; }
 .symbol-dialog-close:disabled { cursor: wait; opacity: .5; }
-.symbol-dialog-body { padding: 20px 26px 0; }
-.symbol-upload-type-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 8px; background: #f1f4f9; }
-.symbol-upload-type-switch button { border: 0; background: transparent; padding: 7px 14px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted-strong); cursor: pointer; }
-.symbol-upload-type-switch button[aria-selected="true"] { background: white; color: var(--primary); box-shadow: 0 1px 3px #0f25441a; }
+.symbol-dialog-body { padding: var(--space-20) var(--space-26) 0; }
+.symbol-upload-type-switch { display: inline-flex; gap: var(--space-4); padding: var(--space-4); margin-bottom: var(--space-18); border-radius: var(--radius-md); background: var(--upload-switch); }
+.symbol-upload-type-switch button { border: 0; background: transparent; padding: var(--space-7) var(--space-14); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-13); font-weight: 600; color: var(--muted-strong); cursor: pointer; }
+.symbol-upload-type-switch button[aria-selected="true"] { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-upload-switch); }
 .symbol-upload-type-switch button:disabled { opacity: .6; cursor: not-allowed; }
-.symbol-dialog-description { margin: 0 0 18px; color: var(--muted-strong); font-size: 12px; line-height: 1.7; }
+.symbol-dialog-description { margin: 0 0 var(--space-18); color: var(--muted-strong); font-size: var(--font-size-12); line-height: var(--leading-1-7); }
 .symbol-upload-panel { margin: 0; overflow: visible; }
 .symbol-upload-form { padding-top: 0; }
-.symbol-upload-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+.symbol-upload-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-16); margin-bottom: var(--space-18); }
 .symbol-upload-fields:has(> :only-child) { grid-template-columns: 1fr; }
-.symbol-upload-form > .field { margin: 0 0 18px; }
-.symbol-upload-form label { font-size: 12px; }
-.symbol-upload-form input[readonly] { background: #f5f7fa; color: var(--muted-strong); }
-.symbol-required { color: #d36363; }
-.symbol-optional { margin-left: 4px; font-size: 10px; font-weight: 400; color: var(--muted); }
-.symbol-file-picker { position: relative; border: 1px dashed #b8cce4; background: #f8fbff; border-radius: 8px; padding: 22px 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
-.symbol-file-picker:hover, .symbol-file-picker:focus-within { border-color: var(--primary); background: #f1f7ff; }
-.symbol-file-picker svg { color: #5c8dcc; }
-.symbol-file-picker strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; max-width: 100%; }
-.symbol-file-picker span { font-size: 11px; color: var(--muted); }
+.symbol-upload-form > .field { margin: 0 0 var(--space-18); }
+.symbol-upload-form label { font-size: var(--font-size-12); }
+.symbol-upload-form input[readonly] { background: var(--symbol-muted); color: var(--muted-strong); }
+.symbol-required { color: var(--upload-error); }
+.symbol-optional { margin-left: var(--space-4); font-size: var(--font-size-10); font-weight: 400; color: var(--muted); }
+.symbol-file-picker { position: relative; border: 1px dashed var(--upload-border); background: var(--upload-picker-bg); border-radius: var(--radius-md); padding: var(--space-22) var(--space-18); display: flex; flex-direction: column; align-items: center; gap: var(--space-8); text-align: center; }
+.symbol-file-picker:hover, .symbol-file-picker:focus-within { border-color: var(--primary); background: var(--upload-focus); }
+.symbol-file-picker svg { color: var(--upload-accent); }
+.symbol-file-picker strong { font-size: var(--font-size-13); font-weight: 500; overflow-wrap: anywhere; max-width: 100%; }
+.symbol-file-picker span { font-size: var(--font-size-11); color: var(--muted); }
 .symbol-file-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.symbol-upload-progress { margin: 0 0 14px; padding: 10px 12px; border-radius: 6px; background: #edf5ff; color: #245ca3; font-size: 12px; }
-.symbol-upload-hint { font-size: 11px; color: var(--muted); background: #f6f8fb; border-radius: 6px; padding: 11px 13px; line-height: 1.7; margin: 0 0 18px; }
-.symbol-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 0; border-top: 1px solid var(--line); }
+.symbol-upload-progress { margin: 0 0 var(--space-14); padding: var(--space-10) var(--space-12); border-radius: var(--radius-sm); background: var(--symbol-info); color: var(--upload-info); font-size: var(--font-size-12); }
+.symbol-upload-hint { font-size: var(--font-size-11); color: var(--muted); background: var(--surface-code); border-radius: var(--radius-sm); padding: var(--space-11) var(--space-13); line-height: var(--leading-1-7); margin: 0 0 var(--space-18); }
+.symbol-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-10); padding: var(--space-16) 0; border-top: 1px solid var(--line); }
 .symbol-dialog-actions .button { min-width: 80px; }
-.symbol-target { margin: 0 0 16px; padding: 11px 12px; border-left: 3px solid #83aee3; font-size: 12px; background: #f3f8ff; overflow-wrap: anywhere; }
-.symbol-target code { display: block; margin-top: 6px; font-size: 11px; }
-.symbol-native-conflict { border: 1px solid #ead2a0; background: #fffcf5; padding: 16px; margin-bottom: 18px; }
-.symbol-native-conflict .meta-item { min-width: 0; overflow-wrap: anywhere; font-size: 12px; padding: 10px 0; border-bottom: 1px solid #efe5d0; }
-.symbol-conflict-panel { border: 1px solid #ead2a0; margin-bottom: 18px; }
-.symbol-conflict-panel .meta-grid { grid-template-columns: 1fr; padding: 0 16px; }
-.symbol-conflict-panel .panel-header { padding: 16px; }
-.symbol-conflict-panel .symbol-dialog-actions { padding: 14px 16px; }
+.symbol-target { margin: 0 0 var(--space-16); padding: var(--space-11) var(--space-12); border-left: 3px solid var(--upload-selected); font-size: var(--font-size-12); background: var(--upload-selected-bg); overflow-wrap: anywhere; }
+.symbol-target code { display: block; margin-top: var(--space-6); font-size: var(--font-size-11); }
+.symbol-native-conflict { border: 1px solid var(--upload-warning-line); background: var(--upload-warning-bg); padding: var(--space-16); margin-bottom: var(--space-18); }
+.symbol-native-conflict .meta-item { min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-12); padding: var(--space-10) 0; border-bottom: 1px solid var(--upload-divider); }
+.symbol-conflict-panel { border: 1px solid var(--upload-warning-line); margin-bottom: var(--space-18); }
+.symbol-conflict-panel .meta-grid { grid-template-columns: 1fr; padding: 0 var(--space-16); }
+.symbol-conflict-panel .panel-header { padding: var(--space-16); }
+.symbol-conflict-panel .symbol-dialog-actions { padding: var(--space-14) var(--space-16); }
 </style>

@@ -77,12 +77,12 @@ td:first-child {
   max-width: 380px;
   white-space: normal;
   overflow-wrap: anywhere;
-  line-height: 1.7;
+  line-height: var(--leading-1-7);
 }
 .fingerprint {
   white-space: nowrap;
   text-align: left;
-  font: 12px var(--font-mono);
+  font: var(--font-size-12) var(--font-mono);
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -90,7 +90,7 @@ td:first-child {
 }
 td:last-child {
   position: relative;
-  color: #aa5209;
+  color: var(--jank-warning);
   font-weight: 600;
 }
 [role='tooltip'] {
@@ -98,10 +98,10 @@ td:last-child {
   position: absolute;
   right: 8px;
   top: 0;
-  background: #172b48;
-  color: white;
-  padding: 9px 14px;
-  border-radius: 6px;
+  background: var(--jank-title);
+  color: var(--on-accent);
+  padding: var(--space-9) var(--space-14);
+  border-radius: var(--radius-sm);
   white-space: nowrap;
   z-index: 2;
 }

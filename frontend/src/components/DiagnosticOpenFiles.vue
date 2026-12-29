@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import type { DiagnosticOpenFiles } from '../types/crashDiagnostics'
 import { partitionText } from '../utils/diagnostics'
 
@@ -10,7 +11,7 @@ defineProps<{ openFiles: DiagnosticOpenFiles | null }>()
   <section class="panel detail-card diagnostic-card" aria-label="文件描述符">
     <div class="panel-header">
       <div><h2>FD 信息</h2><p>文件描述符总数与有限明细，目标类别已脱敏。</p></div>
-      <span class="badge">{{ partitionText(openFiles) }}</span>
+      <AppBadge>{{ partitionText(openFiles) }}</AppBadge>
     </div>
     <div class="diagnostic-section">
       <template v-if="openFiles">

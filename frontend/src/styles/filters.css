@@ -1,0 +1,162 @@
+/* =========================
+ * 紧凑筛选区与指标卡片（StatCard）
+ * ========================= */
+.filter-panel {
+  margin-bottom: var(--space-16);
+  padding: var(--space-14) var(--space-16);
+}
+
+.filter-panel .field { gap: var(--space-4); }
+.filter-panel .field label { font-size: var(--font-size-11-5); color: var(--muted); }
+.filter-panel .field input,
+.filter-panel .field select,
+.filter-panel .field .app-select-trigger { height: var(--control-sm); min-height: var(--control-sm); font-size: var(--font-size-12-5); }
+.filter-panel .field select { padding: var(--space-6) var(--space-10); line-height: var(--leading-20px); }
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: var(--space-10) var(--space-12);
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line);
+}
+
+.filter-actions .subtitle { font-size: var(--font-size-11-5); }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin-bottom: var(--space-16);
+}
+
+.stat-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 108px;
+  padding: var(--space-14) var(--space-16) var(--space-13);
+}
+
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--stat-neutral);
+}
+
+.stat-card.stat-danger::before { background: var(--danger); }
+.stat-card.stat-warning::before { background: var(--stat-warning); }
+.stat-card.stat-success::before { background: var(--stat-success); }
+
+.stat-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  color: var(--muted-strong);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+}
+
+.stat-value {
+  margin: var(--space-10) 0 var(--space-4);
+  color: var(--text-strong);
+  font-size: var(--font-size-24);
+  font-weight: 700;
+  line-height: var(--leading-1-15);
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card.stat-danger .stat-value { color: var(--stat-danger-text); }
+.stat-card.stat-warning .stat-value { color: var(--warning); }
+.stat-card.stat-success .stat-value { color: var(--stat-success-text); }
+.stat-value.is-placeholder { color: var(--text-subdued); font-weight: 600; }
+
+.stat-footnote {
+  color: var(--muted);
+  font-size: var(--font-size-11);
+  line-height: var(--leading-1-4);
+}
+
+/* 图表与内容网格 */
+.content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.68fr);
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+}
+
+.chart-wrap {
+  height: 300px;
+  padding: var(--space-4) var(--space-14) var(--space-14);
+}
+
+.chart {
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+}
+
+.status-summary-body {
+  padding: var(--space-2) var(--space-20) var(--space-20);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.status-summary-card {
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.status-summary-card p {
+  margin: 0;
+  color: var(--muted-strong);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-65);
+}
+
+.status-summary-list {
+  display: grid;
+  gap: var(--space-10);
+  margin: 0;
+  padding: 0;
+}
+
+.status-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-9) var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--font-size-12);
+}
+
+.status-summary-row dt { color: var(--muted); }
+.status-summary-row dd {
+  margin: 0;
+  color: var(--text-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

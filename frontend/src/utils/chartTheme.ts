@@ -1,77 +1,101 @@
-/**
- * ECharts 浅色精密遥测图表公共主题工具。
- * 统一坐标轴、网格线、浮层提示与面积渐变样式，避免各图表视觉割裂或残留暗色配色。
- */
+import { color } from 'echarts/core'
 
-/** 多序列遥测图表调色板，兼顾色相区分度与浅色背景可读性。 */
-export const CHART_PALETTE = [
-  '#0e62d0',
-  '#0f9668',
-  '#d97706',
-  '#c93756',
-  '#635bff',
-  '#0891b2',
-] as const
+/** 每次绘制只读取一份根样式。测试可注入固定的计算值。 */
+export function readChartTheme(style: Pick<CSSStyleDeclaration, 'getPropertyValue'> = getComputedStyle(document.documentElement)) {
+  /** 变量缺失时给出精确名称，避免 Canvas 静默使用黑色。 */
+  function read(name: string): string {
+    /** 去掉自定义属性在声明中保留的空格。 */
+    const value = style.getPropertyValue('--' + name).trim()
+    if (!value || value.includes('var(')) throw new Error('未解析图表变量 --' + name)
+    return value
+  }
 
-/** 图表基础视觉令牌。 */
-export const CHART_COLORS = {
-  /** 主序列技术蓝。 */
-  primary: '#0e62d0',
-  /** 辅助序列翠绿。 */
-  secondary: '#0f9668',
-  /** 坐标轴基线颜色。 */
-  axisLine: '#d6e0eb',
-  /** 坐标轴刻度标签颜色（满足浅底 AA 对比度）。 */
-  axisLabel: '#526277',
-  /** 水平辅助网格线颜色。 */
-  splitLine: '#e8eef5',
-  /** 提示框背景色。 */
-  tooltipBg: '#ffffff',
-  /** 提示框描边色。 */
-  tooltipBorder: '#d6e0eb',
-  /** 提示框文字主色。 */
-  tooltipText: '#0f172a',
-  /** 十字准星指示线颜色。 */
-  pointerLine: '#94a3b8',
-} as const
+  /** 按 ECharts 的颜色解析规则校验。 */
+  function paint(name: string): string {
+    /** Canvas 所需的具体色值。 */
+    const value = read(name)
+    if (!color.parse(value)) throw new Error('图表颜色无效 --' + name)
+    return value
+  }
+
+  /** 仅将明确的像素值转换为图表数值。 */
+  function pixels(name: string): number {
+    /** 带单位的尺寸。 */
+    const value = read(name)
+    if (!/^\d+(?:\.\d+)?px$/.test(value)) throw new Error('图表尺寸无效 --' + name)
+    return Number.parseFloat(value)
+  }
+
+  /** 曲线、节点和渐变取同一主色。 */
+  const primary = paint('primary')
+  return {
+    primary,
+    palette: [primary, ...['secondary', 'orange', 'red', 'violet', 'cyan'].map(key => paint('chart-' + key))],
+    jankPalette: ['first', 'second', 'third'].map(key => paint('chart-jank-' + key)),
+    health: paint('chart-health'),
+    healthGrid: paint('chart-health-grid'),
+    device: paint('chart-device'),
+    axisLine: paint('chart-axis'),
+    axisLabel: paint('muted'),
+    axisSize: pixels('font-size-11'),
+    legend: paint('text-slate'),
+    legendSize: pixels('font-size-11-5'),
+    splitLine: paint('chart-grid'),
+    surface: paint('surface'),
+    tooltipText: paint('text-strong'),
+    tooltipSize: pixels('font-size-12'),
+    tooltipFont: read('chart-font'),
+    tooltipRadius: pixels('radius-md'),
+    tooltipShadow: read('chart-tooltip-shadow'),
+    pointerLine: paint('chart-pointer'),
+    observation: {
+      color: paint('trend-text'),
+      backgroundColor: paint('trend-bg'),
+      borderRadius: pixels('radius-5'),
+    },
+  }
+}
+
+/** 单轮构建中传递给坐标轴和提示框的样式快照。 */
+type ChartTheme = ReturnType<typeof readChartTheme>
 
 /** 构造统一浅色风格坐标轴提示框配置。 */
-export function buildAxisTooltip(extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function buildAxisTooltip(theme: ChartTheme, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     trigger: 'axis',
-    backgroundColor: CHART_COLORS.tooltipBg,
-    borderColor: CHART_COLORS.tooltipBorder,
+    backgroundColor: theme.surface,
+    borderColor: theme.axisLine,
     borderWidth: 1,
     padding: [10, 12],
     textStyle: {
-      color: CHART_COLORS.tooltipText,
-      fontSize: 12,
-      fontFamily: '"Inter", "PingFang SC", system-ui, sans-serif',
+      color: theme.tooltipText,
+      fontSize: theme.tooltipSize,
+      fontFamily: theme.tooltipFont,
     },
     axisPointer: {
       type: 'line',
       lineStyle: {
-        color: CHART_COLORS.pointerLine,
+        color: theme.pointerLine,
         width: 1,
         type: 'dashed',
       },
     },
-    extraCssText: 'border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);',
+    extraCssText: `border-radius: ${theme.tooltipRadius}px; box-shadow: ${theme.tooltipShadow};`,
     ...extra,
   }
 }
 
 /** 构造统一浅色类目横轴配置。 */
-export function buildCategoryXAxis(data: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function buildCategoryXAxis(theme: ChartTheme, data: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     type: 'category',
     boundaryGap: false,
     data,
-    axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
+    axisLine: { lineStyle: { color: theme.axisLine } },
     axisTick: { show: false },
     axisLabel: {
-      color: CHART_COLORS.axisLabel,
-      fontSize: 11,
+      color: theme.axisLabel,
+      fontSize: theme.axisSize,
       margin: 10,
       hideOverlap: true,
     },
@@ -80,25 +104,25 @@ export function buildCategoryXAxis(data: string[], extra: Record<string, unknown
 }
 
 /** 构造统一浅色数值纵轴配置。 */
-export function buildValueYAxis(extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function buildValueYAxis(theme: ChartTheme, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     type: 'value',
     axisLine: { show: false },
     axisTick: { show: false },
     nameTextStyle: {
-      color: CHART_COLORS.axisLabel,
-      fontSize: 11,
+      color: theme.axisLabel,
+      fontSize: theme.axisSize,
       padding: [0, 0, 4, 0],
     },
     splitLine: {
       lineStyle: {
-        color: CHART_COLORS.splitLine,
+        color: theme.splitLine,
         type: 'dashed',
       },
     },
     axisLabel: {
-      color: CHART_COLORS.axisLabel,
-      fontSize: 11,
+      color: theme.axisLabel,
+      fontSize: theme.axisSize,
     },
     ...extra,
   }
@@ -159,7 +183,7 @@ export function getSeriesVisualStyle(index: number) {
 }
 
 /** 构造由上至下自然衰减的面积渐变对象，兼容 ECharts Canvas 渲染器。 */
-export function buildAreaGradient(topRgba: string, bottomRgba: string): Record<string, unknown> {
+export function buildAreaGradient(theme: ChartTheme, opacity: number): Record<string, unknown> {
   return {
     type: 'linear',
     x: 0,
@@ -167,8 +191,8 @@ export function buildAreaGradient(topRgba: string, bottomRgba: string): Record<s
     x2: 0,
     y2: 1,
     colorStops: [
-      { offset: 0, color: topRgba },
-      { offset: 1, color: bottomRgba },
+      { offset: 0, color: color.modifyAlpha(theme.primary, opacity) },
+      { offset: 1, color: color.modifyAlpha(theme.primary, 0.01) },
     ],
   }
 }

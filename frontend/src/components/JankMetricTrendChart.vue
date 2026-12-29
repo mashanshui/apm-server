@@ -11,8 +11,7 @@ import {
   buildBaseChartOption,
   buildCategoryXAxis,
   buildValueYAxis,
-  CHART_COLORS,
-  CHART_PALETTE,
+  readChartTheme,
   getSeriesVisualStyle,
 } from '../utils/chartTheme'
 import { formatDate } from '../utils/format'
@@ -89,6 +88,8 @@ function selectAlgorithm(mode: string): void {
 /** 渲染平均值与分位数趋势，缺失时间桶保持断线；全部对比时用实线/虚线区分算法。 */
 function render(): void {
   if (!chart) return
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
   const data = dataset.value
   const comparingMultiple = showAlgorithmSwitcher.value && selectedAlgorithm.value === 'all'
   const algoLineTypes = ['solid', 'dashed', 'dotted'] as const
@@ -103,15 +104,15 @@ function render(): void {
       symbol: visual.symbol,
       showSymbol: true,
       lineStyle: { width: 2, type: lineType },
-      itemStyle: { color: CHART_PALETTE[index % CHART_PALETTE.length] },
+      itemStyle: { color: theme.palette[index % theme.palette.length] },
       data: item.data,
     }
   })
   chart.setOption(buildBaseChartOption({
     animationDuration: 340,
-    color: [...CHART_PALETTE],
+    color: [...theme.palette],
     grid: { top: 58, right: props.metric === 'fps' ? 60 : 68, bottom: 36, left: 56 },
-    tooltip: buildAxisTooltip(),
+    tooltip: buildAxisTooltip(theme),
     legend: {
       type: 'scroll',
       top: 8,
@@ -119,10 +120,10 @@ function render(): void {
       right: 12,
       itemWidth: 14,
       itemHeight: 8,
-      textStyle: { color: CHART_COLORS.axisLabel, fontSize: 11 },
+      textStyle: { color: theme.axisLabel, fontSize: theme.axisSize },
     },
-    xAxis: buildCategoryXAxis(data.buckets.map(props.metric === 'fps' ? formatDate : suspensionDate)),
-    yAxis: buildValueYAxis({
+    xAxis: buildCategoryXAxis(theme, data.buckets.map(props.metric === 'fps' ? formatDate : suspensionDate)),
+    yAxis: buildValueYAxis(theme, {
       name: props.metric === 'fps' ? '帧/秒' : '秒/小时前台时长',
     }),
     series,
@@ -188,8 +189,8 @@ onBeforeUnmount(() => { chart?.dispose(); chart = null })
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 0 20px 6px;
+  gap: var(--space-10) var(--space-14);
+  padding: 0 var(--space-20) var(--space-6);
 }
 
 .trend-toolbar .trend-zone {
@@ -201,8 +202,8 @@ onBeforeUnmount(() => { chart?.dispose(); chart = null })
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px;
+  gap: var(--space-4);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
@@ -210,12 +211,12 @@ onBeforeUnmount(() => { chart?.dispose(); chart = null })
 
 .algorithm-pill {
   min-height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-5);
   background: transparent;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -226,7 +227,7 @@ onBeforeUnmount(() => { chart?.dispose(); chart = null })
 }
 
 .algorithm-pill.is-active {
-  border-color: #c2dafb;
+  border-color: var(--primary-border);
   background: var(--surface);
   color: var(--primary);
   font-weight: 600;

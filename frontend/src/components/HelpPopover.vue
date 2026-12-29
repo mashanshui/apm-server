@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  margin-left: 6px;
+  margin-left: var(--space-6);
 }
 
 .help-trigger {
@@ -113,22 +113,22 @@ onBeforeUnmount(() => {
   width: 18px;
   height: 18px;
   padding: 0;
-  border-radius: 999px;
-  border: 1px solid #94a3b8;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 12px;
+  border-radius: var(--radius-999);
+  border: 1px solid var(--line-hover);
+  background: var(--surface-subtle);
+  color: var(--text-slate);
+  font-size: var(--font-size-12);
   font-weight: 700;
-  line-height: 1;
+  line-height: var(--leading-1);
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .help-trigger:hover,
 .help-trigger[aria-expanded='true'] {
-  background: #0f172a;
-  border-color: #0f172a;
-  color: #ffffff;
+  background: var(--text-strong);
+  border-color: var(--text-strong);
+  color: var(--on-accent);
 }
 
 .help-popover {
@@ -138,36 +138,36 @@ onBeforeUnmount(() => {
   z-index: 40;
   box-sizing: border-box;
   width: var(--help-popover-width, 300px);
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
-  color: #1e293b;
-  font-size: 12px;
-  line-height: 1.55;
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--help-border);
+  background: var(--surface);
+  box-shadow: var(--shadow-help);
+  color: var(--text);
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-55);
   text-align: left;
 }
 
 .help-popover-title {
-  margin-bottom: 6px;
-  font-size: 13px;
+  margin-bottom: var(--space-6);
+  font-size: var(--font-size-13);
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-strong);
 }
 
 .help-popover-row {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-6);
 }
 
 .help-popover-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #e2e8f0;
-  color: #475569;
-  font-size: 11px;
+  gap: var(--space-8) var(--space-14);
+  margin-top: var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--help-divider);
+  color: var(--text-slate);
+  font-size: var(--font-size-11);
 }
 </style>

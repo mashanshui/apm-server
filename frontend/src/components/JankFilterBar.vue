@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { useLocalRange } from '../utils/localRange'
 import { reactive, watch } from 'vue'
 import type { JankFilterForm } from '../types/jank'
@@ -144,9 +145,9 @@ function submit(event: Event) {
         aria-label="卡顿快捷时间范围"
         @select="selectQuickRange"
       />
-      <button class="button button-primary" type="submit" :disabled="loading">
+      <AppButton variant="primary" type="submit" :disabled="loading">
         {{ loading ? '查询中…' : '应用筛选' }}
-      </button>
+      </AppButton>
     </div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>

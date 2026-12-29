@@ -165,16 +165,16 @@ function collapse() {
 .branch {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
+  gap: var(--space-10);
+  padding: var(--space-10) 0;
   border-bottom: 1px solid var(--line);
 }
 .tools {
   flex-wrap: wrap;
 }
 .tools input:not([type="checkbox"]) {
-  height: 34px;
-  padding: 0 10px;
+  height: var(--control-sm);
+  padding: 0 var(--space-10);
 }
 .method {
   flex: 1;
@@ -182,7 +182,7 @@ function collapse() {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font: 13px var(--font-mono);
+  font: var(--font-size-13) var(--font-mono);
   color: var(--text);
   background: none;
   border: 0;
@@ -195,7 +195,7 @@ function collapse() {
   font-weight: 700;
 }
 .cost {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   width: 150px;
   font-variant-numeric: tabular-nums;
 }
@@ -203,7 +203,7 @@ function collapse() {
   height: 4px;
   display: block;
   background: var(--primary);
-  border-radius: 2px;
-  margin-top: 4px;
+  border-radius: var(--radius-2);
+  margin-top: var(--space-4);
 }
 </style>

@@ -1,0 +1,85 @@
+/* =========================
+ * 状态反馈（加载、空态、错误、提示条）
+ * ========================= */
+.empty-state, .loading-state, .error-state {
+  display: grid;
+  min-height: 168px;
+  place-items: center;
+  padding: var(--space-28) var(--space-24);
+  color: var(--muted);
+  text-align: center;
+}
+
+.status-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-10);
+  max-width: 420px;
+}
+
+.status-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2.5px solid var(--loading-track);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+
+.status-glyph {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--status-icon);
+}
+
+.status-glyph svg { width: 18px; height: 18px; display: block; }
+
+.error-state .status-glyph {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.error-state { color: var(--danger); }
+.error-state p, .empty-state p, .loading-state p { margin: 0; font-size: var(--font-size-13); line-height: var(--leading-1-55); }
+.error-state .button { margin-top: var(--space-4); }
+.page-state { min-height: 240px; }
+
+.notice {
+  margin-bottom: var(--space-16);
+  padding: var(--space-10) var(--space-14);
+  border: 1px solid var(--warning-border);
+  border-left: 3px solid var(--warning-accent);
+  border-radius: var(--radius-sm);
+  color: var(--warning-text);
+  background: var(--warning-soft);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-55);
+}
+
+.notice-warning {
+  border-color: var(--warning-border);
+  border-left-color: var(--warning-accent);
+  color: var(--warning-text);
+  background: var(--warning-soft);
+}
+
+.notice-info {
+  border-color: var(--primary-border);
+  border-left-color: var(--primary);
+  color: var(--info-text);
+  background: var(--primary-soft);
+}
+
+.notice-success {
+  border-color: var(--success-border);
+  border-left-color: var(--success);
+  color: var(--success-text);
+  background: var(--success-soft);
+}

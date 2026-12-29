@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/http'
@@ -80,16 +81,16 @@ async function submit() {
           <svg class="auth-telemetry-svg" viewBox="0 0 420 76" fill="none">
             <defs>
               <linearGradient id="apm-wave-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
-                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+                <stop offset="0%" stop-color="var(--auth-chart)" stop-opacity="0.28" />
+                <stop offset="100%" stop-color="var(--auth-chart)" stop-opacity="0" />
               </linearGradient>
             </defs>
-            <line x1="0" y1="20" x2="420" y2="20" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 4" />
-            <line x1="0" y1="48" x2="420" y2="48" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 4" />
+            <line x1="0" y1="20" x2="420" y2="20" stroke="var(--auth-chart-grid)" stroke-dasharray="3 4" />
+            <line x1="0" y1="48" x2="420" y2="48" stroke="var(--auth-chart-grid)" stroke-dasharray="3 4" />
             <path d="M0 58 C42 56, 62 46, 98 48 C134 50, 152 24, 186 26 C218 28, 240 44, 276 38 C312 32, 336 14, 368 20 C392 24, 406 30, 420 28 L420 76 L0 76 Z" fill="url(#apm-wave-fill)" />
-            <path d="M0 58 C42 56, 62 46, 98 48 C134 50, 152 24, 186 26 C218 28, 240 44, 276 38 C312 32, 336 14, 368 20 C392 24, 406 30, 420 28" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
-            <circle cx="186" cy="26" r="3.5" fill="#0d1520" stroke="#38bdf8" stroke-width="2" />
-            <circle cx="368" cy="20" r="3.5" fill="#0d1520" stroke="#4ade80" stroke-width="2" />
+            <path d="M0 58 C42 56, 62 46, 98 48 C134 50, 152 24, 186 26 C218 28, 240 44, 276 38 C312 32, 336 14, 368 20 C392 24, 406 30, 420 28" stroke="var(--auth-chart)" stroke-width="2" stroke-linecap="round" />
+            <circle cx="186" cy="26" r="3.5" fill="var(--auth-bg)" stroke="var(--auth-chart)" stroke-width="2" />
+            <circle cx="368" cy="20" r="3.5" fill="var(--auth-bg)" stroke="var(--auth-success)" stroke-width="2" />
           </svg>
         </div>
       </div>
@@ -159,10 +160,10 @@ async function submit() {
               </button>
             </div>
           </div>
-          <button class="button button-primary button-wide" type="submit" :disabled="submitted">
+          <AppButton variant="primary" class="button-wide" type="submit" :disabled="submitted">
             <span v-if="submitted" class="button-spinner" aria-hidden="true"></span>
             {{ submitted ? '正在登录…' : '登录' }}
-          </button>
+          </AppButton>
         </form>
         <p class="auth-footnote">需要访问权限？请联系你的平台管理员。</p>
       </div>
@@ -178,7 +179,7 @@ async function submit() {
 }
 
 .password-input-wrap input {
-  padding-right: 40px;
+  padding-right: var(--space-40);
 }
 
 .password-toggle-btn {
@@ -190,7 +191,7 @@ async function submit() {
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-4);
   background: transparent;
   color: var(--muted);
   transition: color 120ms ease, background-color 120ms ease;

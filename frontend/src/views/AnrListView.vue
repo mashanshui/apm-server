@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { useLocalRange, localMillis } from '../utils/localRange'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -170,7 +172,7 @@ function share(count: number, total: number) {
         <div class="field"><label for="anr-os">Android 版本</label><input id="anr-os" v-model="draft.osVersion" maxlength="128" placeholder="全部版本" /></div>
         <div class="field"><label for="anr-model">机型</label><input id="anr-model" v-model="draft.deviceModel" maxlength="128" placeholder="全部机型" /></div>
       </AdvancedFilters>
-      <div class="filter-actions"><TimeRangeBar :from="filters.from" :to="filters.to" @select="selectQuickRange" /><button class="button button-primary" type="submit">应用筛选</button></div>
+      <div class="filter-actions"><TimeRangeBar :from="filters.from" :to="filters.to" @select="selectQuickRange" /><AppButton variant="primary" type="submit">应用筛选</AppButton></div>
       <p v-if="rangeError" class="notice notice-warning" role="alert">{{ rangeError }}</p>
     </form>
     <p v-if="expired" role="alert">登录状态已失效，请重新登录。</p>
@@ -184,7 +186,7 @@ function share(count: number, total: number) {
           <StatCard label="问题数" :value="formatNumber(stats.data.issueCount)" footnote="按主线程调用归组" />
         </div>
         <section class="panel">
-          <div class="panel-header"><h2>ANR 趋势</h2><span v-if="trend.data" class="badge">{{ trend.data.granularity === 'hour' ? '每小时' : '每天' }} · UTC 分桶</span></div>
+          <div class="panel-header"><h2>ANR 趋势</h2><AppBadge v-if="trend.data">{{ trend.data.granularity === 'hour' ? '每小时' : '每天' }} · UTC 分桶</AppBadge></div>
           <StatusMessage v-if="trend.error" kind="error" :message="trend.error" @retry="loadTrend" />
           <StatusMessage v-else-if="trend.loading" kind="loading" message="正在加载趋势…" />
           <AnrTrendChart v-else-if="trend.data?.points.length" :points="trend.data.points" :interval="trend.data.granularity" />
@@ -211,7 +213,7 @@ function share(count: number, total: number) {
               <td><RouterLink class="link-button summary" :to="{ name: 'anr-issue-events', params: { appId, fingerprint: row.group.fingerprint },
                 query: { ...anrFiltersToQuery(filters), origin: listing ? 'issues' : 'overview', ...(listing ? page : {}) } }">{{ row.group.summary }}</RouterLink>
                 <div class="anr-group-meta">
-                  <span class="badge">{{ { temporary: '临时', formal: '正式', single: '独立事件' }[row.group.status] }}</span>
+                  <AppBadge>{{ { temporary: '临时', formal: '正式', single: '独立事件' }[row.group.status] }}</AppBadge>
                   <template v-if="row.group.status === 'temporary'">
                     <small class="anr-group-version">{{ row.appVersion }} ({{ row.versionCode }}) ·</small>
                     <TruncatedId :value="row.buildId" class="anr-build-id" />
@@ -229,10 +231,10 @@ function share(count: number, total: number) {
           </table></div>
           <form v-if="listing" class="pagination-bar" @submit.prevent="go(jump)">
             <span>共 {{ result.data.issueCount }} 个问题 · {{ page.page }} / {{ pages }} 页</span>
-            <button type="button" class="button" :disabled="page.page === 1" @click="go(page.page - 1)">上一页</button>
-            <button v-for="n in numbers" :key="n" class="button" type="button" :aria-current="n === page.page ? 'page' : undefined" @click="go(n)">{{ n }}</button>
-            <button type="button" class="button" :disabled="page.page === pages" @click="go(page.page + 1)">下一页</button>
-            <input v-model="jump" aria-label="指定页码" inputmode="numeric" pattern="[0-9]+" /><button class="button">跳转</button>
+            <AppButton type="button" :disabled="page.page === 1" @click="go(page.page - 1)">上一页</AppButton>
+            <AppButton v-for="n in numbers" :key="n" type="button" :aria-current="n === page.page ? 'page' : undefined" @click="go(n)">{{ n }}</AppButton>
+            <AppButton type="button" :disabled="page.page === pages" @click="go(page.page + 1)">下一页</AppButton>
+            <input v-model="jump" aria-label="指定页码" inputmode="numeric" pattern="[0-9]+" /><AppButton type="submit">跳转</AppButton>
             <span v-if="jumpError" role="alert">{{ jumpError }}</span>
           </form>
         </template>
@@ -244,15 +246,15 @@ function share(count: number, total: number) {
 <style scoped>
 .anr-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .filter-grid { grid-template-columns: repeat(2, minmax(215px, 1.4fr)) repeat(2, minmax(125px, 1fr)); }
-.panel, .anr-stats { margin-bottom: 18px; }
+.panel, .anr-stats { margin-bottom: var(--space-18); }
 td:first-child { width: 46%; white-space: normal; overflow-wrap: break-word; }
 .summary { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: break-word; }
-code, small { font-size: 12px; color: var(--muted); }
-.anr-group-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; }
+code, small { font-size: var(--font-size-12); color: var(--muted); }
+.anr-group-meta { display: flex; align-items: center; gap: var(--space-6); min-width: 0; margin-top: var(--space-4); }
 .anr-group-version { flex-shrink: 0; white-space: nowrap; }
-.anr-build-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
-.fingerprint-row { margin-top: 5px; }
-.pagination-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.pagination-bar input { width: 65px; padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
-[aria-current="page"] { background: var(--primary); color: #ffffff; border-color: var(--primary); }
+.anr-build-id { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-12); }
+.fingerprint-row { margin-top: var(--space-5); }
+.pagination-bar { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+.pagination-bar input { width: 65px; padding: var(--space-7) var(--space-8); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+[aria-current="page"] { background: var(--primary); color: var(--on-accent); border-color: var(--primary); }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -56,7 +57,7 @@ const issueCount = computed(() => query.issues.value?.total ?? 0)
     <header class="page-header">
       <div><h1>泄漏问题</h1><p class="subtitle">问题和趋势仅统计 Activity Leak 和 Fragment Leak。大数组、大图等记录可在「全部报告」查看。</p></div>
       <div class="page-header-badges">
-        <RouterLink class="button" :to="{ name: 'memory-leak-reports', params: {appId}, query: {...memoryLeakFiltersToQuery(filters), page: '1', signature: undefined, keyword: undefined} }">全部报告</RouterLink><span class="badge badge-warning">SDK 报告的疑似问题</span><span v-if="query.issues.value" class="badge badge-success">数据源 · {{ formatDataSource(query.issues.value.dataSource) }}</span></div>
+        <RouterLink class="button" :to="{ name: 'memory-leak-reports', params: {appId}, query: {...memoryLeakFiltersToQuery(filters), page: '1', signature: undefined, keyword: undefined} }">全部报告</RouterLink><AppBadge tone="warning">SDK 报告的疑似问题</AppBadge><AppBadge v-if="query.issues.value" tone="success">数据源 · {{ formatDataSource(query.issues.value.dataSource) }}</AppBadge></div>
     </header>
 
     <MemoryLeakFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate($event)" />
@@ -70,7 +71,7 @@ const issueCount = computed(() => query.issues.value?.total ?? 0)
     </section>
 
     <section class="panel jank-region memory-leak-issues-region" aria-labelledby="memory-leak-issues-heading">
-      <div class="panel-header"><div><h2 id="memory-leak-issues-heading">疑似问题</h2><p>发生次数和影响设备数均由服务端去重计算，分页不会改变占比的分母。</p></div><span class="badge">{{ formatNumber(issueCount) }} 个问题</span></div>
+      <div class="panel-header"><div><h2 id="memory-leak-issues-heading">疑似问题</h2><p>发生次数和影响设备数均由服务端去重计算，分页不会改变占比的分母。</p></div><AppBadge>{{ formatNumber(issueCount) }} 个问题</AppBadge></div>
       <div class="memory-leak-summary"><span>总发生次数：{{ formatNumber(query.issues.value?.totalOccurrences) }}</span><span>总影响设备：{{ formatNumber(query.issues.value?.totalAffectedDevices) }}</span></div>
       <StatusMessage v-if="query.issuesError.value" kind="error" :message="query.issuesError.value" @retry="query.loadIssues" />
       <MemoryLeakIssueTable v-else :issues="query.issues.value?.items ?? []" :total="query.issues.value?.total ?? 0" :page="filters.page" :page-size="filters.pageSize" :app-id="appId" :query="memoryLeakFiltersToQuery(filters)" :loading="query.issuesLoading.value" @previous="previousPage" @next="nextPage" @sort="sortBy" />

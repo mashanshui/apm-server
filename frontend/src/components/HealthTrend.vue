@@ -4,7 +4,7 @@ import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import { buildCategoryXAxis, buildAxisTooltip } from '../utils/chartTheme'
+import { buildCategoryXAxis, buildAxisTooltip, buildBaseChartOption, readChartTheme } from '../utils/chartTheme'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 /** 同一天的两组数据；缺失时断线。 */
@@ -21,17 +21,20 @@ let chart: echarts.ECharts | undefined
 let observer: ResizeObserver | undefined
 /** 共享主题与独立刻度。 */
 function draw() {
-  chart?.setOption({
-    color: ['#1163ce', '#008575'],
+  if (!chart) return
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
+  chart.setOption(buildBaseChartOption({
+    color: [theme.health, theme.device],
     grid: { left: 16, right: 26, bottom: 12, top: 47, containLabel: true },
     legend: { left: 10, top: 4, itemWidth: 17 },
-    tooltip: buildAxisTooltip({}),
-    xAxis: { ...buildCategoryXAxis(props.labels), boundaryGap: true },
+    tooltip: buildAxisTooltip(theme, {}),
+    xAxis: { ...buildCategoryXAxis(theme, props.labels), boundaryGap: true },
     yAxis: { type: 'value', minInterval: props.percent ? undefined : 1,
-      axisLabel: { formatter: props.percent ? '{value}%' : '{value}' }, splitLine: { lineStyle: {color:'#e7ecf3'} } },
+      axisLabel: { formatter: props.percent ? '{value}%' : '{value}' }, splitLine: { lineStyle: {color:theme.healthGrid} } },
     series: props.series.map(s => ({...s, type:'line', connectNulls:false, symbol:'circle', symbolSize:7, showSymbol:true, showAllSymbol:true,
       tooltip: { valueFormatter: (v: unknown) => v == null ? '—' : String(v) + (props.percent ? '%' : '') } })),
-  }, true)
+  }), true)
 }
 onMounted(() => {
   if (!element.value) return

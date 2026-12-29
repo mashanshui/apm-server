@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { memoryLeakApi } from '../api/memoryLeakApi'
@@ -355,9 +356,9 @@ onBeforeUnmount(clearAll)
           </div>
           <p v-if="!listing.data.value?.items.length">当前页没有关联报告</p>
           <div class="pagination-actions" v-if="reports.data.value?.total">
-            <button class="button" :disabled="visiblePage <= 1" @click="changeReportPage(visiblePage-1)">{{ visiblePage > reportPageCount ? '末页' : '上一页' }}</button>
+            <AppButton :disabled="visiblePage <= 1" @click="changeReportPage(visiblePage-1)">{{ visiblePage > reportPageCount ? '末页' : '上一页' }}</AppButton>
             第 {{ visiblePage }} / {{ reportPageCount }} 页
-            <button class="button" :disabled="visiblePage >= reportPageCount" @click="changeReportPage(visiblePage+1)">下一页</button>
+            <AppButton :disabled="visiblePage >= reportPageCount" @click="changeReportPage(visiblePage+1)">下一页</AppButton>
           </div>
         </template>
       </section>
@@ -370,7 +371,7 @@ onBeforeUnmount(clearAll)
         <template v-else-if="current.data.value">
           <header class="sample-title"><strong>{{ formatDateTime(current.data.value.occurredAt) }} · {{ current.data.value.appVersion }} · {{ current.data.value.deviceModel || '—' }}</strong>
             <RouterLink class="button" :to="reportTarget(selected)">查看独立报告</RouterLink>
-            <button v-if="(reports.data.value?.total ?? 0) > 1" class="button" @click="comparing ? stopCompare() : comparePage(reportPage)">{{ comparing ? '退出比较' : '选择另一份报告比较' }}</button>
+            <AppButton v-if="(reports.data.value?.total ?? 0) > 1" @click="comparing ? stopCompare() : comparePage(reportPage)">{{ comparing ? '退出比较' : '选择另一份报告比较' }}</AppButton>
             <MemoryTimelineButton :app-id="appId" :anchor="current.data.value.occurredAt" :device="current.data.value.anonymousDeviceId"
               :process="current.data.value.processId" :historical="historical" />
           </header>
@@ -387,32 +388,32 @@ onBeforeUnmount(clearAll)
 </template>
 
 <style scoped>
-.issue-region { margin-top: 10px; }
-.issue-tools { display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:14px; padding:12px 16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-lg); }
+.issue-region { margin-top: var(--space-10); }
+.issue-tools { display:flex; flex-wrap:wrap; gap:var(--space-8) var(--space-22); margin-top:var(--space-14); padding:var(--space-12) var(--space-16); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-lg); }
 .issue-tools details { min-width:0; }
 .issue-tools details[open] { width:100%; }
-.issue-tools summary { font-size:12px; color:var(--primary-dark); cursor:pointer; }
+.issue-tools summary { font-size:var(--font-size-12); color:var(--primary-dark); cursor:pointer; }
 .rep-chain-hint { color: var(--muted); font-weight: 400; }
-.issue-tools summary + * { margin-top:12px; }
+.issue-tools summary + * { margin-top:var(--space-12); }
 .sample-title strong { flex-basis:100%; }
-.issue-stats .stat-card { padding:12px 16px; min-height:0; }
-.full-class-name { margin: 6px 0; color: var(--muted); overflow-wrap: break-word; font-size: 13px; }
+.issue-stats .stat-card { padding:var(--space-12) var(--space-16); min-height:0; }
+.full-class-name { margin: var(--space-6) 0; color: var(--muted); overflow-wrap: break-word; font-size: var(--font-size-13); }
 .issue-header-main { min-width: 0; flex: 1 1 auto; }
 .page-header h1 { overflow-wrap:break-word; }
-.issue-signature { margin: 6px 0; color: var(--muted); }
-.issue-root { color: var(--muted-strong); font-size: 13px; }
-.issue-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.issue-stat-text { margin-top: 12px; overflow-wrap: break-word; font-size: 15px; color: var(--text-strong); }
+.issue-signature { margin: var(--space-6) 0; color: var(--muted); }
+.issue-root { color: var(--muted-strong); font-size: var(--font-size-13); }
+.issue-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-12); }
+.issue-stat-text { margin-top: var(--space-12); overflow-wrap: break-word; font-size: var(--font-size-15); color: var(--text-strong); }
 .report-row { cursor: pointer; }
 @media (max-width: 900px) { .issue-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .issue-stats { grid-template-columns: 1fr; } }
-.workspace { display:grid; grid-template-columns:280px minmax(0,1fr); gap:14px; margin-top:16px; align-items:start; }
+.workspace { display:grid; grid-template-columns:280px minmax(0,1fr); gap:var(--space-14); margin-top:var(--space-16); align-items:start; }
 .workspace.collapsed { grid-template-columns:minmax(0,1fr); }
-.samples { min-width:0; padding:14px; }
-.sample-scroll { max-height:68vh; overflow:auto; margin:12px 0; }
-.samples .report-row { width:100%; display:block; text-align:left; padding:12px; font-size:12px; line-height:1.7; overflow-wrap:break-word; border:1px solid var(--line); background:var(--surface); color:var(--muted-strong); border-radius:var(--radius-md); margin-bottom:7px; cursor:pointer; }
+.samples { min-width:0; padding:var(--space-14); }
+.sample-scroll { max-height:68vh; overflow:auto; margin:var(--space-12) 0; }
+.samples .report-row { width:100%; display:block; text-align:left; padding:var(--space-12); font-size:var(--font-size-12); line-height:var(--leading-1-7); overflow-wrap:break-word; border:1px solid var(--line); background:var(--surface); color:var(--muted-strong); border-radius:var(--radius-md); margin-bottom:var(--space-7); cursor:pointer; }
 .samples .report-row[aria-pressed=true] { border-color:var(--primary); background:var(--primary-soft); color:var(--primary-dark); }
-.sample-title,.pagination-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; }
-.evidence { position:relative; padding:20px 18px 20px 32px; min-width:0; overflow-wrap:anywhere; }
+.sample-title,.pagination-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-8); font-size:var(--font-size-13); }
+.evidence { position:relative; padding:var(--space-20) var(--space-18) var(--space-20) var(--space-32); min-width:0; overflow-wrap:anywhere; }
 .evidence :deep(.report-toggle) { top:36px; }
 </style>

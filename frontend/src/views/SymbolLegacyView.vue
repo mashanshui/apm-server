@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -173,7 +174,7 @@ onBeforeUnmount(() => {
         <h1>旧无版本 mapping 记录</h1>
         <p class="subtitle">这些历史登记缺少应用版本，不参与事件匹配、后台还原或进度查询；请按明确版本重新上传后再清理。</p>
       </div>
-      <button class="button" type="button" @click="router.push({ name: 'app-symbols', params: { appId } })">返回版本列表</button>
+      <AppButton type="button" @click="router.push({ name: 'app-symbols', params: { appId } })">返回版本列表</AppButton>
     </header>
 
     <StatusMessage v-if="error" kind="error" :message="error" @retry="load" />
@@ -187,8 +188,8 @@ onBeforeUnmount(() => {
             <input id="legacy-filter-build-id" v-model="filterBuildId" maxlength="256" placeholder="输入完整 buildId">
           </div>
           <div class="symbol-filter-actions">
-            <button class="button" type="button" :disabled="loading" @click="filterBuildId = ''; load()">重置</button>
-            <button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '查询' }}</button>
+            <AppButton type="button" :disabled="loading" @click="filterBuildId = ''; load()">重置</AppButton>
+            <AppButton variant="primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '查询' }}</AppButton>
           </div>
         </div>
       </form>
@@ -262,49 +263,49 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="!loading" class="symbol-list-footer">
         <span>{{ nextCursor ? '还有更多旧记录，可继续加载' : `已显示全部 ${items.length} 份旧记录` }}</span>
-        <button v-if="nextCursor" class="button symbol-pagination" type="button" :disabled="loading || loadingMore" @click="load(nextCursor)">
+        <AppButton v-if="nextCursor" class="symbol-pagination" type="button" :disabled="loading || loadingMore" @click="load(nextCursor)">
           {{ loadingMore ? '正在加载…' : '加载更多' }}
-        </button>
+        </AppButton>
       </div>
     </section>
   </AppLayout>
 </template>
 
 <style scoped>
-.symbol-page-heading { margin-bottom: 20px; }
-.symbol-banner-space { margin-bottom: 16px; }
-.symbol-workspace { overflow: hidden; margin-bottom: 20px; }
-.symbol-filter-bar { padding: 16px 24px; border-bottom: 1px solid var(--line); background: #fafbfd; }
-.symbol-filter-row { display: flex; align-items: flex-end; gap: 12px; }
-.symbol-filter-row .field { width: 320px; max-width: 100%; gap: 6px; }
-.symbol-filter-actions { display: flex; gap: 8px; }
+.symbol-page-heading { margin-bottom: var(--space-20); }
+.symbol-banner-space { margin-bottom: var(--space-16); }
+.symbol-workspace { overflow: hidden; margin-bottom: var(--space-20); }
+.symbol-filter-bar { padding: var(--space-16) var(--space-24); border-bottom: 1px solid var(--line); background: var(--alternate-row); }
+.symbol-filter-row { display: flex; align-items: flex-end; gap: var(--space-12); }
+.symbol-filter-row .field { width: 320px; max-width: 100%; gap: var(--space-6); }
+.symbol-filter-actions { display: flex; gap: var(--space-8); }
 .symbol-legacy-table { width: 100%; table-layout: fixed; }
-.symbol-legacy-table th, .symbol-legacy-table td { white-space: normal; overflow-wrap: anywhere; padding: 12px 18px; vertical-align: middle; }
-.symbol-legacy-table th { background: #f7f9fc; font-size: 11px; font-weight: 600; }
+.symbol-legacy-table th, .symbol-legacy-table td { white-space: normal; overflow-wrap: anywhere; padding: var(--space-12) var(--space-18); vertical-align: middle; }
+.symbol-legacy-table th { background: var(--symbol-bg); font-size: var(--font-size-11); font-weight: 600; }
 .leg-col-status { width: 15%; }
 .leg-col-build { width: 25%; }
 .leg-col-file { width: 32%; }
 .leg-col-time { width: 15%; }
 .leg-col-actions { width: 13%; }
-.symbol-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; line-height: 1.6; }
-.symbol-badge-warning { color: #966622; background: #fff5de; }
-.symbol-build { font-size: 12px; color: var(--muted-strong); }
-.symbol-filename { font-weight: 600; font-size: 13px; display: block; }
-.symbol-meta-line { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
-.symbol-source-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #1f5c99; background: #e8f2fd; }
-.symbol-date { white-space: nowrap; font-size: 12px; display: block; }
-.symbol-secondary { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
-.symbol-inline-actions { display: flex; align-items: center; gap: 12px; }
-.symbol-inline-actions .link-button { font-size: 12px; white-space: nowrap; }
-.symbol-delete { color: #8b98a8; }
-.symbol-delete:hover { color: #ce4451; }
-.symbol-detail-drawer-row td { background: #f8fafd; padding: 12px 20px; }
-.symbol-expanded-dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
+.symbol-badge { display: inline-block; padding: var(--space-2) var(--space-8); border-radius: var(--radius-4); font-size: var(--font-size-11); line-height: var(--leading-1-6); }
+.symbol-badge-warning { color: var(--legacy-warning); background: var(--legacy-warning-bg); }
+.symbol-build { font-size: var(--font-size-12); color: var(--muted-strong); }
+.symbol-filename { font-weight: 600; font-size: var(--font-size-13); display: block; }
+.symbol-meta-line { display: block; color: var(--muted); font-size: var(--font-size-11); margin-top: var(--space-2); }
+.symbol-source-badge { display: inline-block; margin-left: var(--space-6); padding: var(--space-1) var(--space-6); border-radius: var(--radius-4); font-size: var(--font-size-11); color: var(--legacy-info); background: var(--legacy-info-bg); }
+.symbol-date { white-space: nowrap; font-size: var(--font-size-12); display: block; }
+.symbol-secondary { color: var(--muted); font-size: var(--font-size-11); display: block; margin-top: var(--space-2); }
+.symbol-inline-actions { display: flex; align-items: center; gap: var(--space-12); }
+.symbol-inline-actions .link-button { font-size: var(--font-size-12); white-space: nowrap; }
+.symbol-delete { color: var(--legacy-muted); }
+.symbol-delete:hover { color: var(--legacy-error); }
+.symbol-detail-drawer-row td { background: var(--legacy-surface); padding: var(--space-12) var(--space-20); }
+.symbol-expanded-dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-12) var(--space-20); }
 .symbol-expanded-dl > div { min-width: 0; }
-.symbol-expanded-dl dt { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-.symbol-expanded-dl dd { margin: 0; min-width: 0; font-size: 11px; overflow-wrap: anywhere; }
+.symbol-expanded-dl dt { font-size: var(--font-size-11); color: var(--muted); margin-bottom: var(--space-4); }
+.symbol-expanded-dl dd { margin: 0; min-width: 0; font-size: var(--font-size-11); overflow-wrap: anywhere; }
 .symbol-expanded-dl dd.id-inline-row { overflow-wrap: normal; }
-.symbol-list-footer { padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-.symbol-empty { padding: 44px 24px; }
-.symbol-empty h3 { color: var(--muted-strong); font-size: 14px; margin: 0 0 8px; }
+.symbol-list-footer { padding: var(--space-14) var(--space-24); display: flex; justify-content: space-between; align-items: center; gap: var(--space-12); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--font-size-12); }
+.symbol-empty { padding: var(--space-44) var(--space-24); }
+.symbol-empty h3 { color: var(--muted-strong); font-size: var(--font-size-14); margin: 0 0 var(--space-8); }
 </style>

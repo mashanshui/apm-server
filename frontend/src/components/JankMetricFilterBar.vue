@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { useLocalRange } from '../utils/localRange'
 import { computed, reactive, watch } from 'vue'
 import type { JankDimension, JankMetricFilterForm } from '../types/jank'
@@ -90,7 +91,7 @@ function submit(event: Event) {
       <div v-if="modelValue.metric === 'fps'" class="field"><label for="metric-scene">场景</label><input id="metric-scene" v-model="draft.scene" /></div>
       <div class="field"><label for="metric-algorithm">算法版本</label><input id="metric-algorithm" v-model="draft.algorithmVersion" /></div>
     </AdvancedFilters>
-    <div class="filter-actions"><TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" /><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button></div>
+    <div class="filter-actions"><TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" /><AppButton variant="primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</AppButton></div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>
 </template>

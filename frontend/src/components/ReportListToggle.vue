@@ -37,10 +37,10 @@ defineEmits<{ toggle: [] }>()
   width: 24px;
   height: 52px;
   border: 0;
-  padding: 0 0 0 2px;
-  border-radius: 0 12px 12px 0;
+  padding: 0 0 0 var(--space-2);
+  border-radius: 0 var(--radius-12) var(--radius-12) 0;
   background: transparent;
-  color: white;
+  color: var(--on-accent);
   cursor: pointer;
   z-index: 1;
 }
@@ -48,13 +48,13 @@ defineEmits<{ toggle: [] }>()
   content: '';
   position: absolute;
   inset: 0 8px 0 0;
-  background: #8c96aa;
-  border-radius: 0 12px 12px 0;
+  background: var(--toggle-muted);
+  border-radius: 0 var(--radius-12) var(--radius-12) 0;
   z-index: -1;
 }
 .report-toggle:hover::before,
 .report-toggle:focus-visible::before {
-  background: #536784;
+  background: var(--toggle-active);
 }
 .report-toggle[aria-expanded='false'] svg {
   transform: rotate(180deg);

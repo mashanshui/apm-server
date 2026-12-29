@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import { nextTick, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { crashApi, errorMessage, isAbortError } from '../api/crashApi'
@@ -67,7 +68,7 @@ function openIssue(issue: CrashIssueSummary) {
         <h2>{{ paging ? '聚合问题' : '崩溃排行榜' }}</h2>
         <p>{{ paging ? '最近上报按崩溃发生时间排序。新增上报或重新归组可能改变分页结果。' : '按发生次数从高到低展示当前筛选下的前 20 个问题。' }}</p>
       </div>
-      <span v-if="result" class="badge">共 {{ result.totalIssues }} 个问题</span>
+      <AppBadge v-if="result">共 {{ result.totalIssues }} 个问题</AppBadge>
     </div>
     <div v-if="error" class="notice" role="alert">
       {{ error }} <button class="link-button" type="button" @click="retry++">重试</button>

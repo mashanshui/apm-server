@@ -1,0 +1,19 @@
+/* 通用主线直接使用 --primary。健康、设备与卡顿分位使用独立系列色。 */
+:root {
+  --chart-secondary: #0f9668;
+  --chart-orange: #d97706;
+  --chart-red: #c93756;
+  --chart-violet: #635bff;
+  --chart-cyan: #0891b2;
+  --chart-axis: #d6e0eb;
+  --chart-grid: #e8eef5;
+  --chart-pointer: #94a3b8;
+  --chart-device: #008575;
+  --chart-health: #1163ce;
+  --chart-health-grid: #e7ecf3;
+  --chart-jank-first: #5470c6;
+  --chart-jank-second: #91cc75;
+  --chart-jank-third: #fac858;
+  --chart-font: "Inter", "PingFang SC", system-ui, sans-serif;
+  --chart-tooltip-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
+}

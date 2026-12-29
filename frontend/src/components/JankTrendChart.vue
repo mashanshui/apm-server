@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { observationStyle, singleIndex, useTrendResize } from '../utils/trendDisplay'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
@@ -6,7 +7,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { JankTrendPoint } from '../types/jank'
-import { buildAxisTooltip, buildCategoryXAxis, buildValueYAxis } from '../utils/chartTheme'
+import { buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, buildBaseChartOption, readChartTheme } from '../utils/chartTheme'
 import { formatDateTime } from '../utils/format'
 import AppSelect from './AppSelect.vue'
 
@@ -62,6 +63,8 @@ function style(values: (number | null)[]) {
 /** 切换趋势保留缺失值。 */
 function render(): void {
   if (!chart) return
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
   /** 格式化后的时间桶标签。 */
   const labels = props.points.map((point) => formatDateTime(point.bucketStart))
   /** 卡顿事件序列。 */
@@ -69,7 +72,8 @@ function render(): void {
   /** 受影响设备序列。 */
   const devices = props.points.map((point) => point.stats.affectedDevices)
   chart.setOption(
-    {
+    buildBaseChartOption({
+      color: theme.jankPalette,
       animationDuration: 340,
       grid: { top: 42, right: 62, bottom: 34, left: 62 },
       legend: {
@@ -77,11 +81,11 @@ function render(): void {
         right: 16,
         itemWidth: 12,
         itemHeight: 8,
-        textStyle: { color: '#475569', fontSize: 11.5 },
+        textStyle: { color: theme.legend, fontSize: theme.legendSize },
       },
-      tooltip: buildAxisTooltip(),
-      xAxis: buildCategoryXAxis(labels),
-      yAxis: buildValueYAxis({ minInterval: 1 }),
+      tooltip: buildAxisTooltip(theme),
+      xAxis: buildCategoryXAxis(theme, labels),
+      yAxis: buildValueYAxis(theme, { minInterval: 1 }),
       series:
         mode.value === '耗时'
           ? (['p50Ms', 'p90Ms', 'p99Ms'] as const).map((key) => ({
@@ -99,7 +103,7 @@ function render(): void {
                 areaStyle: { opacity: 0.08 },
               },
             ],
-    },
+    }),
     true,
   )
   console.debug('[JankTrendChart] 卡顿趋势图已渲染', { points: labels.length, interval: props.interval })
@@ -132,15 +136,14 @@ onBeforeUnmount(() => {
 <template>
   <p class="subtitle trend-zone">按 UTC 分桶，横轴与提示框显示本地时间</p>
 
-  <button
+  <AppButton
     v-for="m in ['次数', '影响设备', '耗时']"
     :key="m"
-    class="button"
     :class="{ 'button-primary': mode === m }"
     @click="mode = m"
   >
     {{ m }}
-  </button>
+  </AppButton>
   <span v-if="choices.length" class="jank-drill-select">
     <AppSelect model-value="" :options="choiceOptions" aria-label="下钻卡顿时间桶" size="md" @change="drill" />
   </span>
@@ -155,7 +158,7 @@ onBeforeUnmount(() => {
 .jank-drill-select {
   display: inline-flex;
   min-width: 196px;
-  margin-left: 8px;
+  margin-left: var(--space-8);
   vertical-align: middle;
 }
 </style>

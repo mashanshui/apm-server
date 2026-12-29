@@ -6,7 +6,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { MemoryMetric, MemoryPercentile, MemoryTrendPoint } from '../types/memory'
-import { buildAreaGradient, buildAxisTooltip, buildBaseChartOption, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
+import { buildAreaGradient, buildAxisTooltip, buildBaseChartOption, buildCategoryXAxis, buildValueYAxis, readChartTheme } from '../utils/chartTheme'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
@@ -38,6 +38,8 @@ function formatUtcDate(value: string): string {
 /** 渲染内存运行峰值分位趋势：先换算为 MiB 再由 ECharts 生成规整整数刻度，空桶保持断线不插值。 */
 function render(): void {
   if (!chart) return
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
   /** 当前展示分位数对应的字段名。 */
   const field = fields[props.percentile]
   /** 先将字节转换为 MiB 数值，避免 Y 轴按 10 进制字节数自动拆分出 95.4 / 190.7 等非整数刻度。 */
@@ -53,27 +55,27 @@ function render(): void {
   chart.setOption(buildBaseChartOption({
     animationDuration: 300,
     grid: { top: single ? 80 : 36, right: 62, bottom: 36, left: 64 },
-    tooltip: buildAxisTooltip({
+    tooltip: buildAxisTooltip(theme, {
       valueFormatter: (value: unknown) => value === null || value === undefined ? '—' : `${Number(value).toFixed(2)} MiB`,
     }),
-    xAxis: { ...buildCategoryXAxis(props.points.map((point) => formatUtcDate(point.bucketStart))), boundaryGap: true },
-    yAxis: buildValueYAxis({
+    xAxis: { ...buildCategoryXAxis(theme, props.points.map((point) => formatUtcDate(point.bucketStart))), boundaryGap: true },
+    yAxis: buildValueYAxis(theme, {
       name: 'MiB',
       axisLabel: {
-        color: CHART_COLORS.axisLabel,
-        fontSize: 11,
+        color: theme.axisLabel,
+        fontSize: theme.axisSize,
         formatter: (value: number) => Number.isInteger(value) ? String(value) : value.toFixed(1),
       },
     }),
     series: [{
       name: `${names[props.metric]} ${props.percentile.toUpperCase()}`,
       type: 'line',
-      ...observationStyle(values, single && singleMib != null ? `${formatUtcDate(single.bucketStart)} UTC\n${singleMib.toFixed(2)} MiB · ${single.runCount} 次运行` : undefined),
+      ...observationStyle(values, single && singleMib != null ? `${formatUtcDate(single.bucketStart)} UTC\n${singleMib.toFixed(2)} MiB · ${single.runCount} 次运行` : undefined, theme.observation),
       showSymbol: true,
       cursor: props.selectable ? 'pointer' : 'default',
-      lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
-      itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 1.5 },
-      areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.14)', 'rgba(14, 98, 208, 0.01)') },
+      lineStyle: { color: theme.primary, width: 2.5 },
+      itemStyle: { color: theme.primary, borderColor: theme.surface, borderWidth: 1.5 },
+      areaStyle: { color: buildAreaGradient(theme, 0.14) },
       data: values,
     }],
   }), true)

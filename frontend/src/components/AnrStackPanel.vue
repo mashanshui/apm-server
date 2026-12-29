@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import { computed, ref, watch } from 'vue'
 import type { AnrJavaView, AnrTextPartition } from '../types/anr'
 import { formatDateTime } from '../utils/format'
@@ -39,7 +40,7 @@ watch(() => props.eventId, () => { selected.value = 'raw' })
 
 <template>
   <section class="panel detail-card anr-stack" :aria-label="title">
-    <div class="panel-header"><div><h2>{{ title }}</h2><p>{{ trace ? '这是 ART 首次命中写入的系统 trace 片段；Java 还原不改变线程、锁和 Native 行。' : 'Matrix 采集的主线程 Java 栈。' }}</p></div><span class="badge">{{ statusText(view) }}</span></div>
+    <div class="panel-header"><div><h2>{{ title }}</h2><p>{{ trace ? '这是 ART 首次命中写入的系统 trace 片段；Java 还原不改变线程、锁和 Native 行。' : 'Matrix 采集的主线程 Java 栈。' }}</p></div><AppBadge>{{ statusText(view) }}</AppBadge></div>
     <p v-if="trace" class="anr-hint">采集：{{ captureText(part) }}<template v-if="part?.capturedAt != null"> · {{ captureTime(part.capturedAt) }}</template><template v-if="part?.source"> · ART 首次写入</template></p>
     <p v-if="truncated" class="notice notice-warning">采集内容已截断。</p>
     <p v-if="view?.reason" class="anr-hint">处理原因：{{ view.reason }}</p>
@@ -50,7 +51,7 @@ watch(() => props.eventId, () => { selected.value = 'raw' })
 </template>
 
 <style scoped>
-.anr-stack { margin-top: 20px; }
-.anr-hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.anr-pre { max-height: 480px; overflow: auto; margin: 14px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 "SFMono-Regular", Consolas, monospace; }
+.anr-stack { margin-top: var(--space-20); }
+.anr-hint { color: var(--muted); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.anr-pre { max-height: 480px; overflow: auto; margin: var(--space-14) 0 0; padding: var(--space-14); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-12)/var(--leading-1-6) var(--font-anr); }
 </style>

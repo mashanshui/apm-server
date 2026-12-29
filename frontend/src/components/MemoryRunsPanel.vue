@@ -94,6 +94,6 @@ onBeforeUnmount(runs.cancel)
 </template>
 <style scoped>
 td { white-space: normal; overflow-wrap: break-word; max-width: 230px; }
-.runs-source-note { margin-left: 6px; color: var(--muted); }
+.runs-source-note { margin-left: var(--space-6); color: var(--muted); }
 .runs-bucket-select { width: 220px; max-width: 100%; flex-shrink: 0; }
 </style>

@@ -45,13 +45,13 @@ void load()
 <style scoped>
 aside { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
 .report-summary {
-  display: flex; align-items: center; justify-content: space-around; padding: 14px; margin: 16px;
-  text-align: center; font-size: 13px; color: var(--muted-strong); background: #f4f7fb; border-radius: 8px;
+  display: flex; align-items: center; justify-content: space-around; padding: var(--space-14); margin: var(--space-16);
+  text-align: center; font-size: var(--font-size-13); color: var(--muted-strong); background: var(--crash-report-bg); border-radius: var(--radius-md);
 }
-strong { display: block; font-size: 24px; font-weight: 600; color: var(--text-strong); }
-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 0 18px; }
-header, footer, p { font-size: 12px; color: var(--muted); }
-h2 { color: var(--primary); border-bottom: 2px solid; padding: 0 0 10px; margin: 0; font-size: 15px; }
-footer, p { padding: 10px 18px; margin: 0; }
+strong { display: block; font-size: var(--font-size-24); font-weight: 600; color: var(--text-strong); }
+header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 0 var(--space-18); }
+header, footer, p { font-size: var(--font-size-12); color: var(--muted); }
+h2 { color: var(--primary); border-bottom: 2px solid; padding: 0 0 var(--space-10); margin: 0; font-size: var(--font-size-15); }
+footer, p { padding: var(--space-10) var(--space-18); margin: 0; }
 footer { margin-top: auto; border-top: 1px solid var(--line); }
 </style>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -86,9 +88,7 @@ function statusMessage(status: string | undefined): string {
           }}。维度下钻用于缩小范围，不代表事件一一对应。
         </p>
       </div>
-      <span v-if="query.summary.value" class="badge badge-success"
-        >数据源 · {{ formatDataSource(query.summary.value.dataSource) }}</span
-      >
+      <AppBadge v-if="query.summary.value" tone="success">数据源 · {{ formatDataSource(query.summary.value.dataSource) }}</AppBadge>
     </header>
 
     <JankMetricFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate" />
@@ -99,9 +99,9 @@ function statusMessage(status: string | undefined): string {
           <h2>查询范围汇总</h2>
           <p>按算法版本独立展示平均值、分位数和有效记录</p>
         </div>
-        <button v-if="query.summaryError.value" class="button" type="button" @click="query.loadSummary">
+        <AppButton v-if="query.summaryError.value" type="button" @click="query.loadSummary">
           重试汇总
-        </button>
+        </AppButton>
       </div>
       <StatusMessage
         v-if="query.summaryError.value"
@@ -130,9 +130,9 @@ function statusMessage(status: string | undefined): string {
             }}
           </p>
         </div>
-        <button v-if="query.trendError.value" class="button" type="button" @click="query.loadTrend">
+        <AppButton v-if="query.trendError.value" type="button" @click="query.loadTrend">
           重试趋势
-        </button>
+        </AppButton>
       </div>
       <StatusMessage
         v-if="query.trendError.value"
@@ -158,9 +158,9 @@ function statusMessage(status: string | undefined): string {
             {{ filters.metric === 'fps' ? '总记录与有效 FPS 记录分别统计' : '原始区间数与有效设备日记录分别统计' }}
           </p>
         </div>
-        <button v-if="query.dimensionsError.value" class="button" type="button" @click="query.loadDimensions">
+        <AppButton v-if="query.dimensionsError.value" type="button" @click="query.loadDimensions">
           重试多维
-        </button>
+        </AppButton>
       </div>
       <StatusMessage
         v-if="query.dimensionsError.value"

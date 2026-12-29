@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 /** 可独立关闭版本分析入口。 */
 const versionsEnabled = import.meta.env.VITE_VERSION_ANALYSIS !== 'false'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -165,9 +166,9 @@ onBeforeUnmount(() => current?.abort())
       <input v-model="start" type="date" aria-label="开始日期" :min="date(Date.now()-29*day)" :max="date(Date.now())" required />
       至 <input v-model="end" type="date" aria-label="结束日期" :min="start" :max="date(Date.now())" required />
       <input v-model="version" aria-label="应用版本" placeholder="全部版本" maxlength="128" />
-      <button class="button button-primary">查询 / 刷新</button>
+      <AppButton variant="primary" type="submit">查询 / 刷新</AppButton>
     </form>
-    <p v-if="error" class="panel" role="alert">{{ error }} <button class="button" @click="load">重试</button></p>
+    <p v-if="error" class="panel" role="alert">{{ error }} <AppButton @click="load">重试</AppButton></p>
     <template v-else-if="summary">
       <p v-if="!summary.activeDevices" class="panel notice">暂无前台观测。请检查 SDK 接入与采集授权，后台启动和未匹配异常仍单独计数。</p>
       <div class="cards">
@@ -212,19 +213,19 @@ onBeforeUnmount(() => current?.abort())
   </AppLayout>
 </template>
 <style scoped>
-.controls,.cards,.plots,.coverage,.notice{margin-bottom:16px}
-.controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 18px}
-.controls a{margin-left:14px;color:var(--primary)}
-.controls input{height:36px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:0 10px;width:148px;color:inherit}
-.cards,.plots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.controls,.cards,.plots,.coverage,.notice{margin-bottom:var(--space-16)}
+.controls{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-10);padding:var(--space-14) var(--space-18)}
+.controls a{margin-left:var(--space-14);color:var(--primary)}
+.controls input{height:var(--control-md);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:0 var(--space-10);width:148px;color:inherit}
+.cards,.plots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-14)}
 .plots{grid-template-columns:repeat(2,minmax(0,1fr))}
-.plots section,.coverage,.notice{padding:18px;overflow:auto}
-.missing{height:232px;margin:0;display:grid;place-items:center;color:var(--muted);font-size:14px}
-h2{font-size:16px;margin:0 0 10px}
-.coverage p,small,.notice{color:var(--muted-strong);font-size:13px}
+.plots section,.coverage,.notice{padding:var(--space-18);overflow:auto}
+.missing{height:232px;margin:0;display:grid;place-items:center;color:var(--muted);font-size:var(--font-size-14)}
+h2{font-size:var(--font-size-16);margin:0 0 var(--space-10)}
+.coverage p,small,.notice{color:var(--muted-strong);font-size:var(--font-size-13)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{padding:10px;text-align:right;border-bottom:1px solid var(--line)}
+td,th{padding:var(--space-10);text-align:right;border-bottom:1px solid var(--line)}
 td:first-child,th:first-child{text-align:left;font-weight:600}
-small{display:block;font-size:11px;margin-top:4px}
+small{display:block;font-size:var(--font-size-11);margin-top:var(--space-4)}
 @media(max-width:1150px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.plots{grid-template-columns:1fr}}
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T">
+import AppButton from './common/AppButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { errorMessage } from '../api/http'
 import AppSelect from './AppSelect.vue'
@@ -91,61 +92,51 @@ defineExpose({ reload })
       <div class="field directory-select-field">
         <AppSelect v-model="status" :options="statusOptions" aria-label="状态筛选" @change="search" />
       </div>
-      <button class="button">搜索</button>
+      <AppButton size="lg" type="submit">搜索</AppButton>
       <span v-if="result" class="directory-count">共 {{ result.totalItems }} 人</span>
     </form>
-    <div v-if="error" class="directory-state" role="alert">{{ error }} <button class="button" @click="reload()">重试</button></div>
+    <div v-if="error" class="directory-state" role="alert">{{ error }} <AppButton @click="reload()">重试</AppButton></div>
     <div v-else-if="!result" class="directory-state">正在加载…</div>
     <div v-else-if="!result.items.length" class="directory-state">暂无匹配记录</div>
     <template v-else>
       <slot :items="result.items" />
       <footer class="directory-tools">
         <span>第 {{ page }} / {{ result.totalPages }} 页</span>
-        <button class="button" :disabled="page === 1" @click="reload(page - 1)">上一页</button>
-        <button class="button" :disabled="page >= result.totalPages" @click="reload(page + 1)">下一页</button>
+        <AppButton size="lg" :disabled="page === 1" @click="reload(page - 1)">上一页</AppButton>
+        <AppButton size="lg" :disabled="page >= result.totalPages" @click="reload(page + 1)">下一页</AppButton>
       </footer>
     </template>
   </section>
 </template>
 
 <style>
-.directory-tools, .directory-actions, .directory-add, .directory-buttons {
-  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+.directory-tools, .directory-actions, .directory-add {
+  display:flex; align-items:center; gap:var(--space-12); flex-wrap:wrap;
 }
-.directory-tools, .directory-add { padding:16px 20px; color:var(--muted); font-size:13px }
+.directory-tools, .directory-add { padding:var(--space-16) var(--space-20); color:var(--muted); font-size:var(--font-size-13) }
 .directory-tools .field:first-child, .directory-add .field:first-child { width:min(33%, 350px) }
 .directory-select-field { min-width: 118px }
-.directory-add .button, .directory-tools > .button { height:38px }
-.directory-add { margin-bottom:16px }
+.directory-add { margin-bottom:var(--space-16) }
 .directory-count { margin-left:auto }
-footer.directory-tools, .directory-buttons { justify-content:flex-end }
-.directory-state { text-align:center; padding:54px 20px; color:var(--muted) }
-.directory table { width:100%; border-collapse:collapse; font-size:13px }
-.directory th, .directory td { text-align:left; white-space:normal; overflow-wrap:anywhere; padding:15px 12px; border-block:1px solid var(--line) }
-.directory th { color:var(--text-secondary); font-size:12px; background:var(--surface-soft); font-weight:600; white-space:nowrap }
-.directory tr:hover td { background:#f8fbff }
-.directory tr > :first-child { min-width:180px; padding-left:20px }
+footer.directory-tools { justify-content:flex-end }
+.directory-state { text-align:center; padding:var(--space-54) var(--space-20); color:var(--muted) }
+.directory table { width:100%; border-collapse:collapse; font-size:var(--font-size-13) }
+.directory th, .directory td { text-align:left; white-space:normal; overflow-wrap:anywhere; padding:var(--space-15) var(--space-12); border-block:1px solid var(--line) }
+.directory th { color:var(--text-secondary); font-size:var(--font-size-12); background:var(--surface-soft); font-weight:600; white-space:nowrap }
+.directory tr:hover td { background:var(--directory-hover) }
+.directory tr > :first-child { min-width:180px; padding-left:var(--space-20) }
 .directory tr > :nth-child(4) { white-space:nowrap; font-variant-numeric:tabular-nums }
-.directory tr > :last-child { white-space:nowrap; padding-right:20px }
-.directory small { display:block; margin-top:5px; color:var(--muted); font-size:12px }
-.directory-role, .directory-status { display:inline-flex; align-items:center; gap:6px; color:#147052; font-size:12px; font-weight:500 }
+.directory tr > :last-child { white-space:nowrap; padding-right:var(--space-20) }
+.directory small { display:block; margin-top:var(--space-5); color:var(--muted); font-size:var(--font-size-12) }
+.directory-role, .directory-status { display:inline-flex; align-items:center; gap:var(--space-6); color:var(--directory-active); font-size:var(--font-size-12); font-weight:500 }
 .directory-status::before { content:""; width:6px; height:6px; background:currentColor; border-radius:50% }
-.directory-status.off { color:#9e461a }
-.directory-role { color:#22549d; padding:3px 7px; background:#edf4ff; border-radius:4px }
+.directory-status.off { color:var(--directory-inactive) }
+.directory-role { color:var(--directory-admin); padding:var(--space-3) var(--space-7); background:var(--directory-admin-bg); border-radius:var(--radius-4) }
 .directory-actions .field { width:auto; min-width:104px }
-.directory-actions .field select { height:32px; min-height:32px; padding:5px 10px; line-height:20px; font-size:12.5px }
-.directory-actions > button { border:none; background:none; padding:4px 0; font-size:13px; color:var(--primary); cursor:pointer }
+.directory-actions .field select { height:var(--control-xs); min-height:var(--control-xs); padding:var(--space-5) var(--space-10); line-height:var(--leading-20px); font-size:var(--font-size-12-5) }
+.directory-actions > button { border:none; background:none; padding:var(--space-4) 0; font-size:var(--font-size-13); color:var(--primary); cursor:pointer }
 .directory-actions > button:hover { text-decoration:underline }
 .directory-actions > button:disabled { opacity:.55; cursor:default }
 .directory-actions .danger { color:var(--danger) }
-.directory-overlay { position:fixed; inset:0; z-index:100; display:grid; place-items:center; background:#0f172a66 }
-.directory-dialog { padding:24px; width:min(440px,95vw); display:grid; gap:18px; max-height:95vh; overflow:auto; overflow-wrap:anywhere }
-.directory-dialog h2 { margin:0; font-size:19px }
-.directory-dialog p { margin:0; color:var(--text-secondary); line-height:1.7; font-size:14px }
-.directory-dialog .directory-actions { flex-wrap:nowrap }
-.directory-dialog .directory-actions .button { height:38px }
-.directory-dialog .button { flex-shrink:0 }
-.directory-dialog code { user-select:all; overflow-wrap:anywhere; padding:12px; background:var(--surface-soft) }
-.directory-dialog .field-error, .directory-error { color:var(--danger); font-size:13px }
-.directory-dialog .button-danger { color:white; background:var(--danger); border-color:transparent }
+.directory-error { color:var(--danger); font-size:var(--font-size-13) }
 </style>

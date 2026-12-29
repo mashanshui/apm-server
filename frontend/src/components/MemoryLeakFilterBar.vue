@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { useLocalRange } from '../utils/localRange'
 import { cleanDimension } from '../utils/memoryDimensions'
 import { reactive, watch } from 'vue'
@@ -82,7 +83,7 @@ function submit(event: Event) {
 
     <div class="filter-actions">
       <TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" />
-      <button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button>
+      <AppButton variant="primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</AppButton>
     </div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>

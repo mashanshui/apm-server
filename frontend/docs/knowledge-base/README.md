@@ -35,10 +35,11 @@
 
 | 目录 / 文件 | 职责说明 |
 |---|---|
-| `src/main.ts`、`src/App.vue`、`src/style.css` | Vue 应用挂载、根路由出口、分析页失权卸载与全局样式 |
+| `src/main.ts`、`src/App.vue`、`src/style.css` | Vue 应用挂载、根路由出口、分析页失权卸载与全局样式入口 |
+| `src/styles/`、`src/styles/tokens/` | 分模块样式及页面、控件、图表共用的[默认视觉配置](09-UI设计与组件规范.md) |
 | `src/router/index.ts` | 全部路由定义、Session 认证守卫、构建期开关拦截与跨应用内存来源清理 |
 | `src/views/` | 各业务路由页面及局部辅助模块（如 `src/views/versionAnalysis.ts`） |
-| `src/components/` | 控制台布局壳层、筛选条、图表、诊断分区、对比与上传弹窗等复用组件 |
+| `src/components/` | 控制台布局壳层、筛选条、图表、诊断分区、对比与上传弹窗。`common/` 提供通用按钮、管理弹窗和状态标签 |
 | `src/composables/` | 页面查询编排、并发取消、请求令牌与游标分页状态 |
 | `src/api/` | 统一 HTTP 客户端 [http.ts](../../src/api/http.ts) 及各域 API 封装，完整映射见[页面与请求入口](04-API数据模型与状态管理.md#页面与请求入口) |
 | `src/stores/` | Pinia 实例（`pinia.ts`）、登录会话状态（`session.ts`）与可访问应用状态（`apps.ts`） |

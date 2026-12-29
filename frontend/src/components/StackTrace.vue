@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { ref } from 'vue'
 import type { CrashPayload } from '../types/crash'
 
@@ -15,20 +16,20 @@ function frameLocation(fileName: string | null | undefined, lineNumber: number |
 
 <template>
   <section class="panel detail-card">
-    <div class="panel-header" style="padding: 0 0 16px">
+    <div class="panel-header" style="padding: 0 0 var(--space-16)">
       <div>
         <h2>异常链与堆栈</h2>
         <p>展示服务端脱敏后的原始 Crash 内容</p>
       </div>
-      <button
+      <AppButton
         v-if="crash && crash.throwableChain.length > 0"
         type="button"
-        class="button stack-wrap-toggle"
+        class="stack-wrap-toggle"
         :aria-pressed="wrapFrames ? 'true' : 'false'"
         @click="wrapFrames = !wrapFrames"
       >
         {{ wrapFrames ? '关闭换行' : '自动换行' }}
-      </button>
+      </AppButton>
     </div>
 
     <div v-if="!crash || crash.throwableChain.length === 0" class="empty-state" style="min-height: 120px; padding: 0">
@@ -69,8 +70,8 @@ function frameLocation(fileName: string | null | undefined, lineNumber: number |
 <style scoped>
 .stack-wrap-toggle {
   min-height: 30px;
-  padding: 0 10px;
-  font-size: 12px;
+  padding: 0 var(--space-10);
+  font-size: var(--font-size-12);
 }
 
 .frame-list.is-nowrap {

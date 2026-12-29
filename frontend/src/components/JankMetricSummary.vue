@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import type { FpsMetricsResponse, SuspensionRateResponse } from '../types/jank'
 import { formatNumber } from '../utils/format'
 
@@ -32,7 +33,7 @@ function statusText(status: string): string {
             </span>
           </p>
         </div>
-        <span class="badge">{{ formatNumber(item.totalRecords) }} 条原始记录</span>
+        <AppBadge>{{ formatNumber(item.totalRecords) }} 条原始记录</AppBadge>
       </div>
       <div v-if="metric === 'fps' && 'averageFps' in item" class="stats-grid analysis-stats metric-stats-grid">
         <div class="metric-stat"><span class="metric-stat-head"><span>平均值</span><small>帧/秒</small></span><strong>{{ formatValue(item.averageFps) }}</strong></div>
@@ -63,12 +64,12 @@ function statusText(status: string): string {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .metric-stat-head small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-11);
   font-weight: 500;
   white-space: nowrap;
 }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppDialog from '../components/common/AppDialog.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
 import CopyableValue from '../components/CopyableValue.vue'
@@ -137,7 +139,7 @@ onBeforeUnmount(close)
     <template v-else>
       <header class="page-header">
         <div><h1>用户管理</h1><p class="subtitle">管理平台登录账号。应用访问权限由各应用的成员角色决定。</p></div>
-        <button class="button button-primary" @click="open('create')">创建用户</button>
+        <AppButton variant="primary" @click="open('create')">创建用户</AppButton>
       </header>
       <ManagementList ref="list" :key="session.user.id" :load="api.list" v-slot="{ items }">
         <table>
@@ -158,49 +160,47 @@ onBeforeUnmount(close)
           </tbody>
         </table>
       </ManagementList>
-      <div v-if="action" class="directory-overlay" @click.self="dismiss()" @keydown.esc="dismiss()">
-        <form class="panel directory-dialog" role="dialog" aria-modal="true" :aria-label="titles[action]" novalidate @submit.prevent="submit">
-          <h2>{{ titles[action] }}{{ success ? '成功' : '' }}</h2>
-          <p v-if="target">{{ target.displayName }} · {{ target.email }}</p>
-          <template v-if="success">
-            <p>请妥善保存并安全传递密码，关闭后无法再次查看。</p>
-            <code>{{ password }}</code>
-          </template>
-          <template v-else>
-            <label v-if="action === 'create'" class="field">登录邮箱<input v-model="email" type="email" maxlength="320" :disabled="saving" /></label>
-            <label v-if="action === 'rename' || action === 'create'" class="field">显示名称<input v-model="name" maxlength="120" :disabled="saving" /></label>
-            <div v-if="needsPassword" class="field">
-              <label for="new-password">新密码</label>
-              <div class="directory-actions">
-                <input id="new-password" v-model="password" type="password" autocomplete="new-password" placeholder="8 至 128 个字符" :disabled="saving" />
-                <button type="button" class="button" :disabled="saving" @click="password = randomPassword()">随机生成</button>
-              </div>
-              <p v-if="action === 'reset'">重置后该账号将在所有设备上退出登录。</p>
+      <AppDialog v-if="action" :title="titles[action]" form close-on-backdrop @dismiss="dismiss" @submit="submit">
+        <template #title>{{ titles[action] }}{{ success ? '成功' : '' }}</template>
+        <p v-if="target">{{ target.displayName }} · {{ target.email }}</p>
+        <template v-if="success">
+          <p>请妥善保存并安全传递密码，关闭后无法再次查看。</p>
+          <code>{{ password }}</code>
+        </template>
+        <template v-else>
+          <label v-if="action === 'create'" class="field">登录邮箱<input v-model="email" type="email" maxlength="320" :disabled="saving" /></label>
+          <label v-if="action === 'rename' || action === 'create'" class="field">显示名称<input v-model="name" maxlength="120" :disabled="saving" /></label>
+          <div v-if="needsPassword" class="field">
+            <label for="new-password">新密码</label>
+            <div class="directory-actions">
+              <input id="new-password" v-model="password" type="password" autocomplete="new-password" placeholder="8 至 128 个字符" :disabled="saving" />
+              <AppButton size="lg" :disabled="saving" @click="password = randomPassword()">随机生成</AppButton>
             </div>
-            <p v-if="action === 'disable'">停用后，该用户将立即退出登录且无法访问任何应用。若对方是唯一活跃的所有者，应用将失去活跃所有者。</p>
-            <p v-if="action === 'enable'">启用后，该用户可重新登录并访问仍有成员关系的应用。</p>
-          </template>
-          <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-          <div class="directory-buttons">
-            <button type="button" class="button" :disabled="saving" @click="dismiss">{{ success ? '关闭' : '取消' }}</button>
-            <CopyableValue
-              v-if="success"
-              button-only
-              show-label
-              variant="primary"
-              label="密码"
-              button-text="复制密码"
-              :value="password"
-              :show-fallback="false"
-              @copied="handlePasswordCopied"
-              @failed="handlePasswordCopyFailed"
-            />
-            <button v-else class="button" :class="action === 'disable' ? 'button-danger' : 'button-primary'" :disabled="saving">
-              {{ saving ? '提交中…' : '确认' }}
-            </button>
+            <p v-if="action === 'reset'">重置后该账号将在所有设备上退出登录。</p>
           </div>
-        </form>
-      </div>
+          <p v-if="action === 'disable'">停用后，该用户将立即退出登录且无法访问任何应用。若对方是唯一活跃的所有者，应用将失去活跃所有者。</p>
+          <p v-if="action === 'enable'">启用后，该用户可重新登录并访问仍有成员关系的应用。</p>
+        </template>
+        <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+        <template #actions>
+          <AppButton type="button" :disabled="saving" @click="dismiss">{{ success ? '关闭' : '取消' }}</AppButton>
+          <CopyableValue
+            v-if="success"
+            button-only
+            show-label
+            variant="primary"
+            label="密码"
+            button-text="复制密码"
+            :value="password"
+            :show-fallback="false"
+            @copied="handlePasswordCopied"
+            @failed="handlePasswordCopyFailed"
+          />
+          <AppButton v-else type="submit" :variant="action === 'disable' ? 'danger' : 'primary'" :disabled="saving">
+            {{ saving ? '提交中…' : '确认' }}
+          </AppButton>
+        </template>
+      </AppDialog>
     </template>
   </AppLayout>
 </template>

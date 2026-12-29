@@ -108,7 +108,7 @@ function hasValue(value: string | null): value is string {
 
 <style scoped>
 .identity-link {
-  color: #1559bf;
+  color: var(--identity-link);
   cursor: pointer;
 }
 .identity-link:hover {

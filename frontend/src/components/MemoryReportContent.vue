@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import CopyableValue from './CopyableValue.vue'
 import TruncatedId from './TruncatedId.vue'
 import { computed, ref } from 'vue'
@@ -103,7 +104,7 @@ const metadata = computed(() => {
     <p v-if="dumpReason === 'reanalysis'" class="warning-state">历史堆重分析 · 原转储进程未知，仅能关联报告接收进程。</p>
     <MemoryTimelineButton v-if="!embedded" :app-id="appId" :anchor="report.occurredAt" :device="report.anonymousDeviceId" :process="report.processId" :historical="dumpReason === 'reanalysis'" />
     <DetailTabs id-prefix="memory" v-model="tab" :tabs="tabs" />
-      <div class="report-headline"><span class="badge badge-warning" :title="dumpReason">{{ memoryReason(dumpReason) }}</span><span>页面：{{ props.report.scene || textValue(running.currentPage) }}</span></div>
+      <div class="report-headline"><AppBadge tone="warning" :title="dumpReason">{{ memoryReason(dumpReason) }}</AppBadge><span>页面：{{ props.report.scene || textValue(running.currentPage) }}</span></div>
     <div v-show="tab === 'snapshot'" id="memory-panel-snapshot" role="tabpanel" aria-labelledby="memory-tab-snapshot">
 
         <section class="panel report-panel"><div class="panel-header"><div><h2>运行时快照</h2><p>SDK 报告的现场状态</p></div></div><div class="snapshot-grid"><div v-for="metric in metrics" :key="metric.key" class="snapshot-card" :class="{ highlighted: highlights.includes(metric.key) }" :data-metric="metric.key"><span>{{ metric.label }}</span><strong>{{ metricValue(running[metric.key], metric.unit) }}</strong></div></div></section>
@@ -112,7 +113,7 @@ const metadata = computed(() => {
         <section class="panel report-panel"><div class="panel-header"><div><h2>事件元数据</h2><p>标识、版本与设备信息</p></div></div><dl class="metadata-list"><div v-for="entry in metadata" :key="String(entry[0])"><dt>{{ entry[0] }}</dt><dd v-if="entry[0] === 'buildId'" class="id-inline-row"><TruncatedId :value="typeof entry[1] === 'string' ? entry[1] : null" /></dd><dd v-else>{{ textValue(entry[1]) }}</dd></div></dl><EventIdentityFields :app-id="appId" :occurred-at="props.report.occurredAt" :key="props.report.eventId" :anonymous-device-id="props.report.anonymousDeviceId" :session-id="props.report.sessionId" :process-id="props.report.processId ?? null" /></section>
     </div>
     <div v-show="tab === 'path'" id="memory-panel-path" role="tabpanel" aria-labelledby="memory-tab-path">
-      <section class="panel report-panel report-section" aria-label="疑似问题"><div class="panel-header"><div><h2>疑似问题</h2><p>{{ embedded ? '优先展示当前问题的路径，节点保留 SDK 顺序' : '报告中的引用链按 SDK 原始顺序展示' }}</p></div><span class="badge">{{ props.report.paths.length }} 条</span></div>
+      <section class="panel report-panel report-section" aria-label="疑似问题"><div class="panel-header"><div><h2>疑似问题</h2><p>{{ embedded ? '优先展示当前问题的路径，节点保留 SDK 顺序' : '报告中的引用链按 SDK 原始顺序展示' }}</p></div><AppBadge>{{ props.report.paths.length }} 条</AppBadge></div>
         <StatusMessage v-if="!props.report.paths.length" kind="empty" message="该报告没有疑似问题引用链" />
         <details v-for="path in orderedPaths" :key="path.signature" class="report-path" :open="path === initialPath" :class="{ selected: path.signature === sourceSignature }"><summary><strong>{{ path.path[path.path.length - 1]?.reference || '未知类名' }}</strong><span>{{ path.leakReason || '未知原因' }} · {{ path.path.length }} 个节点</span>
           <span v-if="!embedded && !isTrackedMemoryLeakReason(path.leakReason)">不计入泄漏问题统计</span>
@@ -127,7 +128,7 @@ const metadata = computed(() => {
     </div>
     <div v-show="tab === 'threads'" id="memory-panel-threads" role="tabpanel" aria-labelledby="memory-tab-threads">
       <section class="panel report-panel report-section" aria-label="线程分组">
-        <header class="section-summary"><span><strong>线程分组</strong><small>按名称前缀归组，保留完整线程名</small></span><span class="badge">{{ groups.length ? `${groups.reduce((total, group) => total + group.threads.length, 0)} 个线程` : '无数据' }}</span></header>
+        <header class="section-summary"><span><strong>线程分组</strong><small>按名称前缀归组，保留完整线程名</small></span><AppBadge>{{ groups.length ? `${groups.reduce((total, group) => total + group.threads.length, 0)} 个线程` : '无数据' }}</AppBadge></header>
         <div class="threads-body"><StatusMessage v-if="!groups.length" kind="empty" message="没有线程列表数据" /><template v-else><details v-for="group in visibleGroups" :key="group.name" class="thread-group"><summary>{{ group.name }}-* ×{{ group.threads.length }}</summary><ul><li v-for="(thread, index) in group.threads" :key="index"><code>{{ thread }}</code></li></ul></details><button v-if="groups.length > 8" class="link-button" type="button" @click="showAllGroups = !showAllGroups">{{ showAllGroups ? '收起其他分组' : `展开其他 ${groups.length - 8} 组` }}</button></template></div>
       </section>
     </div>
@@ -141,22 +142,22 @@ const metadata = computed(() => {
 </template>
 
 <style scoped>
-.report-headline { display: flex; align-items: center; gap: 12px; margin: 12px 0 16px; color: #53677e; font-size: 13px; }
-.report-columns { align-items:start; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 16px; }
-.report-panel { min-width: 0; padding: 18px; }
-.report-section { margin-top: 16px; }
-.snapshot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.snapshot-card { display: grid; gap: 8px; min-height: 76px; padding: 11px; border: 1px solid #e2e9f1; border-radius: 8px; background: #f8fafc; overflow-wrap: anywhere; }
-.snapshot-card span { font-size: 12px; color: #64748b; }.snapshot-card strong { font-size: 16px; color: #203954; }
-.snapshot-card.highlighted { border-color: #e7b660; background: #fff8e9; box-shadow: inset 0 0 0 1px #e7b660; }
-.metadata-list { display: grid; gap: 0; margin: 0; }.metadata-list div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; align-items: center; }.metadata-list dt { color: #718096; }.metadata-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: #283d54; }.metadata-list dd.id-inline-row { overflow-wrap: normal; }
-.path-signature-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.report-headline { display: flex; align-items: center; gap: var(--space-12); margin: var(--space-12) 0 var(--space-16); color: var(--memory-secondary); font-size: var(--font-size-13); }
+.report-columns { align-items:start; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: var(--space-16); }
+.report-panel { min-width: 0; padding: var(--space-18); }
+.report-section { margin-top: var(--space-16); }
+.snapshot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-8); }
+.snapshot-card { display: grid; gap: var(--space-8); min-height: 76px; padding: var(--space-11); border: 1px solid var(--snapshot-line); border-radius: var(--radius-md); background: var(--surface-subtle); overflow-wrap: anywhere; }
+.snapshot-card span { font-size: var(--font-size-12); color: var(--text-dim); }.snapshot-card strong { font-size: var(--font-size-16); color: var(--snapshot-title); }
+.snapshot-card.highlighted { border-color: var(--snapshot-accent); background: var(--memory-highlight); box-shadow: var(--shadow-snapshot); }
+.metadata-list { display: grid; gap: 0; margin: 0; }.metadata-list div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: var(--space-10); padding: var(--space-7) 0; border-bottom: 1px solid var(--snapshot-track); font-size: var(--font-size-12); align-items: center; }.metadata-list dt { color: var(--snapshot-muted); }.metadata-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--snapshot-text); }.metadata-list dd.id-inline-row { overflow-wrap: normal; }
+.path-signature-row { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
 .path-signature-prefix { flex-shrink: 0; }
 .path-signature-row > .truncated-id { flex: 0 1 auto; min-width: 0; }
 :deep(.identity-fields) { grid-template-columns: minmax(0, 1fr); }
-.report-path { border: 1px solid #e2e9f1; border-radius: 8px; margin-top: 8px; }.report-path.selected { border-color: #82afd9; }.report-path summary { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; cursor: pointer; padding: 12px; overflow-wrap: anywhere; }.report-path summary span { color: #718096; font-size: 12px; }.report-path-body { padding: 0 12px 12px; overflow-wrap: anywhere; }.issue-link { display: inline-block; margin-top: 12px; }
-.section-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; }.section-summary span:first-child { display: grid; gap: 4px; }.section-summary small { color: #718096; }.threads-body { margin-top: 14px; }.thread-group { padding: 8px 0; border-bottom: 1px solid #edf1f5; }.thread-group summary { cursor: pointer; }.thread-group ul { max-height: 300px; overflow: auto; }.thread-group li { overflow-wrap: anywhere; }
-.raw-report { margin-top: 14px; }.raw-report pre { max-height: 560px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f8fb; padding: 12px; border-radius: 8px; }
+.report-path { border: 1px solid var(--snapshot-line); border-radius: var(--radius-md); margin-top: var(--space-8); }.report-path.selected { border-color: var(--snapshot-bar); }.report-path summary { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-14); justify-content: space-between; cursor: pointer; padding: var(--space-12); overflow-wrap: anywhere; }.report-path summary span { color: var(--snapshot-muted); font-size: var(--font-size-12); }.report-path-body { padding: 0 var(--space-12) var(--space-12); overflow-wrap: anywhere; }.issue-link { display: inline-block; margin-top: var(--space-12); }
+.section-summary { display: flex; justify-content: space-between; align-items: center; gap: var(--space-12); }.section-summary span:first-child { display: grid; gap: var(--space-4); }.section-summary small { color: var(--snapshot-muted); }.threads-body { margin-top: var(--space-14); }.thread-group { padding: var(--space-8) 0; border-bottom: 1px solid var(--snapshot-track); }.thread-group summary { cursor: pointer; }.thread-group ul { max-height: 300px; overflow: auto; }.thread-group li { overflow-wrap: anywhere; }
+.raw-report { margin-top: var(--space-14); }.raw-report pre { max-height: 560px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-code); padding: var(--space-12); border-radius: var(--radius-md); }
 @media (max-width: 900px) { .report-columns { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .snapshot-grid { grid-template-columns: 1fr; } }
 .embedded .report-columns { grid-template-columns: minmax(0,1fr); }
@@ -165,6 +166,6 @@ const metadata = computed(() => {
 .report-columns table th:last-child:nth-child(2) { width:90px; }
 .embedded { min-width:0; overflow-wrap:anywhere; }
 .report-headline { flex-wrap:wrap; overflow-wrap:anywhere; }
-.embedded :deep(.detail-tabs button) { padding:0 10px; }
-.report-panel > .panel-header { padding:0 0 12px; }
+.embedded :deep(.detail-tabs button) { padding:0 var(--space-10); }
+.report-panel > .panel-header { padding:0 0 var(--space-12); }
 </style>

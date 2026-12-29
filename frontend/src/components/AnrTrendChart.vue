@@ -6,7 +6,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { AnrTrend } from '../types/anr'
-import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
+import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, buildBaseChartOption, readChartTheme } from '../utils/chartTheme'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -26,39 +26,41 @@ function renderChart(): void {
   if (!chart) {
     return
   }
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
   /** 格式化后的时间横轴标签。 */
   const labels = props.points.map((point) => new Date(point.start).toISOString().slice(5, props.interval === 'day' ? 10 : 16).replace('T', ' '))
   /** 各时间桶对应的唯一 ANR 事件数。 */
   const values = props.points.map((point) => point.eventCount)
   /** 单点标注保留顶部空间。 */
   const index = singleIndex(values)
-  chart.setOption({
+  chart.setOption(buildBaseChartOption({
     animationDuration: 360,
     legend: { right: 18, top: 4 },
     grid: { top: index >= 0 ? 94 : 42, right: 56, bottom: 34, left: 62 },
-    tooltip: buildAxisTooltip({
+    tooltip: buildAxisTooltip(theme, {
       formatter: (params: unknown) => {
         /** 当前时间桶对应的提示项。 */
         const item = Array.isArray(params) ? params[0] as { dataIndex: number; axisValue: string } : null
         return item ? `${item.axisValue}<br/>发生次数：${values[item.dataIndex]}<br/>影响设备：${props.points[item.dataIndex]?.deviceCount}` : ''
       },
     }),
-    xAxis: buildCategoryXAxis(labels),
-    yAxis: buildValueYAxis({ minInterval: 1 }),
+    xAxis: buildCategoryXAxis(theme, labels),
+    yAxis: buildValueYAxis(theme, { minInterval: 1 }),
     series: [{
       name: 'ANR 事件',
       type: 'line',
       smooth: 0.25,
-      ...observationStyle(values, index >= 0 ? `${labels[index]} UTC\nANR ${values[index]} 次 · ${props.points[index].deviceCount} 台设备` : undefined),
+      ...observationStyle(values, index >= 0 ? `${labels[index]} UTC\nANR ${values[index]} 次 · ${props.points[index].deviceCount} 台设备` : undefined, theme.observation),
       data: values,
-      lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
-      itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 2 },
-      areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.16)', 'rgba(14, 98, 208, 0.01)') },
+      lineStyle: { color: theme.primary, width: 2.5 },
+      itemStyle: { color: theme.primary, borderColor: theme.surface, borderWidth: 2 },
+      areaStyle: { color: buildAreaGradient(theme, 0.16) },
     }, {
       name: '影响设备', type: 'line', ...observationStyle(props.points.map(point => point.deviceCount)), lineStyle: { type: 'dashed', width: 2 },
-      itemStyle: { color: '#008575' }, data: props.points.map(point => point.deviceCount),
+      itemStyle: { color: theme.device }, data: props.points.map(point => point.deviceCount),
     }],
-  }, true)
+  }), true)
   console.debug('[TrendChart] ANR 趋势图已渲染', { points: values.length, interval: props.interval })
 }
 

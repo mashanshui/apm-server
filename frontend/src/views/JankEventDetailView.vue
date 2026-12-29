@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -195,15 +196,14 @@ onBeforeUnmount(() => {
           </span>
         </button>
         <p v-if="group.appendError.value">{{ group.appendError.value }}</p>
-        <button v-if="group.cursorInvalid.value" class="button" @click="first">重新查询</button>
-        <button
+        <AppButton v-if="group.cursorInvalid.value" @click="first">重新查询</AppButton>
+        <AppButton
           v-else-if="group.nextCursor.value"
-          class="button"
           :disabled="group.loadingMore.value"
           @click="group.loadMore"
         >
           加载更多
-        </button>
+        </AppButton>
       </aside>
       <div class="report-divider">
         <ReportListToggle controls="jank-reports" :expanded="!collapsed" @toggle="collapsed = !collapsed" />
@@ -363,7 +363,7 @@ article {
 }
 aside {
   flex: 0 0 300px;
-  padding: 12px;
+  padding: var(--space-12);
 }
 article {
   flex: 1;
@@ -371,12 +371,12 @@ article {
 }
 .report {
   display: grid;
-  gap: 2px;
+  gap: var(--space-2);
   width: 100%;
   border: 0;
   border-bottom: 1px solid var(--line);
-  padding: 14px 10px;
-  line-height: 1.65;
+  padding: var(--space-14) var(--space-10);
+  line-height: var(--leading-1-65);
   background: var(--surface);
   text-align: left;
   color: var(--muted-strong);
@@ -388,7 +388,7 @@ article {
 .report-id-line {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-5);
   min-width: 0;
   max-width: 100%;
 }
@@ -400,32 +400,32 @@ article {
 .report-id-line > .truncated-id {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 .summary-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: var(--space-10);
+  margin-bottom: var(--space-10);
 }
 .report:hover,
 .report[aria-pressed='true'] {
   background: var(--primary-soft);
-  box-shadow: inset 3px 0 var(--primary);
+  box-shadow: var(--shadow-selected-row);
 }
 .summary {
-  padding: 18px;
-  line-height: 1.65;
-  margin-bottom: 14px;
+  padding: var(--space-18);
+  line-height: var(--leading-1-65);
+  margin-bottom: var(--space-14);
 }
 .summary b {
   color: var(--danger);
-  font-size: 19px;
+  font-size: var(--font-size-19);
 }
 .link-button {
-  margin-right: 16px;
+  margin-right: var(--space-16);
 }
 .summary section h2 {
-  margin: 12px 0; font-size: 14px;
+  margin: var(--space-12) 0; font-size: var(--font-size-14);
 }
 </style>

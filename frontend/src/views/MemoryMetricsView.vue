@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MemoryRunsPanel from '../components/MemoryRunsPanel.vue'
@@ -64,19 +66,19 @@ function statusMessage(status: string | undefined): string {
 
 <template>
   <AppLayout :app-id="appId">
-    <header class="page-header"><div><h1>运行峰值</h1><p class="subtitle">按最后采样时间统计有效运行，下一次启动补报。场景和前后台条件按各指标达到峰值时的状态筛选。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ formatDataSource(query.summary.value.dataSource) }}</span></header>
+    <header class="page-header"><div><h1>运行峰值</h1><p class="subtitle">按最后采样时间统计有效运行，下一次启动补报。场景和前后台条件按各指标达到峰值时的状态筛选。</p></div><AppBadge v-if="query.summary.value" tone="success">数据源 · {{ formatDataSource(query.summary.value.dataSource) }}</AppBadge></header>
 
     <div class="metric-tabs memory-tabs" role="tablist" aria-label="内存指标类型">
       <button v-for="item in metrics" :key="item.value" type="button" role="tab" :aria-selected="filters.metric === item.value" :class="{ active: filters.metric === item.value }" @click="switchMetric(item.value)"><strong>{{ item.label }}</strong><span>{{ item.description }}</span></button>
     </div>
 
-    <div v-if="queryWarning" class="warning-state" role="alert"><p>{{ queryWarning }}</p><button class="button" type="button" @click="correctQuery">修正地址参数</button></div>
+    <div v-if="queryWarning" class="warning-state" role="alert"><p>{{ queryWarning }}</p><AppButton type="button" @click="correctQuery">修正地址参数</AppButton></div>
 
     <p v-if="filters.appVersion || filters.deviceModel" class="memory-note">历史已脱敏记录可能无法精确匹配，空结果不能排除该版本存在运行。</p>
     <MemoryMetricFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate" />
 
     <section class="panel jank-region">
-      <div class="panel-header"><div><h2>查询范围汇总</h2><p>平均值与 P50/P90/P95/P99，单位 MiB</p></div><button v-if="query.summaryError.value" class="button" type="button" @click="query.loadSummary">重试汇总</button></div>
+      <div class="panel-header"><div><h2>查询范围汇总</h2><p>平均值与 P50/P90/P95/P99，单位 MiB</p></div><AppButton v-if="query.summaryError.value" type="button" @click="query.loadSummary">重试汇总</AppButton></div>
       <StatusMessage v-if="query.summaryError.value" kind="error" :message="query.summaryError.value" @retry="query.loadSummary" />
       <StatusMessage v-else-if="query.summaryLoading.value" kind="loading" message="正在计算内存汇总…" />
       <MemoryMetricSummary

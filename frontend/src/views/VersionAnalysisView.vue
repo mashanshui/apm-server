@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FixVerificationBadge from '../components/FixVerificationBadge.vue'
@@ -67,11 +69,11 @@ function toggleVersionDetail(appVersion: string) {
   expandedVersions.value = next
 }
 /** 回归分类对应的语义徽章类名。 */
-function categoryBadgeClass(category: string): string {
-  if (category === 'worsened' || category === 'resurfaced') return 'badge-danger'
-  if (category === 'new_in_window') return 'badge-warning'
-  if (category === 'persistent') return 'badge-primary'
-  return ''
+function categoryBadgeTone(category: string) {
+  if (category === 'worsened' || category === 'resurfaced') return 'danger'
+  if (category === 'new_in_window') return 'warning'
+  if (category === 'persistent') return 'primary'
+  return undefined
 }
 /** 避免同一应用翻页清空待选项。 */
 let context=''
@@ -268,17 +270,17 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
       <form class="line" @submit.prevent="search">
         <strong v-if="draft.separate">近 30 天全部版本</strong>
         <template v-else>
-        <button v-for="n in [7,30]" :key="n" class="button" type="button" @click="draft.start=date(Date.now()-(n-1)*day); draft.end=date(Date.now()); search()">近 {{n}} 天</button>
+        <AppButton v-for="n in [7,30]" :key="n" type="button" @click="draft.start=date(Date.now()-(n-1)*day); draft.end=date(Date.now()); search()">近 {{n}} 天</AppButton>
         <input type="date" v-model="draft.start" aria-label="列表开始"/> 至 <input type="date" v-model="draft.end" aria-label="列表结束"/>
         </template>
         <input v-model="draft.search" placeholder="精确版本名" maxlength="256" aria-label="精确版本名"/>
-        <button class="button">查询 / 刷新</button>
+        <AppButton type="submit">查询 / 刷新</AppButton>
         <span class="inline-select">
           <AppSelect aria-label="列表排序" size="md" :model-value="get('ls','maxCode')" :options="listSortOptions" @change="navigate({ls:String($event),lp:undefined})" />
         </span>
-        <button class="button" type="button" @click="navigate({lo:get('lo')==='asc'?'desc':'asc',lp:undefined})">{{get('lo')==='asc'?'升序 ↑':'降序 ↓'}}</button>
+        <AppButton type="button" @click="navigate({lo:get('lo')==='asc'?'desc':'asc',lp:undefined})">{{get('lo')==='asc'?'升序 ↑':'降序 ↓'}}</AppButton>
       </form>
-      <p v-if="listError" role="alert">{{listError}} <button class="button" @click="listing.retry">重试列表</button></p>
+      <p v-if="listError" role="alert">{{listError}} <AppButton @click="listing.retry">重试列表</AppButton></p>
       <template v-else-if="list">
         <p v-if="list.total>10000">仅支持前 500 页，请缩小范围或按名称查找。</p>
         <p v-if="list.missingName">缺少版本名的记录 {{list.missingName}} 条</p>
@@ -297,25 +299,25 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
             <td>{{v.buildCount}}</td><td>{{formatNumber(v.summary.activeDevices)}} · {{v.observedDays}} 天</td><td>{{formatNumber(v.summary.starts)}}</td>
             <td>{{ratio(v.summary.metrics.crash.deviceRate,true)}}</td><td>{{ratio(v.summary.metrics.anr.deviceRate,true)}}</td>
             <td><div class="version-actions" role="group" :aria-label="v.appVersion+' 对比角色'">
-              <button v-for="(label,k) in roles" :key="k" type="button" class="button"
+              <AppButton v-for="(label,k) in roles" :key="k" type="button"
                 :aria-pressed="draft[k]===v.appVersion" @click="selectVersion(k,v.appVersion)">
                 {{draft[k]===v.appVersion ? label+'版本' : '设为'+label}}
-              </button>
+              </AppButton>
             </div></td>
           </tr></tbody>
         </table></div>
         <div class="line"><small>共 {{list.total}} 个版本 · 第 {{list.page}} 页</small>
-          <button class="button" :disabled="list.page<=1" @click="navigate({lp:String(list.page-1)})">上一页</button>
-          <button class="button" :disabled="list.page>=500 || list.page*20>=list.total" @click="navigate({lp:String(list.page+1)})">下一页</button>
+          <AppButton :disabled="list.page<=1" @click="navigate({lp:String(list.page-1)})">上一页</AppButton>
+          <AppButton :disabled="list.page>=500 || list.page*20>=list.total" @click="navigate({lp:String(list.page+1)})">下一页</AppButton>
           <span v-if="list.total===1 && !get('search')">仅一个版本，请扩大日期范围</span></div>
       </template>
       <p v-else-if="!warning">正在读取版本…</p>
     </section>
     <section class="panel">
       <div class="line">
-        <strong>基准 · {{draft.base||'待选'}}</strong><button class="button" @click="swap">⇄ 交换</button><strong>目标 · {{draft.target||'待选'}}</strong>
+        <strong>基准 · {{draft.base||'待选'}}</strong><AppButton @click="swap">⇄ 交换</AppButton><strong>目标 · {{draft.target||'待选'}}</strong>
         <label><input type="checkbox" v-model="draft.separate" @change="search"/> 分别选日期</label>
-        <button class="button button-primary" :disabled="!draft.base || !draft.target || draft.base===draft.target" @click="compare">{{pending?'开始对比':'刷新对比'}}</button>
+        <AppButton variant="primary" :disabled="!draft.base || !draft.target || draft.base===draft.target" @click="compare">{{pending?'开始对比':'刷新对比'}}</AppButton>
         <small>{{pending?'待应用 · 默认按版本码推荐':'已应用'}}</small>
       </div>
       <div v-if="draft.separate" class="line">基准 <input type="date" aria-label="基准开始" v-model="draft.bs"/>至<input type="date" aria-label="基准结束" v-model="draft.be"/>
@@ -324,12 +326,12 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
       <p v-if="warning" role="alert">{{warning}}</p>
     </section>
     <template v-if="!pending">
-      <p v-if="pairError" role="alert" class="panel">{{pairError}} <button class="button" @click="comparison.retry">重试对比</button></p>
+      <p v-if="pairError" role="alert" class="panel">{{pairError}} <AppButton @click="comparison.retry">重试对比</AppButton></p>
       <section v-else-if="pair" class="panel">
         <div class="line"><h2>目标相对基准</h2><small>截至 {{time(pair.target.summary.to)}} · {{pair.partial?'今日未完结，分类暂定':'完整自然日'}}</small></div>
         <p v-for="(label,k) in roles" :key="k">{{label}} {{pair[k].appVersion}} · {{date(pair[k].summary.from)}} 至 {{date(pair[k].summary.to-1)}} · 版本码 {{pair[k].minCode || '—'}}{{pair[k].versionCodeCount>1?'–'+pair[k].maxCode+'（同名合并）':''}} · 前台观测 {{pair[k].observedDays}} / {{pair[k].days.length}} 天 · {{pair[k].buildCount}} 个构建
           <span v-if="!pair[k].observedDays">暂无前台观测</span></p>
-        <div class="line"><button v-for="(label,k) in modules" :key="k" class="button" :aria-pressed="moduleKey===k" @click="navigate({metric:k})">{{label}}</button></div>
+        <div class="line"><AppButton v-for="(label,k) in modules" :key="k" :aria-pressed="moduleKey===k" @click="navigate({metric:k})">{{label}}</AppButton></div>
         <p v-if="pair.changes[moduleKey+'.warning']" class="notice notice-warning">有效设备不足、覆盖率偏低或覆盖差距过大，请审慎比较。</p>
         <p v-if="pair.target.summary.metrics[moduleKey].coverage.value!=null && pair.base.summary.metrics[moduleKey].coverage.value!=null && pair.target.summary.metrics[moduleKey].coverage.value! < pair.base.summary.metrics[moduleKey].coverage.value!" class="notice notice-warning">目标覆盖下降 ↓</p>
         <div class="scroll"><table><thead><tr><th>指标</th><th>基准</th><th>目标</th><th>绝对变化</th><th>相对变化</th></tr></thead>
@@ -340,8 +342,8 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
       <p v-else class="panel">正在加载对比…</p>
       <p v-if="issueError" role="alert" class="panel">
         {{issueError}}
-        <button class="button" @click="problems.retry">重试问题</button>
-        <button v-if="get('tracking') && get('tracking')!=='all'" class="button" @click="filter('tracking','')">切回全部状态</button>
+        <AppButton @click="problems.retry">重试问题</AppButton>
+        <AppButton v-if="get('tracking') && get('tracking')!=='all'" @click="filter('tracking','')">切回全部状态</AppButton>
       </p>
       <section v-else-if="issues && pair" class="panel">
         <div class="line"><h2>问题变化</h2><small>历史 {{date(issues.historyFrom)}} 至 {{time(issues.historyTo)}} · 计算于 {{time(issues.generatedAt)}} · 补传及还原后可能变化</small></div>
@@ -350,32 +352,32 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
           <p>影响扩大要求目标至少 {{issues.rules.affected}} 台，净增 ≥ {{issues.rules.points}} 个百分点，相对增幅 ≥ {{percent(issues.rules.relative)}}。Native 仅按构建展示。疑似复现不代表曾经修复。</p>
         </details>
         <div class="line">
-          <button class="button" :aria-pressed="!get('category')" @click="filter('category','')">全部</button>
-          <button v-for="(label,k) in categories" :key="k" class="button" :aria-pressed="get('category')===k" @click="filter('category',k)">{{label}} {{issues.counts[k]}}</button>
-          <button class="button" :aria-pressed="get('category')==='regression'" @click="filter('category','regression')">回归 {{issues.counts.resurfaced+issues.counts.worsened}}</button>
+          <AppButton :aria-pressed="!get('category')" @click="filter('category','')">全部</AppButton>
+          <AppButton v-for="(label,k) in categories" :key="k" :aria-pressed="get('category')===k" @click="filter('category',k)">{{label}} {{issues.counts[k]}}</AppButton>
+          <AppButton :aria-pressed="get('category')==='regression'" @click="filter('category','regression')">回归 {{issues.counts.resurfaced+issues.counts.worsened}}</AppButton>
         </div>
         <div class="line">
           <span class="inline-select"><AppSelect aria-label="问题模块" size="md" :model-value="get('module')" :options="issueModuleOptions" @change="filter('module',String($event))" /></span>
           <span class="inline-select inline-select-wide"><AppSelect aria-label="处理状态" size="md" :model-value="get('tracking')==='all'?'':get('tracking')" :options="issueTrackingOptions" @change="filter('tracking',String($event))" /></span>
           <span class="inline-select"><AppSelect aria-label="问题排序" size="md" :model-value="get('is')" :options="issueSortOptions" @change="filter('is',String($event))" /></span>
-          <button class="button" @click="filter('io',get('io')==='asc'?'desc':'asc')">{{get('io')==='asc'?'升序 ↑':'降序 ↓'}}</button>
+          <AppButton @click="filter('io',get('io')==='asc'?'desc':'asc')">{{get('io')==='asc'?'升序 ↑':'降序 ↓'}}</AppButton>
         </div>
         <p v-if="issues.total>10000">仅支持前 500 页，请缩小范围或筛选分类。</p>
         <p v-if="issues.counts.uncomparable">共 {{issues.counts.uncomparable}} 组、{{issues.uncomparableEvents}} 次异常不可跨版本。Native、未还原或临时归组仅展示当前构建的影响，不参与跨版本判断。</p>
         <p v-if="issues.total && !issues.items.length && issues.page>1" class="notice">
-          筛选结果已变化，当前页已无问题。<button class="button" @click="navigate({ip:undefined})">回到第 1 页</button>
+          筛选结果已变化，当前页已无问题。<AppButton @click="navigate({ip:undefined})">回到第 1 页</AppButton>
         </p>
         <p v-else-if="!issues.total && get('tracking') && get('tracking')!=='all'">
           {{get('category')==='uncomparable'||get('module')==='native'?'不可跨版本问题没有处理状态，切回全部状态查看样本。':'没有符合处理状态的问题。'}}
-          <button class="button" @click="filter('tracking','')">全部状态</button>
+          <AppButton @click="filter('tracking','')">全部状态</AppButton>
         </p>
         <p v-else-if="!issues.total">{{get('category')?'该分类暂无问题':'目标窗口没有相关异常'}}</p>
         <p v-else-if="!issues.counts.persistent && !issues.counts.worsened && !issues.counts.new_in_window && !issues.counts.resurfaced">暂无可自动判定的问题</p>
         <article v-for="i in issues.items" :key="i.module+i.target.eventId" class="issue-change-card">
           <div class="issue-row-head">
             <div class="issue-row-title">
-              <span class="badge" :class="categoryBadgeClass(i.category)">{{categories[i.category]}}</span>
-              <span class="badge">{{modules[i.module]}}</span>
+              <AppBadge :tone="categoryBadgeTone(i.category)">{{categories[i.category]}}</AppBadge>
+              <AppBadge>{{modules[i.module]}}</AppBadge>
               <strong class="issue-summary-text">{{i.summary||'未归组'}}</strong>
             </div>
             <div class="issue-row-metrics">
@@ -421,8 +423,8 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
           </details>
         </article>
         <div class="line">第 {{issues.page}} 页 · 共 {{issues.total}} 组
-          <button class="button" :disabled="issues.page<=1" @click="navigate({ip:String(issues.page-1)})">上一页</button>
-          <button class="button" :disabled="issues.page>=500 || issues.page*20>=issues.total" @click="navigate({ip:String(issues.page+1)})">下一页</button>
+          <AppButton :disabled="issues.page<=1" @click="navigate({ip:String(issues.page-1)})">上一页</AppButton>
+          <AppButton :disabled="issues.page>=500 || issues.page*20>=issues.total" @click="navigate({ip:String(issues.page+1)})">下一页</AppButton>
         </div>
       </section>
       <p v-else-if="pair" class="panel">正在核对历史问题…</p>
@@ -431,52 +433,51 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
 </template>
 
 <style scoped>
-.panel{padding:20px;margin-bottom:16px;min-width:0;overflow-wrap:break-word}
-.line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
+.panel{padding:var(--space-20);margin-bottom:var(--space-16);min-width:0;overflow-wrap:break-word}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-10);margin:var(--space-10) 0}
 .tracking a{font-weight:600}.tracking a:first-of-type{margin-left:auto}
-.state{font-size:12px;font-weight:600;color:var(--warning);background:var(--warning-soft);border:1px solid var(--warning-border);padding:2px 8px;border-radius:5px}
-.IN_PROGRESS{color:var(--primary);background:var(--primary-soft);border-color:#c2dafb}
+.state{font-size:var(--font-size-12);font-weight:600;color:var(--warning);background:var(--warning-soft);border:1px solid var(--warning-border);padding:var(--space-2) var(--space-8);border-radius:var(--radius-5)}
+.IN_PROGRESS{color:var(--primary);background:var(--primary-soft);border-color:var(--primary-border)}
 .RESOLVED{color:var(--success);background:var(--success-soft);border-color:var(--success-border)}
 .IGNORED{color:var(--muted-strong);background:var(--surface-muted);border-color:var(--line)}
-.badge-primary{border-color:#c2dafb;background:var(--primary-soft);color:var(--primary)}
 .scroll{overflow:auto}
 table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
-th,td{padding:10px 12px;border-bottom:1px solid var(--line)}
-th{background:var(--surface-soft);color:var(--muted-strong);font-size:12px;font-weight:600}
-td.sub{padding:10px 14px;font-size:12.5px;background:var(--surface-soft)}
-.version-cell-main{display:flex;align-items:baseline;gap:4px}
-.version-inline-details{margin-top:3px;font-size:11.5px;color:var(--muted)}
+th,td{padding:var(--space-10) var(--space-12);border-bottom:1px solid var(--line)}
+th{background:var(--surface-soft);color:var(--muted-strong);font-size:var(--font-size-12);font-weight:600}
+td.sub{padding:var(--space-10) var(--space-14);font-size:var(--font-size-12-5);background:var(--surface-soft)}
+.version-cell-main{display:flex;align-items:baseline;gap:var(--space-4)}
+.version-inline-details{margin-top:var(--space-3);font-size:var(--font-size-11-5);color:var(--muted)}
 .version-inline-details summary{color:var(--muted);font-weight:500}
 .version-inline-details summary:hover{color:var(--primary)}
-.version-coverage-grid{display:grid;grid-template-columns:1fr;gap:4px;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);white-space:normal}
-.version-coverage-grid p{margin:0;color:var(--muted-strong);font-size:12px}
+.version-coverage-grid{display:grid;grid-template-columns:1fr;gap:var(--space-4);margin-top:var(--space-6);padding:var(--space-8) var(--space-10);border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);white-space:normal}
+.version-coverage-grid p{margin:0;color:var(--muted-strong);font-size:var(--font-size-12)}
 .delta-cell{font-weight:600;font-variant-numeric:tabular-nums}
 .delta-danger{color:var(--danger)}
 .delta-success{color:var(--success)}
 .delta-neutral{color:var(--muted-strong)}
-input:not([type=checkbox]){height:36px;padding:7px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background-color:var(--surface);color:inherit;line-height:20px}
+input:not([type=checkbox]){height:var(--control-md);padding:var(--space-7) var(--space-10);border:1px solid var(--line-strong);border-radius:var(--radius-sm);background-color:var(--surface);color:inherit;line-height:var(--leading-20px)}
 .inline-select{display:inline-flex;min-width:132px}
 .inline-select-wide{min-width:196px}
-.version-actions{display:flex;align-items:center;gap:8px}
+.version-actions{display:flex;align-items:center;gap:var(--space-8)}
 .version-actions .button{padding-inline:10px}
-.version-detail-toggle{font-size:12px}
-button[aria-pressed=true]{background:var(--primary-soft);color:var(--primary);border-color:#82afe8}
+.version-detail-toggle{font-size:var(--font-size-12)}
+button[aria-pressed=true]{background:var(--primary-soft);color:var(--primary);border-color:var(--version-selected)}
 small,.sub{color:var(--muted)}
 summary,a{cursor:pointer;color:var(--primary)}
-article{padding:12px 0;border-bottom:1px solid var(--line)}
-.issue-row-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px 18px;margin-bottom:8px}
-.issue-row-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0}
-.issue-summary-text{color:var(--text-strong);font-size:13.5px;overflow-wrap:break-word}
-.issue-row-metrics{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0;text-align:right;font-variant-numeric:tabular-nums}
-.issue-compare-pill{padding:3px 9px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--text-strong);font-size:12px;font-weight:600;white-space:nowrap}
-.issue-last-seen{font-size:11.5px;color:var(--muted);white-space:nowrap}
+article{padding:var(--space-12) 0;border-bottom:1px solid var(--line)}
+.issue-row-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:var(--space-12) var(--space-18);margin-bottom:var(--space-8)}
+.issue-row-title{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6) var(--space-8);min-width:0}
+.issue-summary-text{color:var(--text-strong);font-size:var(--font-size-13-5);overflow-wrap:break-word}
+.issue-row-metrics{display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-3);flex-shrink:0;text-align:right;font-variant-numeric:tabular-nums}
+.issue-compare-pill{padding:var(--space-3) var(--space-9);border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--text-strong);font-size:var(--font-size-12);font-weight:600;white-space:nowrap}
+.issue-last-seen{font-size:var(--font-size-11-5);color:var(--muted);white-space:nowrap}
 .notice,[role=alert]{color:var(--warning)}
-.basis-id-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.basis-id-line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6);min-width:0}
 .basis-meta-text{flex-shrink:0}
-.basis-id{flex:0 1 auto;min-width:0;max-width:320px;font-size:12px}
-.sample-build-link{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:260px}
+.basis-id{flex:0 1 auto;min-width:0;max-width:320px;font-size:var(--font-size-12)}
+.sample-build-link{display:inline-flex;align-items:center;gap:var(--space-4);min-width:0;max-width:260px}
 .sample-build-link>span{flex-shrink:0}
-.basis-build-id{flex:0 1 auto;min-width:0;font-size:12px}
-h2,h3{margin:0;font-size:16px}
+.basis-build-id{flex:0 1 auto;min-width:0;font-size:var(--font-size-12)}
+h2,h3{margin:0;font-size:var(--font-size-16)}
 @media(max-width:960px){.issue-row-head{grid-template-columns:1fr}.issue-row-metrics{align-items:flex-start;text-align:left}.version-coverage-grid{grid-template-columns:1fr}}
 </style>

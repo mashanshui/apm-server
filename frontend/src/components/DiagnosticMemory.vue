@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import type { DiagnosticMemory } from '../types/crashDiagnostics'
 import { bytes, partitionText } from '../utils/diagnostics'
 
@@ -24,7 +25,7 @@ const memoryTexts = [{ key: 'meminfo', label: 'meminfo' }, { key: 'statusText', 
   <section class="panel detail-card diagnostic-card" aria-label="内存快照">
     <div class="panel-header">
       <div><h2>内存快照</h2><p>Runtime 堆与 Debug PSS 口径独立展示，空值表示未知。</p></div>
-      <span class="badge">{{ partitionText(memory) }}</span>
+      <AppBadge>{{ partitionText(memory) }}</AppBadge>
     </div>
     <div class="diagnostic-section">
       <template v-if="memory">

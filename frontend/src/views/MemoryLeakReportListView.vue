@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import CopyableValue from '../components/CopyableValue.vue'
 import { memoryReason } from '../utils/memoryLeakReport'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -84,7 +86,7 @@ onBeforeUnmount(reports.cancel)
   <AppLayout :app-id="appId">
     <header class="page-header">
       <div><h1>全部报告</h1><p class="subtitle">按发生时间查看内存报告，包含没有引用链的记录。</p></div>
-      <span v-if="reports.data.value" class="badge">数据源 · {{ reports.data.value.dataSource }}</span>
+      <AppBadge v-if="reports.data.value">数据源 · {{ reports.data.value.dataSource }}</AppBadge>
     </header>
 
     <MemoryLeakFilterBar :model-value="filters" :loading="reports.loading.value"
@@ -92,7 +94,7 @@ onBeforeUnmount(reports.cancel)
 
     <section class="panel report-list-region" aria-label="内存报告">
       <div class="panel-header"><div><h2>内存报告</h2><p>按本地发生时间倒序排列，包含无引用链的报告。</p></div>
-        <span v-if="reports.data.value" class="badge">{{ formatNumber(reports.data.value.total) }} 份报告</span>
+        <AppBadge v-if="reports.data.value">{{ formatNumber(reports.data.value.total) }} 份报告</AppBadge>
       </div>
       <StatusMessage v-if="reports.error.value" kind="error" :message="reports.error.value" @retry="load" />
       <StatusMessage v-else-if="reports.loading.value" kind="loading" message="正在加载内存报告…" />
@@ -117,8 +119,8 @@ onBeforeUnmount(reports.cancel)
         </div>
         <StatusMessage v-else kind="empty" message="当前筛选范围没有报告或当前页为空" />
         <div v-if="reports.data.value?.total" class="pagination-bar"><span>第 {{ filters.page }} / {{ pageCount }} 页，共 {{ formatNumber(reports.data.value.total) }} 份报告</span>
-          <div class="pagination-actions"><button class="button" type="button" :disabled="filters.page <= 1" @click="changePage(filters.page - 1)">上一页</button>
-            <button class="button" type="button" :disabled="filters.page >= pageCount" @click="changePage(filters.page + 1)">下一页</button></div>
+          <div class="pagination-actions"><AppButton type="button" :disabled="filters.page <= 1" @click="changePage(filters.page - 1)">上一页</AppButton>
+            <AppButton type="button" :disabled="filters.page >= pageCount" @click="changePage(filters.page + 1)">下一页</AppButton></div>
         </div>
       </template>
     </section>
@@ -126,7 +128,7 @@ onBeforeUnmount(reports.cancel)
 </template>
 
 <style scoped>
-.report-list-region { margin-top: 16px; }
+.report-list-region { margin-top: var(--space-16); }
 .report-row { cursor: pointer; }
 .report-table { table-layout:fixed; min-width:0; }
 .report-table th:first-child { width:17%; }
@@ -135,6 +137,6 @@ onBeforeUnmount(reports.cancel)
 .report-table th:nth-child(4) { width:23%; }
 .report-table th:last-child { width:94px; }
 .report-table td { white-space:normal; overflow-wrap:anywhere; }
-.report-table small { display:block; color:var(--muted-strong); margin:3px 0; font-size:12px; }
+.report-table small { display:block; color:var(--muted-strong); margin:var(--space-3) 0; font-size:var(--font-size-12); }
 .report-table tr:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
 </style>

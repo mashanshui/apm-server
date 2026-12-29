@@ -1,0 +1,37 @@
+/* =========================
+ * 响应式断点与动效降级
+ * ========================= */
+@media (max-width: 1280px) {
+  .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .metric-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .content-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 1080px) {
+  .app-shell { grid-template-columns: 208px minmax(0, 1fr); }
+  .app-topbar { padding: 0 var(--space-20); }
+  .page-container { padding: var(--space-20) var(--space-20) var(--space-44); }
+  .filter-grid { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
+  .meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-layout, .settings-layout, .auth-shell { grid-template-columns: 1fr; }
+  .auth-intro { padding: var(--space-36) var(--space-28); }
+}
+
+@media (max-width: 800px) {
+  .diagnostic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .thread-layout { grid-template-columns: 1fr; }
+  .quality-grid { grid-template-columns: 1fr; }
+  .metric-tabs, .memory-tabs { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 首屏保留事件概要，其余运行环境按需展开。 */
+.event-context { margin-bottom: var(--space-12); padding: var(--space-12) var(--space-16); overflow-wrap: anywhere; }
+.event-context h2 { margin: 0 0 var(--space-12); color: var(--primary); font-size: var(--font-size-13); line-height: var(--leading-1-6); }

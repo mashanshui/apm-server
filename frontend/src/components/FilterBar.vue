@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { useLocalRange } from '../utils/localRange'
 import { reactive, watch } from 'vue'
 import type { CrashFilterForm } from '../types/crash'
@@ -138,9 +139,9 @@ function submit(event: Event) {
     </AdvancedFilters>
     <div class="filter-actions">
       <TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" />
-      <button class="button button-primary" type="submit" :disabled="loading">
+      <AppButton variant="primary" type="submit" :disabled="loading">
         {{ loading ? '查询中…' : '应用筛选' }}
-      </button>
+      </AppButton>
     </div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>

@@ -6,7 +6,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { CrashTrendPoint } from '../types/crash'
-import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
+import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, buildBaseChartOption, readChartTheme } from '../utils/chartTheme'
 import { formatDate } from '../utils/format'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
@@ -27,34 +27,36 @@ function renderChart(): void {
   if (!chart) {
     return
   }
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
   /** 格式化后的时间横轴标签。 */
   const labels = props.points.map((point) => formatDate(point.bucketStart))
   /** 各时间桶对应的唯一崩溃事件数。 */
   const values = props.points.map((point) => point.stats.crashEvents)
   /** 单点标注保留顶部空间。 */
   const index = singleIndex(values)
-  chart.setOption({
+  chart.setOption(buildBaseChartOption({
     animationDuration: 360,
     grid: { top: index >= 0 ? 94 : 20, right: 62, bottom: 34, left: 62 },
-    tooltip: buildAxisTooltip({
+    tooltip: buildAxisTooltip(theme, {
       formatter: (params: unknown) => {
         const item = Array.isArray(params) ? params[0] as { dataIndex: number; axisValue: string } : null
         return item ? `${item.axisValue}<br/>崩溃事件：<strong>${values[item.dataIndex] ?? '—'}</strong>` : ''
       },
     }),
-    xAxis: buildCategoryXAxis(labels),
-    yAxis: buildValueYAxis({ minInterval: 1 }),
+    xAxis: buildCategoryXAxis(theme, labels),
+    yAxis: buildValueYAxis(theme, { minInterval: 1 }),
     series: [{
       name: '崩溃事件',
       type: 'line',
       smooth: 0.25,
-      ...observationStyle(values, index >= 0 ? `${labels[index]} 本地\n崩溃 ${values[index]} 次` : undefined),
+      ...observationStyle(values, index >= 0 ? `${labels[index]} 本地\n崩溃 ${values[index]} 次` : undefined, theme.observation),
       data: values,
-      lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
-      itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 2 },
-      areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.16)', 'rgba(14, 98, 208, 0.01)') },
+      lineStyle: { color: theme.primary, width: 2.5 },
+      itemStyle: { color: theme.primary, borderColor: theme.surface, borderWidth: 2 },
+      areaStyle: { color: buildAreaGradient(theme, 0.16) },
     }],
-  }, true)
+  }), true)
   console.debug('[TrendChart] 崩溃趋势图已渲染', { points: values.length, interval: props.interval })
 }
 

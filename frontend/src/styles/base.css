@@ -1,0 +1,67 @@
+/*
+ * Android APM Web 控制台全局样式（Precision Telemetry Bench 视觉体系）
+ * 设计目标：左深右浅的精密遥测工作台；克制留白、清晰 1px 构造线、高对比度等宽数据排版。
+ */
+:root {
+  color: var(--text);
+  background: var(--page-bg);
+  font-family: var(--font-sans);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  scroll-padding-top: 72px;
+}
+
+html, body, #app { min-height: 100vh; }
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--text);
+  font-size: var(--font-size-13);
+  line-height: var(--leading-1-5);
+}
+
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+code, pre { font-family: var(--font-mono); }
+
+/* 全局统一表单控件外观（排除复选/单选/文件/滑块原生控件） */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+select,
+textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  background-color: var(--surface);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"])::placeholder,
+textarea::placeholder {
+  color: var(--placeholder);
+}
+
+select {
+  min-height: var(--control-md);
+  padding: var(--space-7) var(--space-10);
+  line-height: var(--leading-20px);
+}
+
+/* 全局统一复选框外观（排除自定义开关组件） */
+input[type="checkbox"]:not(.switch-input) {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+  vertical-align: middle;
+  flex-shrink: 0;
+}

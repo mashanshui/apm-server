@@ -1,0 +1,134 @@
+/* =========================
+ * 数据表格与徽章
+ * ========================= */
+.table-wrap { overflow-x: auto; }
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-12-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th, .data-table td {
+  padding: var(--space-12) var(--space-16);
+  border-top: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table thead th {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted-strong);
+  font-size: var(--font-size-11-5);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.data-table td { color: var(--text); }
+.data-table td.issue-exception-cell {
+  white-space: normal;
+  min-width: 240px;
+  max-width: 440px;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-1-5);
+}
+.data-table tbody tr { transition: background 110ms ease; }
+.data-table tbody tr:hover { background: var(--row-hover); }
+
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  border: 0;
+  padding: var(--space-2) var(--space-5);
+  border-radius: var(--radius-4);
+  color: var(--primary);
+  background: transparent;
+  font-size: inherit;
+  font-weight: 600;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.link-button:hover:not(:disabled) {
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  text-decoration: underline;
+}
+
+.link-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.link-button-danger,
+.link-button.danger {
+  color: var(--danger);
+}
+
+.link-button-danger:hover:not(:disabled),
+.link-button.danger:hover:not(:disabled) {
+  color: var(--danger-text);
+  background: var(--danger-soft);
+}
+
+.fingerprint {
+  display: inline-block;
+  max-width: 196px;
+  overflow: hidden;
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-12);
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.badge, .role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: 22px;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-5);
+  color: var(--muted-strong);
+  background: var(--surface-soft);
+  font-size: var(--font-size-11);
+  font-weight: 600;
+  line-height: var(--leading-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge-success, .role-owner {
+  border-color: var(--success-border);
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.badge-warning, .role-admin {
+  border-color: var(--warning-border);
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.badge-primary {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.badge-danger {
+  border-color: var(--danger-border);
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.role-developer {
+  border-color: var(--primary-border);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.role-viewer { color: var(--muted-strong); }

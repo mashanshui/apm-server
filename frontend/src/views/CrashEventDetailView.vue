@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { parseVersionOrigin, versionOrigin } from '../utils/versionReturn'
 import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
 import type { IssueKey } from '../types/issueTracking'
@@ -302,7 +304,7 @@ onBeforeUnmount(() => {
 
             <section class="panel detail-card event-context" :key="appId + eventId">
               <h2>错误详情 · {{ formatDateTime(event.occurredAt) }} · {{ event.appVersion }} · {{ event.exceptionType || event.crashKind }}
-                <span class="badge" :class="event.symbolicationStatus === 'symbolicated' ? 'badge-success' : 'badge-warning'">{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</span>
+                <AppBadge :tone="event.symbolicationStatus === 'symbolicated' ? 'success' : 'warning'">{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</AppBadge>
               </h2>
               <p>包名 {{ event.packageName }}</p>
               <dl class="meta-grid">
@@ -346,14 +348,14 @@ onBeforeUnmount(() => {
                     <h2>还原堆栈</h2>
                     <p>首次成功结果已固定。完整保留内联与候选；成功不保证每一帧都准确。</p>
                   </div>
-                  <button
+                  <AppButton
                     type="button"
-                    class="button retrace-wrap-toggle"
+                    class="retrace-wrap-toggle"
                     :aria-pressed="wrapRetraceStack ? 'true' : 'false'"
                     @click="wrapRetraceStack = !wrapRetraceStack"
                   >
                     {{ wrapRetraceStack ? '关闭换行' : '自动换行' }}
-                  </button>
+                  </AppButton>
                 </div>
                 <pre class="symbolicated-stack retrace-lines" :class="{ 'is-wrapped': wrapRetraceStack }">
                   <span
@@ -387,13 +389,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.issue-heading { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.issue-heading { display: flex; align-items: center; gap: var(--space-16); min-width: 0; }
 .issue-heading h1, .issue-heading-actions { flex-shrink: 0; margin: 0; }
-.issue-heading-id-wrap { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
-.issue-heading-id { flex: 0 1 auto; min-width: 0; font-size: 13px; color: var(--muted); }
+.issue-heading-id-wrap { display: flex; align-items: center; gap: var(--space-6); flex: 1 1 auto; min-width: 0; }
+.issue-heading-id { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-13); color: var(--muted); }
 .issue-heading-actions { margin-left: auto; }
-.issue-filter { margin: 8px 0 16px; font-size: 13px; color: var(--muted-strong); }
-.issue-filter summary { cursor: pointer; width: fit-content; padding: 4px 0; }
+.issue-filter { margin: var(--space-8) 0 var(--space-16); font-size: var(--font-size-13); color: var(--muted-strong); }
+.issue-filter summary { cursor: pointer; width: fit-content; padding: var(--space-4) 0; }
 .crash-workspace {
   --reports-width: clamp(300px, 24vw, 360px);
   position: relative;
@@ -417,57 +419,57 @@ onBeforeUnmount(() => {
   overflow-y: auto;
 }
 .split .report-toggle { left: var(--reports-width); }
-.crash-pane { min-width: 0; padding: 20px 20px 24px 28px; overflow-wrap: break-word; }
+.crash-pane { min-width: 0; padding: var(--space-20) var(--space-20) var(--space-24) var(--space-28); overflow-wrap: break-word; }
 .crash-pane > .detail-card { padding: 0; border: 0; box-shadow: none; }
-.crash-pane h2 { border-left: 4px solid var(--primary); padding-left: 9px; overflow-wrap: break-word; }
-.native-info-banner { margin-bottom: 10px; }
+.crash-pane h2 { border-left: 4px solid var(--primary); padding-left: var(--space-9); overflow-wrap: break-word; }
+.native-info-banner { margin-bottom: var(--space-10); }
 .native-frame-summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 9px 12px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+  padding: var(--space-9) var(--space-12);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 .native-frame-label { color: var(--muted-strong); font-weight: 600; }
-.native-frame-sep { color: var(--line-strong); font-size: 11px; }
+.native-frame-sep { color: var(--line-strong); font-size: var(--font-size-11); }
 .native-frame-chip {
   display: inline-flex;
   align-items: center;
   min-height: 22px;
-  padding: 0 8px;
-  border-radius: 5px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-5);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted-strong);
-  font-size: 11px;
+  font-size: var(--font-size-11);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .native-frame-chip.is-success { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
 .native-frame-chip.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
 .native-frame-chip.is-danger { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
-.crash-pane > .detail-card :deep(.meta-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
+.crash-pane > .detail-card :deep(.meta-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-14) var(--space-24); }
 .crash-pane > .detail-card :deep(.meta-item) {
-  display: flex; align-items: center; gap: 10px; background: transparent; padding: 0; border: 0; line-height: 1.6; min-width: 0;
+  display: flex; align-items: center; gap: var(--space-10); background: transparent; padding: 0; border: 0; line-height: var(--leading-1-6); min-width: 0;
 }
-.crash-pane > .detail-card :deep(dt) { color: var(--muted); white-space: nowrap; font-size: 13px; font-weight: 400; margin: 0; }
-.crash-pane > .detail-card :deep(dd) { min-width: 0; flex: 1 1 auto; max-width: none; font-size: 13px; overflow-wrap: break-word; }
+.crash-pane > .detail-card :deep(dt) { color: var(--muted); white-space: nowrap; font-size: var(--font-size-13); font-weight: 400; margin: 0; }
+.crash-pane > .detail-card :deep(dd) { min-width: 0; flex: 1 1 auto; max-width: none; font-size: var(--font-size-13); overflow-wrap: break-word; }
 .crash-pane > .detail-card :deep(dd.id-inline-row),
 .crash-pane > .detail-card :deep(dd.identity-value) { overflow-wrap: normal; }
 .crash-pane :deep(.identity-link) { min-width: 0; }
-.crash-pane :deep(.detail-tabs button) { padding: 0 10px; }
+.crash-pane :deep(.detail-tabs button) { padding: 0 var(--space-10); }
 .crash-pane :deep(.detail-tab-panel) { min-width: 0; }
-.retrace-header { padding: 0 0 14px; }
-.retrace-wrap-toggle { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.retrace-header { padding: 0 0 var(--space-14); }
+.retrace-wrap-toggle { min-height: 30px; padding: 0 var(--space-10); font-size: var(--font-size-12); }
 .retrace-lines {
   max-height: none;
   overflow-x: auto;
-  padding: 8px 0;
+  padding: var(--space-8) 0;
   white-space: pre;
 }
 .retrace-lines.is-wrapped {
@@ -478,8 +480,8 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 10px;
-  padding: 2px 14px 2px 8px;
+  gap: var(--space-10);
+  padding: var(--space-2) var(--space-14) var(--space-2) var(--space-8);
 }
 .retrace-line.is-app-frame {
   background: var(--success-soft);
@@ -494,7 +496,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   color: var(--text-strong);
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.65;
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-65);
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 /** 通用区域状态反馈入参：覆盖加载中、空数据与错误重试。 */
 withDefaults(defineProps<{
   /** 状态类型。 */
@@ -38,14 +39,13 @@ function handleRetry(): void {
         </svg>
       </span>
       <p>{{ message }}</p>
-      <button
+      <AppButton
         v-if="kind === 'error'"
-        class="button"
         type="button"
         @click="handleRetry"
       >
         {{ actionLabel }}
-      </button>
+      </AppButton>
     </div>
   </div>
 </template>

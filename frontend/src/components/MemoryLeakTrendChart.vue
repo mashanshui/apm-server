@@ -6,7 +6,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { MemoryLeakTrendMetric, MemoryLeakTrendPoint } from '../types/memoryLeak'
-import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, CHART_COLORS } from '../utils/chartTheme'
+import { buildAreaGradient, buildAxisTooltip, buildCategoryXAxis, buildValueYAxis, buildBaseChartOption, readChartTheme } from '../utils/chartTheme'
 /** 趋势与峰值页共用 UTC 桶标签，避免本地时差。 */
 function formatDateTime(value: string) {
   return new Date(value).toISOString().slice(5,16).replace('T',' ').replace('-','/')
@@ -24,6 +24,8 @@ let chart: echarts.ECharts | null = null
 /** 渲染内存泄漏疑似问题发生次数或影响设备数趋势。 */
 function render(): void {
   if (!chart) return
+  /** 本轮绘制复用的主题快照。 */
+  const theme = readChartTheme()
   /** 当前展示的中文指标名。 */
   const metricLabel = props.metric === 'occurrences' ? '发生次数' : '影响设备数'
   /** 按所选指标提取的趋势数值数组。 */
@@ -32,29 +34,29 @@ function render(): void {
   const labels = props.points.map(point => formatDateTime(point.bucketStart))
   /** 单点标注保留顶部空间。 */
   const index = singleIndex(values)
-  chart.setOption({
+  chart.setOption(buildBaseChartOption({
     animationDuration: 280,
     grid: { top: index >= 0 ? 94 : 20, right: 46, bottom: 44, left: 62 },
-    tooltip: buildAxisTooltip({
+    tooltip: buildAxisTooltip(theme, {
       formatter: (params: unknown) => {
         const point = Array.isArray(params) ? (params[0] as { dataIndex?: number }) : {}
         const item = point.dataIndex === undefined ? undefined : props.points[point.dataIndex]
         return item ? `${formatDateTime(item.bucketStart)}<br/>${metricLabel}：<strong>${props.metric === 'occurrences' ? item.occurrenceCount : item.affectedDeviceCount}</strong>` : ''
       },
     }),
-    xAxis: buildCategoryXAxis(labels),
-    yAxis: buildValueYAxis({ minInterval: 1 }),
+    xAxis: buildCategoryXAxis(theme, labels),
+    yAxis: buildValueYAxis(theme, { minInterval: 1 }),
     series: [{
       name: metricLabel,
       type: 'line',
       smooth: 0.25,
-      ...observationStyle(values, index >= 0 ? `${labels[index]} UTC\n${metricLabel} ${values[index]}${props.metric === 'occurrences' ? ' 次' : ' 台'}` : undefined),
+      ...observationStyle(values, index >= 0 ? `${labels[index]} UTC\n${metricLabel} ${values[index]}${props.metric === 'occurrences' ? ' 次' : ' 台'}` : undefined, theme.observation),
       data: values,
-      lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
-      itemStyle: { color: CHART_COLORS.primary, borderColor: '#ffffff', borderWidth: 1.5 },
-      areaStyle: { color: buildAreaGradient('rgba(14, 98, 208, 0.14)', 'rgba(14, 98, 208, 0.01)') },
+      lineStyle: { color: theme.primary, width: 2.5 },
+      itemStyle: { color: theme.primary, borderColor: theme.surface, borderWidth: 1.5 },
+      areaStyle: { color: buildAreaGradient(theme, 0.14) },
     }],
-  }, true)
+  }), true)
   console.debug('[MemoryLeakTrendChart] 内存泄漏趋势图已渲染', { metric: props.metric, points: values.length })
 }
 

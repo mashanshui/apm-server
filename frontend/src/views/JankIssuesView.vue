@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -98,9 +100,7 @@ const overviewRange = computed(() =>
         <p class="subtitle">消息耗时为精确值，调用栈耗时由采样估算。</p>
       </div>
       <div class="page-header-badges">
-        <span v-if="query.overview.value" class="badge badge-success"
-          >数据源 · {{ formatDataSource(query.overview.value.dataSource) }}</span
-        ><span v-if="overviewRange" class="badge">{{ overviewRange }}</span>
+        <AppBadge v-if="query.overview.value" tone="success">数据源 · {{ formatDataSource(query.overview.value.dataSource) }}</AppBadge><AppBadge v-if="overviewRange">{{ overviewRange }}</AppBadge>
       </div>
     </header>
 
@@ -183,7 +183,7 @@ const overviewRange = computed(() =>
         @retry="query.loadIssues"
       />
       <div v-else-if="query.count.value && order.page > last" class="empty-state">
-        已超出末页 <button class="button" @click="list(last)">返回第 {{ last }} 页</button>
+        已超出末页 <AppButton @click="list(last)">返回第 {{ last }} 页</AppButton>
       </div>
       <JankIssueTable
         v-else
@@ -196,18 +196,18 @@ const overviewRange = computed(() =>
         @sort="sort"
       />
       <form v-if="!overview && query.count.value && order.page <= last" class="pages" @submit.prevent="list(jump)">
-        <button type="button" class="button" :disabled="order.page === 1" @click="list(order.page - 1)">
+        <AppButton type="button" :disabled="order.page === 1" @click="list(order.page - 1)">
           上一页
-        </button>
+        </AppButton>
         第 {{ order.page }} / {{ last }} 页
-        <button type="button" class="button" :disabled="order.page >= last" @click="list(order.page + 1)">
+        <AppButton type="button" :disabled="order.page >= last" @click="list(order.page + 1)">
           下一页
-        </button>
-        <input v-model.number="jump" type="number" required min="1" :max="last" aria-label="页码" /><button
-          class="button"
+        </AppButton>
+        <input v-model.number="jump" type="number" required min="1" :max="last" aria-label="页码" /><AppButton
+          type="submit"
         >
           跳转
-        </button>
+        </AppButton>
       </form>
     </section>
   </AppLayout>
@@ -217,14 +217,14 @@ const overviewRange = computed(() =>
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--space-12);
+  padding: var(--space-16);
 }
 .pages input {
   width: 76px;
-  height: 36px;
-  padding: 0 10px;
-  padding: 0 8px;
+  height: var(--control-md);
+  padding: 0 var(--space-10);
+  padding: 0 var(--space-8);
 }
 .jank-stats-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));

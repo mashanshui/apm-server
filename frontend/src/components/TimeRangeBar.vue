@@ -113,21 +113,21 @@ function handleSelect(preset: TimeRangePreset): void {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px;
+  gap: var(--space-4);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
 }
 
 .time-range-pill {
-  min-height: 28px;
-  padding: 0 11px;
+  min-height: calc(var(--control-md) - 8px);
+  padding: 0 var(--space-11);
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-5);
   background: transparent;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 500;
   white-space: nowrap;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -139,7 +139,7 @@ function handleSelect(preset: TimeRangePreset): void {
 }
 
 .time-range-pill.is-active {
-  border-color: #c2dafb;
+  border-color: var(--primary-border);
   background: var(--surface);
   color: var(--primary);
   font-weight: 600;

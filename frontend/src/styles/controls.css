@@ -1,0 +1,158 @@
+/* =========================
+ * 按钮与表单控件
+ * ========================= */
+.button {
+  display: inline-flex;
+  min-height: var(--control-md);
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-7);
+  padding: 0 var(--space-14);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface);
+  font-size: var(--font-size-12-5);
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--line-hover);
+  color: var(--text-strong);
+  background: var(--surface-soft);
+}
+
+.button:focus-visible,
+.link-button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.button:disabled { cursor: not-allowed; opacity: 0.54; }
+
+.button-primary {
+  border-color: transparent;
+  color: var(--on-accent);
+  background: var(--primary);
+  box-shadow: var(--shadow-button);
+}
+
+.button-primary:hover:not(:disabled) {
+  color: var(--on-accent);
+  background: var(--primary-dark);
+}
+
+.button-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.button-quiet:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--surface-muted);
+  border-color: transparent;
+}
+
+/* 显式尺寸优先于默认最小高度，保持原有行内对齐。 */
+.button-xs { height: var(--control-xs); min-height: var(--control-xs); }
+.button-sm { height: var(--control-sm); min-height: var(--control-sm); }
+.button-md { height: var(--control-md); }
+.button-lg { height: var(--control-lg); min-height: var(--control-lg); }
+.button-danger { color: var(--on-accent); background: var(--danger); border-color: transparent; }
+
+.button-wide { width: 100%; min-height: 40px; }
+
+.button-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--spinner-track);
+  border-top-color: var(--on-accent);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.field label {
+  color: var(--muted-strong);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+}
+
+.field label small, .field > small {
+  color: var(--muted);
+  font-size: var(--font-size-11-5);
+  font-weight: 400;
+  line-height: var(--leading-1-5);
+}
+
+.field-label-row { display: flex; justify-content: space-between; align-items: center; }
+
+.field input, .field select, .field textarea {
+  width: 100%;
+  padding: 0 var(--space-11);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  outline: none;
+  color: var(--text-strong);
+  background-color: var(--surface);
+  font-size: var(--font-size-13);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.field input, .field select { height: var(--control-lg); }
+
+.field select {
+  padding: var(--space-8) var(--space-11);
+  line-height: var(--leading-20px);
+}
+
+.field textarea { padding-top: var(--space-9); padding-bottom: var(--space-9); resize: vertical; line-height: var(--leading-1-55); }
+.field input::placeholder, .field textarea::placeholder { color: var(--placeholder); }
+
+.field input:hover:not(:disabled),
+.field select:hover:not(:disabled),
+.field textarea:hover:not(:disabled) {
+  border-color: var(--line-hover);
+}
+
+.field input:focus, .field select:focus, .field textarea:focus {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-focus);
+}
+
+.field input:disabled, .field select:disabled, .field textarea:disabled {
+  color: var(--muted);
+  background: var(--surface-muted);
+  cursor: not-allowed;
+}
+
+.required-mark { color: var(--danger); }
+.optional-label { margin-left: var(--space-5); color: var(--muted); font-size: var(--font-size-11); font-weight: 400; }
+.field-error { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--font-size-12); }
+
+.form-alert {
+  margin-bottom: var(--space-16);
+  padding: var(--space-10) var(--space-13);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-size: var(--font-size-12-5);
+}

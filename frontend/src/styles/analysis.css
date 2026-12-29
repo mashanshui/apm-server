@@ -1,0 +1,155 @@
+/* =========================
+ * 卡顿与内存专题面板
+ * ========================= */
+.jank-region { margin-bottom: var(--space-16); }
+.memory-leak-filter .advanced-filter { margin-top: var(--space-12); border-top: 1px solid var(--line); }
+.advanced-filter summary { padding: var(--space-10) 0 var(--space-2); color: var(--primary); cursor: pointer; font-size: var(--font-size-12); font-weight: 600; }
+.advanced-filter-grid { margin-top: var(--space-10); }
+.memory-leak-trend-region .chart { height: 300px; padding: var(--space-4) var(--space-12) var(--space-14); }
+.memory-leak-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-18);
+  padding: 0 var(--space-20) var(--space-14);
+  color: var(--muted-strong);
+  font-size: var(--font-size-12-5);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.memory-leak-table-wrap { overflow-x: auto; }
+.memory-leak-table { min-width: 0; table-layout: fixed; }
+.memory-leak-table th:first-child { width: 23%; }
+.memory-leak-table th:nth-child(2) { width: 29%; }
+.memory-leak-table th:nth-child(3) { width: 15%; }
+.memory-leak-table th, .memory-leak-table td { white-space: normal; overflow-wrap: anywhere; }
+.memory-leak-table .table-sort-button { white-space: nowrap; }
+.memory-leak-path-cell > span:nth-child(2) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.memory-leak-table th, .memory-leak-table td { vertical-align: top; }
+.memory-leak-table th button { color: inherit; }
+.table-sort-button { border: 0; padding: 0; background: transparent; cursor: pointer; font: inherit; font-weight: 600; }
+.table-sort-button:hover { color: var(--primary); }
+
+.memory-leak-issue-cell { min-width: 0; max-width: 280px; white-space: normal !important; }
+.memory-leak-issue-cell > strong, .memory-leak-issue-cell > span { display: block; overflow-wrap: anywhere; }
+.memory-leak-issue-cell > strong { color: var(--text-strong); font-size: var(--font-size-13); }
+.memory-leak-issue-cell > span { margin-top: var(--space-4); color: var(--muted-strong); line-height: var(--leading-1-45); }
+.memory-leak-issue-cell > .copy-value { display: flex; margin-top: var(--space-6); color: var(--primary); font-size: var(--font-size-11-5); }
+.memory-leak-issue-cell > .link-button { display: inline-block; margin-top: var(--space-4); }
+
+.memory-leak-path-cell { min-width: 0; max-width: 430px; white-space: normal !important; }
+.memory-leak-path-cell > span { display: block; overflow-wrap: anywhere; line-height: var(--leading-1-45); }
+.memory-leak-path-cell > span:first-child { color: var(--muted); font-size: var(--font-size-11-5); }
+.memory-leak-path-cell .link-button { display: block; margin-top: var(--space-6); font-size: var(--font-size-11-5); }
+.memory-leak-table td > small { display: block; margin-top: var(--space-3); color: var(--muted); font-size: var(--font-size-11); }
+.version-list { display: block; max-width: 180px; white-space: normal; overflow-wrap: anywhere; line-height: var(--leading-1-5); }
+.memory-leak-expanded-row td { padding: 0; background: var(--surface-soft); }
+.memory-leak-path-detail { padding: var(--space-14) var(--space-20) var(--space-16) var(--space-34); }
+.memory-leak-path-detail > strong { color: var(--text-strong); font-size: var(--font-size-12-5); }
+.memory-leak-path-detail ol { display: grid; gap: var(--space-6); margin: var(--space-10) 0 0; padding: 0; list-style: none; }
+.memory-leak-path-detail li {
+  display: grid;
+  grid-template-columns: 24px minmax(160px, 1fr) auto minmax(120px, 0.6fr);
+  gap: var(--space-10);
+  align-items: baseline;
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--font-size-11-5);
+}
+.memory-leak-path-detail code, .path-class { overflow-wrap: anywhere; white-space: pre-wrap; }
+.memory-leak-path-detail code { color: var(--text-strong); font-family: var(--font-mono); }
+.path-index, .path-type, .path-class { color: var(--muted); }
+
+.region-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); margin-bottom: var(--space-12); }
+.region-heading h2, .region-heading p { margin-bottom: 0; }
+.region-heading p { margin-top: var(--space-3); color: var(--muted); font-size: var(--font-size-12); }
+.jank-stats-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+/* 只对分析页常规表格启用换行，诊断图保留独立滚动。 */
+.data-table.analysis-table { width: 100%; font-variant-numeric: tabular-nums; }
+.analysis-table :is(td, th, button:not(.truncated-id):not(.copy-icon-button):not(.copy-label-button), .badge:not(.badge-single-line)) { white-space: normal; overflow-wrap: anywhere; }
+.data-table.analysis-table :is(td, th) { padding: var(--space-11) var(--space-9); }
+.analysis-table .fingerprint { max-width: 16ch; }
+.fingerprint-row { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
+.fingerprint-row > * { flex-shrink: 0; }
+.fingerprint-row .fingerprint { flex: 0 1 auto; min-width: 0; max-width: 17ch; white-space: nowrap; }
+/* 复制反馈与手动复制文本可另起一行。 */
+.fingerprint-row:has([role="alert"], [role="status"]) { flex-wrap: wrap; }
+.analysis-table summary { cursor: pointer; font-weight: 600; }
+.jank-wide-table .analysis-table { table-layout: fixed; }
+.jank-wide-table .analysis-table th:first-child { width: 20%; }
+.jank-wide-table small { display: block; color: var(--muted); margin-top: var(--space-5); }
+.stats-grid.analysis-stats {
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.analysis-stats .stat-value { font-size: clamp(var(--font-size-18), 1.55vw, var(--font-size-24)); }
+.metric-algorithm-heading { flex-wrap: wrap; overflow-wrap: anywhere; }
+.trend-zone { margin: var(--space-4) var(--space-18) var(--space-8); }
+.metric-algorithm-block { container-type: inline-size; }
+@container (max-width: 945px) {
+  .analysis-stats.metric-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.trend-reading { margin: var(--space-8) var(--space-16); padding: var(--space-8) var(--space-12); background: var(--trend-bg); color: var(--trend-text);
+  font-size: var(--font-size-12); line-height: var(--leading-1-6); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.analysis-table :focus-visible, .advanced-filter summary:focus-visible, .copy-value :focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+.compact-panel-header { padding: 0 0 var(--space-14); }
+.evidence-stats { margin-top: var(--space-16); }
+
+.quality-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-12); margin: 0; }
+.quality-grid div {
+  padding: var(--space-13) var(--space-15);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+.quality-grid dt { color: var(--muted); font-size: var(--font-size-11-5); font-weight: 600; }
+.quality-grid dd {
+  margin: var(--space-6) 0 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-21);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.evidence-panel { margin-bottom: var(--space-16); overflow: hidden; }
+.evidence-body { padding: 0 var(--space-20) var(--space-20); }
+
+.segmented-control {
+  display: inline-flex;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.segmented-control button {
+  min-height: 30px;
+  padding: 0 var(--space-12);
+  border: 0;
+  border-radius: var(--radius-5);
+  color: var(--muted-strong);
+  background: transparent;
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.segmented-control button:hover:not(:disabled) { color: var(--text-strong); }
+.segmented-control button:disabled { opacity: 0.45; cursor: not-allowed; }
+.segmented-control button.active {
+  color: var(--primary);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.segmented-control button:focus-visible,
+.timeline-slice:focus-visible,
+.tree-toggle:focus-visible,
+.flame-node:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

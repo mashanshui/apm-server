@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import type { MemoryMetric, MemoryMetricStats, MemoryPercentile } from '../types/memory'
 import { formatNumber } from '../utils/format'
 
@@ -45,7 +46,7 @@ function value(raw: number | null): string {
         <h3>{{ labels[props.metric] }}</h3>
         <p>按去重后的有效运行峰值计算 · 点击 P50/P90/P95/P99 可联动切换趋势分位</p>
       </div>
-      <span class="badge">{{ formatNumber(stats.runCount) }} 次有效运行</span>
+      <AppBadge>{{ formatNumber(stats.runCount) }} 次有效运行</AppBadge>
     </div>
     <div class="stats-grid analysis-stats memory-stats-grid">
       <template v-for="card in cards" :key="card.key">

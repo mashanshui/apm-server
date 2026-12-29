@@ -54,11 +54,11 @@ const difference = computed(() => {
   </section>
 </template>
 <style scoped>
-.sides { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-article { padding:12px; background:#f5f8fd; border-radius:8px; min-width:0; }
-.comparison { font-size:13px; overflow-wrap:anywhere; }
-.comparison-event-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; overflow-wrap:normal; }
+.sides { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-12); }
+article { padding:var(--space-12); background:var(--comparison-bg); border-radius:var(--radius-md); min-width:0; }
+.comparison { font-size:var(--font-size-13); overflow-wrap:anywhere; }
+.comparison-event-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-6); min-width:0; overflow-wrap:normal; }
 .comparison-event-id-wrap { max-width:100%; }
-.comparison-event-id { max-width:220px; font-size:12px; }
-.comparison-event-meta { flex-shrink:0; color:#53677e; }
+.comparison-event-id { max-width:220px; font-size:var(--font-size-12); }
+.comparison-event-meta { flex-shrink:0; color:var(--memory-secondary); }
 </style>

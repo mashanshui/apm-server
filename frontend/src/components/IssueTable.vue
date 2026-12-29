@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
+import AppButton from './common/AppButton.vue'
 import CopyableValue from './CopyableValue.vue'
 import TruncatedId from './TruncatedId.vue'
 import { computed, ref } from 'vue'
@@ -84,10 +86,10 @@ function go(page: number) {
                 @click="emit('open', issue)"
               />
               <CopyableValue button-only label="指纹" :value="issue.fingerprint" />
-              <span v-if="issue.groupingKind === 'temporary'" class="badge badge-warning badge-single-line">
+              <AppBadge v-if="issue.groupingKind === 'temporary'" tone="warning" single-line>
                 <TruncatedId as="span" :mono="false" :value="`临时 · ${issue.buildId ?? ''}`" />
-              </span>
-              <span v-else class="badge">正式</span>
+              </AppBadge>
+              <AppBadge v-else>正式</AppBadge>
             </div>
             <div>{{ issue.exceptionType || '未知异常' }}</div>
           </td>
@@ -102,13 +104,13 @@ function go(page: number) {
   <nav v-if="paging" aria-label="问题分页" class="pagination-bar">
     <span>共 {{ result.totalIssues }} 个问题 · 每页 20 个 · 共 {{ pages }} 页</span>
     <div class="pagination-actions">
-      <button class="button" type="button" :disabled="paging.page <= 1 || !pages" @click="go(paging.page - 1)">上一页</button>
-      <button v-for="page in visiblePages" :key="page" type="button" class="button"
-        :aria-current="paging.page === page ? 'page' : undefined" @click="go(page)">{{ page }}</button>
-      <button class="button" type="button" :disabled="paging.page >= pages" @click="go(paging.page + 1)">下一页</button>
+      <AppButton type="button" :disabled="paging.page <= 1 || !pages" @click="go(paging.page - 1)">上一页</AppButton>
+      <AppButton v-for="page in visiblePages" :key="page" type="button"
+        :aria-current="paging.page === page ? 'page' : undefined" @click="go(page)">{{ page }}</AppButton>
+      <AppButton type="button" :disabled="paging.page >= pages" @click="go(paging.page + 1)">下一页</AppButton>
       <form @submit.prevent="go(/^\d+$/.test(jump) ? Number(jump) : 0)">
         <input v-model="jump" aria-label="跳转页码" inputmode="numeric" :disabled="!pages" :aria-invalid="invalid" @input="invalid = false" />
-        <button class="button" :disabled="!pages">跳转</button>
+        <AppButton type="submit" :disabled="!pages">跳转</AppButton>
       </form>
     </div>
     <span v-if="invalid" role="alert">请输入 1 至 {{ pages }} 之间的整数页码</span>
@@ -116,20 +118,20 @@ function go(page: number) {
 </template>
 
 <style scoped>
-.sort { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; background: none; border: 0; font: inherit; color: inherit; }
-.arrows { display: grid; gap: 2px; color: var(--line-strong); }
+.sort { display: inline-flex; align-items: center; gap: var(--space-6); padding: var(--space-4) 0; background: none; border: 0; font: inherit; color: inherit; }
+.arrows { display: grid; gap: var(--space-2); color: var(--line-strong); }
 .arrows i { border: 4px solid transparent; }
 .arrows .up { border-bottom-color: currentColor; }
 .arrows .down { border-top-color: currentColor; }
 [aria-sort="ascending"] .up, [aria-sort="descending"] .down, .sort:hover, tbody tr:nth-child(-n+3) .rank { color: var(--primary); }
 .rank { font-weight: 700; }
-.fingerprint-row .badge { max-width: 45%; min-width: 0; white-space: nowrap; line-height: 1.4; }
+.fingerprint-row .badge { max-width: 45%; min-width: 0; white-space: nowrap; line-height: var(--leading-1-4); }
 .fingerprint-row .badge-single-line { display: inline-flex; align-items: center; overflow: hidden; }
-.issue-exception-cell div + div { margin-top: 4px; }
+.issue-exception-cell div + div { margin-top: var(--space-4); }
 td span:not(.badge) { color: var(--muted); }
 .pagination-bar, .pagination-actions { flex-wrap: wrap; }
-form { display: flex; gap: 6px; }
-input { width: 64px; border: 1px solid var(--line-strong); border-radius: 5px; text-align: center; }
-.button[aria-current] { color: white; background: var(--primary); border-color: var(--primary); }
+form { display: flex; gap: var(--space-6); }
+input { width: 64px; border: 1px solid var(--line-strong); border-radius: var(--radius-5); text-align: center; }
+.button[aria-current] { color: var(--on-accent); background: var(--primary); border-color: var(--primary); }
 .pagination-bar [role="alert"] { color: var(--danger); width: 100%; text-align: right; }
 </style>

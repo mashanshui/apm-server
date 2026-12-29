@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import type { JankDimension, JankMetric, MetricDimensionPoint } from '../types/jank'
 import { formatMetricDimension, formatMetricStatus, formatNumber } from '../utils/format'
 
@@ -25,11 +26,11 @@ function splitDimensionLabel(raw: string): { primary: string; packagePrefix: str
 }
 
 /** 根据指标状态返回对应语义徽章样式类。 */
-function statusBadgeClass(status: string): string {
+function statusBadgeTone(status: string) {
   const normalized = status.trim().toLowerCase()
-  if (normalized === 'ok') return 'badge-success'
-  if (normalized === 'no_data' || normalized === 'denominator_insufficient') return 'badge-warning'
-  return ''
+  if (normalized === 'ok') return 'success'
+  if (normalized === 'no_data' || normalized === 'denominator_insufficient') return 'warning'
+  return undefined
 }
 </script>
 
@@ -91,7 +92,7 @@ function statusBadgeClass(status: string): string {
             <td class="num-col">{{ formatMetricNumber(point.p99SecondsPerHour) }}</td>
           </template>
           <td>
-            <span class="badge" :class="statusBadgeClass(point.status)">{{ formatMetricStatus(point.status) }}</span>
+            <AppBadge :tone="statusBadgeTone(point.status)">{{ formatMetricStatus(point.status) }}</AppBadge>
           </td>
         </tr>
       </tbody>
@@ -101,10 +102,10 @@ function statusBadgeClass(status: string): string {
 
 <style scoped>
 caption {
-  padding: 8px 16px;
+  padding: var(--space-8) var(--space-16);
   color: var(--muted);
   text-align: left;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .dimensions-table .dim-col-main {
@@ -122,18 +123,18 @@ caption {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--space-2);
   max-width: 100%;
-  padding: 2px 0;
+  padding: var(--space-2) 0;
   text-align: left;
-  line-height: 1.35;
+  line-height: var(--leading-1-35);
 }
 
 .dim-static {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  line-height: 1.35;
+  gap: var(--space-2);
+  line-height: var(--leading-1-35);
 }
 
 .dim-primary {
@@ -145,15 +146,15 @@ caption {
 .dim-package {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-11);
   font-weight: 400;
   word-break: break-word;
 }
 
 .dim-algo {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-3);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-11);
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import { computed, ref, watch } from 'vue'
 import type { DiagnosticLogBuffer, DiagnosticLogcat } from '../types/crashDiagnostics'
 import { partitionText, timestamp } from '../utils/diagnostics'
@@ -20,7 +21,7 @@ watch(() => props.logcat, () => { selectedBuffer.value = 'main' })
   <section class="panel detail-card diagnostic-card" aria-label="日志">
     <div class="panel-header">
       <div><h2>日志</h2><p>Logcat 各缓冲区独立保留采集状态，受设备与权限影响。</p></div>
-      <span class="badge">{{ partitionText(logcat) }}</span>
+      <AppBadge>{{ partitionText(logcat) }}</AppBadge>
     </div>
     <div class="diagnostic-section">
       <template v-if="logcat">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
+import AppButton from './common/AppButton.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import AppSelect from './AppSelect.vue'
 import CopyableValue from './CopyableValue.vue'
@@ -198,10 +200,10 @@ async function revoke(tokenId: string) {
 /** 展示服务端绝对时间，不改变到期判断。 */
 function displayTime(value: string) { return formatCalendarDateTime(value) }
 /** 根据 Token 状态返回对应语义徽章样式类。 */
-function tokenStatusClass(status: string): string {
-  if (status === 'ACTIVE') return 'badge-success'
-  if (status === 'EXPIRED') return 'badge-warning'
-  return ''
+function tokenStatusTone(status: string) {
+  if (status === 'ACTIVE') return 'success'
+  if (status === 'EXPIRED') return 'warning'
+  return undefined
 }
 </script>
 
@@ -211,23 +213,23 @@ function tokenStatusClass(status: string): string {
     <form class="query-token-create" @submit.prevent="create">
       <div class="field"><label for="query-token-name">名称</label><input id="query-token-name" v-model="name" maxlength="100" autocomplete="off" placeholder="例如：值班分析" :disabled="creating"></div>
       <div class="field"><label for="query-token-expiry">有效期</label><AppSelect id="query-token-expiry" :model-value="expiresInDays" :options="expiryOptions" aria-label="有效期" :disabled="creating" @update:model-value="expiresInDays = Number($event) as 30 | 90 | 365" /></div>
-      <button class="button" type="submit" :disabled="creating">{{ creating ? '创建中…' : '创建 Token' }}</button>
+      <AppButton size="lg" type="submit" :disabled="creating">{{ creating ? '创建中…' : '创建 Token' }}</AppButton>
     </form>
     <p v-if="createError" class="field-error query-token-message" role="alert">{{ createError }}</p>
     <div v-if="created" class="query-token-result" role="status">
       <p>请立即复制并妥善保存。关闭后无法再次查看完整 Token。</p>
       <code class="query-token-secret">{{ created.token }}</code>
-      <div class="query-token-actions"><CopyableValue button-only show-label variant="primary" label="Token" button-text="复制 Token" :value="created.token" :show-fallback="false" @copied="handleTokenCopied" @failed="handleTokenCopyFailed" /><button class="button" type="button" @click="closeCreated">关闭结果</button></div>
+      <div class="query-token-actions"><CopyableValue button-only show-label variant="primary" label="Token" button-text="复制 Token" :value="created.token" :show-fallback="false" @copied="handleTokenCopied" @failed="handleTokenCopyFailed" /><AppButton type="button" @click="closeCreated">关闭结果</AppButton></div>
       <p v-if="copied" class="notice notice-success">已复制。</p><p v-if="copyError" class="field-error" role="alert">{{ copyError }}</p>
     </div>
     <div class="query-token-list">
-      <div class="query-token-list-header"><h3>已创建的 Token</h3><button class="button" type="button" :disabled="loading" @click="loadList(page)">刷新列表</button></div>
+      <div class="query-token-list-header"><h3>已创建的 Token</h3><AppButton type="button" :disabled="loading" @click="loadList(page)">刷新列表</AppButton></div>
       <p v-if="loading">正在加载 Token…</p>
       <p v-if="listError" class="field-error" role="alert">{{ listError }}</p>
       <p v-if="!loading && !listError && items.length === 0">暂无查询 Token。</p>
-      <div v-if="items.length" class="table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>前缀</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody><tr v-for="item in items" :key="item.id"><td>{{ item.name }}</td><td><code>{{ item.displayPrefix }}…</code></td><td><span class="badge" :class="tokenStatusClass(item.status)">{{ formatTokenStatus(item.status) }}</span></td><td>{{ displayTime(item.expiresAt) }}</td><td><button v-if="item.status === 'ACTIVE' && confirmId !== item.id" class="button" type="button" @click="confirmId = item.id">撤销</button><span v-else-if="confirmId === item.id" class="query-token-actions"><button class="button" type="button" :disabled="revokingId === item.id" @click="revoke(item.id)">确认撤销</button><button class="button" type="button" :disabled="revokingId === item.id" @click="confirmId = null">取消</button></span></td></tr></tbody></table></div>
+      <div v-if="items.length" class="table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>前缀</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody><tr v-for="item in items" :key="item.id"><td>{{ item.name }}</td><td><code>{{ item.displayPrefix }}…</code></td><td><AppBadge :tone="tokenStatusTone(item.status)">{{ formatTokenStatus(item.status) }}</AppBadge></td><td>{{ displayTime(item.expiresAt) }}</td><td><AppButton v-if="item.status === 'ACTIVE' && confirmId !== item.id" type="button" @click="confirmId = item.id">撤销</AppButton><span v-else-if="confirmId === item.id" class="query-token-actions"><AppButton type="button" :disabled="revokingId === item.id" @click="revoke(item.id)">确认撤销</AppButton><AppButton type="button" :disabled="revokingId === item.id" @click="confirmId = null">取消</AppButton></span></td></tr></tbody></table></div>
       <p v-if="revokeError" class="field-error" role="alert">{{ revokeError }}</p>
-      <div v-if="totalPages > 1" class="query-token-pagination"><button class="button" type="button" :disabled="loading || page <= 0" @click="loadList(page - 1)">上一页</button><span>第 {{ page + 1 }} / {{ totalPages }} 页</span><button class="button" type="button" :disabled="loading || page + 1 >= totalPages" @click="loadList(page + 1)">下一页</button></div>
+      <div v-if="totalPages > 1" class="query-token-pagination"><AppButton type="button" :disabled="loading || page <= 0" @click="loadList(page - 1)">上一页</AppButton><span>第 {{ page + 1 }} / {{ totalPages }} 页</span><AppButton type="button" :disabled="loading || page + 1 >= totalPages" @click="loadList(page + 1)">下一页</AppButton></div>
     </div>
   </section>
 </template>

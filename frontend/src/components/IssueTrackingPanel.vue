@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
+import AppButton from './common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, errorMessage } from '../api/http'
 import { issueTrackingApi } from '../api/issueTrackingApi'
@@ -214,7 +216,7 @@ onBeforeUnmount(() => {
       <div class="tracking-summary-main">
         <strong class="tracking-title">问题处理</strong>
         <template v-if="current">
-          <span class="badge" :class="`status-${current.status.toLowerCase()}`">{{ labels[current.status] }}</span>
+          <AppBadge :class="`status-${current.status.toLowerCase()}`">{{ labels[current.status] }}</AppBadge>
           <FixVerificationBadge :result="verification" />
           <span class="tracking-meta-chip">
             <span class="tracking-meta-label">负责人</span>
@@ -235,22 +237,22 @@ onBeforeUnmount(() => {
       <div v-if="current" class="tracking-summary-actions">
         <span v-if="saved" class="tracking-saved-pill" role="status">已保存</span>
         <span class="tracking-meta-count">{{ writable ? '可编辑' : '只读' }} · {{ current.historyTotal }} 条变更</span>
-        <button
+        <AppButton
           v-if="writable"
           type="button"
-          class="button tracking-toggle-btn"
+          class="tracking-toggle-btn"
           :class="{ 'button-quiet': editing }"
           :aria-expanded="editing ? 'true' : 'false'"
           @click="editing ? cancelEdit() : openEdit()"
         >
           {{ editing ? '收起编辑' : '编辑处理' }}
-        </button>
+        </AppButton>
       </div>
     </header>
 
     <div v-if="error" class="notice notice-warning tracking-alert" role="alert">
       <span>{{ error }}</span>
-      <button type="button" class="button" @click="load">重新加载最新状态</button>
+      <AppButton type="button" @click="load">重新加载最新状态</AppButton>
     </div>
 
     <template v-if="current && draft">
@@ -288,15 +290,15 @@ onBeforeUnmount(() => {
           >
             打开命中样本
           </RouterLink>
-          <button
+          <AppButton
             v-if="canReopen"
-            class="button reopen"
+            class="reopen"
             type="button"
             :disabled="saving || needsReplacement"
             @click="save(true)"
           >
             确认重开（转为待处理）
-          </button>
+          </AppButton>
         </div>
       </section>
 
@@ -305,15 +307,15 @@ onBeforeUnmount(() => {
           <p v-if="needsReplacement && !canReopen" class="wide notice notice-warning">原负责人已无法指派，请选择新负责人或“未指派”后保存。</p>
           <label>处理状态<AppSelect v-model="draft.status" :options="statusOptions" aria-label="处理状态" size="md" :disabled="saving" @change="saved = false" /></label>
           <label>负责人<AppSelect :model-value="draft.assigneeUserId ?? ''" :options="assigneeOptions" aria-label="负责人" size="md" :disabled="saving" @update:model-value="draft.assigneeUserId = String($event) || null; saved = false" /></label>
-          <button type="button" class="button tracking-sample-btn" :disabled="!sample" @click="fillSample">带入当前样本版本</button>
+          <AppButton type="button" class="tracking-sample-btn" :disabled="!sample" @click="fillSample">带入当前样本版本</AppButton>
           <label>修复版本<input v-model="draft.fixedAppVersion" maxlength="128" placeholder="版本名"></label>
           <label>版本码<input v-model.number="draft.fixedVersionCode" type="number" min="1" step="1" placeholder="正整数"></label>
           <label>构建标识<input v-model="draft.fixedBuildId" maxlength="256" placeholder="Build ID"></label>
           <p v-if="draft.status === 'RESOLVED' && !draft.fixedVersionCode" class="wide notice notice-warning">未填写版本码，后续修复核验将保持待核实，仍可保存。</p>
           <label class="wide">备注<textarea v-model="draft.note" maxlength="2000" rows="2" placeholder="记录排查进展或修复说明"></textarea></label>
           <div class="wide actions">
-            <button type="button" class="button" :disabled="saving" @click="cancelEdit">取消</button>
-            <button class="button button-primary" type="submit" :disabled="needsReplacement">{{ saving ? '保存中…' : '保存处理状态' }}</button>
+            <AppButton type="button" :disabled="saving" @click="cancelEdit">取消</AppButton>
+            <AppButton variant="primary" type="submit" :disabled="needsReplacement">{{ saving ? '保存中…' : '保存处理状态' }}</AppButton>
           </div>
         </fieldset>
       </form>
@@ -339,10 +341,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .tracking {
   container-type: inline-size;
-  margin-bottom: 12px;
-  padding: 12px 16px;
+  margin-bottom: var(--space-12);
+  padding: var(--space-12) var(--space-16);
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .tracking-summary-bar {
@@ -350,35 +352,35 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  min-height: 32px;
+  gap: var(--space-10) var(--space-14);
+  min-height: var(--control-xs);
 }
 
 .tracking-summary-main {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: var(--space-8) var(--space-10);
   min-width: 0;
 }
 
 .tracking-title {
   color: var(--text-strong);
-  font-size: 14px;
+  font-size: var(--font-size-14);
   font-weight: 650;
 }
 
 .tracking-meta-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-5);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--font-size-12-5);
 }
 
 .tracking-meta-label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .tracking-meta-chip strong {
@@ -388,38 +390,38 @@ onBeforeUnmount(() => {
 
 .tracking-loading {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--font-size-12-5);
 }
 
 .tracking-summary-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   flex-shrink: 0;
 }
 
 .tracking-meta-count {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-variant-numeric: tabular-nums;
 }
 
 .tracking-saved-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-999);
   border: 1px solid var(--success-border);
   background: var(--success-soft);
   color: var(--success);
-  font-size: 11.5px;
+  font-size: var(--font-size-11-5);
   font-weight: 600;
 }
 
 .tracking-toggle-btn {
   min-height: 30px;
-  padding: 0 11px;
-  font-size: 12px;
+  padding: 0 var(--space-11);
+  font-size: var(--font-size-12);
 }
 
 .tracking-alert {
@@ -427,8 +429,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  margin: 10px 0 0;
+  gap: var(--space-10);
+  margin: var(--space-10) 0 0;
 }
 
 .badge.status-resolved {
@@ -438,7 +440,7 @@ onBeforeUnmount(() => {
 }
 
 .badge.status-in_progress {
-  border-color: #c2dafb;
+  border-color: var(--primary-border);
   background: var(--primary-soft);
   color: var(--primary);
 }
@@ -454,9 +456,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  margin-top: 10px;
-  padding: 10px 12px;
+  gap: var(--space-10) var(--space-16);
+  margin-top: var(--space-10);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-soft);
@@ -477,9 +479,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--text-strong);
-  font-size: 12.5px;
+  font-size: var(--font-size-12-5);
 }
 
 .evidence-reason {
@@ -488,27 +490,27 @@ onBeforeUnmount(() => {
 }
 
 .evidence-metrics {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--muted-strong);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-5);
 }
 
 .evidence-assignee-notice {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
 }
 
 .evidence-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   flex-shrink: 0;
 }
 
 .tracking-form {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: var(--space-12);
+  padding-top: var(--space-12);
   border-top: 1px solid var(--line);
 }
 
@@ -520,28 +522,28 @@ fieldset {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 label {
   min-width: 0;
   display: grid;
-  gap: 5px;
+  gap: var(--space-5);
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 600;
 }
 
 input, select, textarea {
   width: 100%;
   min-width: 0;
-  padding: 7px 10px;
-  font-size: 12.5px;
-  line-height: 20px;
+  padding: var(--space-7) var(--space-10);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-20px);
 }
 
 input, select {
-  height: 36px;
+  height: var(--control-md);
 }
 
 textarea {
@@ -549,7 +551,7 @@ textarea {
 }
 
 .tracking-sample-btn {
-  height: 36px;
+  height: var(--control-md);
 }
 
 .wide {
@@ -560,24 +562,24 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .readonly-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 8px;
-  padding-top: 8px;
+  gap: var(--space-8) var(--space-16);
+  margin-top: var(--space-8);
+  padding-top: var(--space-8);
   border-top: 1px solid var(--line);
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .history {
   border-top: 1px solid var(--line);
-  margin-top: 10px;
-  padding-top: 8px;
+  margin-top: var(--space-10);
+  padding-top: var(--space-8);
   max-height: 320px;
   overflow: auto;
 }
@@ -585,27 +587,27 @@ textarea {
 .history summary {
   cursor: pointer;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 600;
 }
 
 .history article {
   border-top: 1px solid var(--line);
-  margin-top: 10px;
-  padding-top: 10px;
-  font-size: 12px;
+  margin-top: var(--space-10);
+  padding-top: var(--space-10);
+  font-size: var(--font-size-12);
 }
 
 .history-empty {
-  margin: 10px 0 0;
-  padding-top: 8px;
+  margin: var(--space-10) 0 0;
+  padding-top: var(--space-8);
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 p {
-  margin: 4px 0;
+  margin: var(--space-4) 0;
   white-space: pre-wrap;
 }
 

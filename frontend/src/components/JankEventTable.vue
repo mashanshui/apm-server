@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import CopyableValue from './CopyableValue.vue'
 import TruncatedId from './TruncatedId.vue'
 import type { JankEventSummary } from '../types/jank'
@@ -31,6 +32,6 @@ const duration = (value: number | null) => value === null ? '—' : `${formatNum
         </td><td>{{ event.deviceModel || '—' }}<br>Android {{ event.osVersion || '—' }}</td>
       </tr></tbody>
     </table></div>
-    <div class="pagination-bar"><span>{{ cursorInvalid ? '游标已失效，请重新查询' : nextCursor ? '可继续加载更多事件' : '已显示全部事件' }}</span><button class="button" type="button" :disabled="cursorInvalid || !nextCursor || loadingMore" @click="emit('next')">{{ loadingMore ? '加载中…' : '加载更多' }}</button></div>
+    <div class="pagination-bar"><span>{{ cursorInvalid ? '游标已失效，请重新查询' : nextCursor ? '可继续加载更多事件' : '已显示全部事件' }}</span><AppButton type="button" :disabled="cursorInvalid || !nextCursor || loadingMore" @click="emit('next')">{{ loadingMore ? '加载中…' : '加载更多' }}</AppButton></div>
   </template>
 </template>

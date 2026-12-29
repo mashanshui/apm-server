@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import { computed, ref } from 'vue'
 import CopyableValue from './CopyableValue.vue'
 import type { JankCallTreeNode } from '../types/jank'
@@ -44,8 +45,8 @@ const selected = ref<FlameRect | null>(null)
 const selectedPath = computed(() => (selected.value ? path(selected.value).map((r) => r.label).join(' → ') : ''))
 /** 不把未知归属标为业务。 */
 function color(rect: FlameRect) {
-  if (search.value && rect.label.toLowerCase().includes(search.value.toLowerCase())) return '#c86614'
-  return rect.node.applicationFrame == null ? '#64748b' : rect.node.applicationFrame ? '#087c68' : '#2866b9'
+  if (search.value && rect.label.toLowerCase().includes(search.value.toLowerCase())) return 'var(--flame-match)'
+  return rect.node.applicationFrame == null ? 'var(--flame-unknown)' : rect.node.applicationFrame ? 'var(--flame-app)' : 'var(--flame-library)'
 }
 /** 返回上次缩放位置。 */
 function up() {
@@ -71,19 +72,17 @@ function formatFlameLabel(label: string, width: number): string {
   <div v-else class="flame-panel">
     <p class="evidence-note">宽度表示估算耗时，与执行顺序无关。绿色为推断业务帧，蓝色为其他帧，灰色为未知。</p>
     <input v-model="search" placeholder="搜索火焰节点" />
-    <button
-      class="button"
+    <AppButton
       :disabled="!zoom.length"
       @click="up"
     >
       上一级
-    </button>
-    <button
-      class="button"
+    </AppButton>
+    <AppButton
       @click="reset"
     >
       复位
-    </button>
+    </AppButton>
     <p>{{ feedback }} {{ focus.map((r) => r.label).join(' → ') }}</p>
     <div class="flame-scroll" tabindex="0">
       <svg class="flame-svg" :viewBox="`0 0 1000 ${height}`" role="img" aria-label="采样估算火焰图">
@@ -105,7 +104,7 @@ function formatFlameLabel(label: string, width: number): string {
             :width="rect.width"
             :height="rowHeight - 2"
             :fill="color(rect)"
-            stroke="white"
+            stroke="var(--on-accent)"
             stroke-width="0.5"
             rx="2"
           >

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
+import AppButton from '../components/common/AppButton.vue'
 import { parseVersionOrigin, versionOrigin } from '../utils/versionReturn'
 import IssueTrackingPanel from '../components/IssueTrackingPanel.vue'
 import type { IssueKey } from '../types/issueTracking'
@@ -292,7 +294,7 @@ onBeforeUnmount(() => {
             </button>
             <StatusMessage v-if="reports.appendError" kind="error" :message="reports.appendError"
               :action-label="reports.cursorInvalid ? '重新查询' : '重试'" @retry="reports.cursorInvalid ? loadReports() : reports.loadMore(readPage)" />
-            <button v-else-if="reports.nextCursor" class="button" :disabled="reports.loadingMore" @click="reports.loadMore(readPage)">加载更多</button>
+            <AppButton v-else-if="reports.nextCursor" :disabled="reports.loadingMore" @click="reports.loadMore(readPage)">加载更多</AppButton>
           </div>
         </aside>
       </div>
@@ -315,7 +317,7 @@ onBeforeUnmount(() => {
           <AnrStackPanel v-show="activeTab === 'main'" :key="`${event.metadata.eventId}-main`" id="anr-detail-panel-main" role="tabpanel" aria-labelledby="anr-detail-tab-main" tabindex="0" title="主线程 Java 栈" :event-id="event.metadata.eventId" :raw="event.anr.mainThreadStack" :truncated="event.anr.mainThreadStackTruncated" :view="event.mainThreadJava" />
           <AnrDispatchTimelinePanel v-show="activeTab === 'dispatch'" :key="`${event.metadata.eventId}-dispatch`" id="anr-detail-panel-dispatch" role="tabpanel" aria-labelledby="anr-detail-tab-dispatch" tabindex="0" :active="activeTab === 'dispatch'" :timeline="event.anr.dispatchTimeline" :message="event.anr.message" :message-when-millis="event.anr.messageWhenMillis" />
           <AnrStackPanel v-show="activeTab === 'trace'" :key="`${event.metadata.eventId}-trace`" id="anr-detail-panel-trace" role="tabpanel" aria-labelledby="anr-detail-tab-trace" tabindex="0" title="系统 trace（采集片段）" :event-id="event.metadata.eventId" :raw="event.anr.trace?.text" :truncated="event.anr.trace?.truncated" :part="event.anr.trace" :view="event.traceJava" trace />
-          <section v-show="activeTab === 'anrInfo'" id="anr-detail-panel-anrInfo" class="panel detail-card anr-info" role="tabpanel" aria-labelledby="anr-detail-tab-anrInfo" tabindex="0"><div class="panel-header"><div><h2>ANR_INFO</h2><p>系统进程错误状态提供的详细说明。<template v-if="event.anr.anrInfo?.capturedAt != null"> 采集于 {{ captureTime(event.anr.anrInfo.capturedAt) }}。</template></p></div><span class="badge">{{ partitionText(event.anr.anrInfo) }}</span></div><pre v-if="event.anr.anrInfo?.text" class="anr-pre">{{ event.anr.anrInfo.text }}</pre><p v-else class="subtitle">未取得可展示的系统说明。</p></section>
+          <section v-show="activeTab === 'anrInfo'" id="anr-detail-panel-anrInfo" class="panel detail-card anr-info" role="tabpanel" aria-labelledby="anr-detail-tab-anrInfo" tabindex="0"><div class="panel-header"><div><h2>ANR_INFO</h2><p>系统进程错误状态提供的详细说明。<template v-if="event.anr.anrInfo?.capturedAt != null"> 采集于 {{ captureTime(event.anr.anrInfo.capturedAt) }}。</template></p></div><AppBadge>{{ partitionText(event.anr.anrInfo) }}</AppBadge></div><pre v-if="event.anr.anrInfo?.text" class="anr-pre">{{ event.anr.anrInfo.text }}</pre><p v-else class="subtitle">未取得可展示的系统说明。</p></section>
           <DiagnosticLogcat v-show="activeTab === 'logcat'" id="anr-detail-panel-logcat" role="tabpanel" aria-labelledby="anr-detail-tab-logcat" tabindex="0" :logcat="event.anr.diagnostics?.logcat ?? null" />
           <DiagnosticMemory v-show="activeTab === 'memory'" id="anr-detail-panel-memory" role="tabpanel" aria-labelledby="anr-detail-tab-memory" tabindex="0" :memory="event.anr.diagnostics?.memory ?? null" />
           <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="anr-detail-panel-openFiles" role="tabpanel" aria-labelledby="anr-detail-tab-openFiles" tabindex="0" :open-files="event.anr.diagnostics?.openFiles ?? null" />
@@ -328,26 +330,26 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .page-header .subtitle { overflow-wrap: break-word; }
-.anr-workspace { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: 22px; align-items: start; }
+.anr-workspace { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: var(--space-22); align-items: start; }
 .collapsed { grid-template-columns: 0 minmax(0, 1fr); }
 .anr-rail { position: sticky; top: 72px; min-width: 0; height: max(360px, calc(100dvh - 104px)); }
 .anr-rail .rail-toggle { left: 100%; }
-#anr-reports { height: 100%; display: flex; flex-direction: column; padding: 14px 10px; }
-#anr-reports h2 { font-size: 17px; margin: 2px 8px 12px; }
+#anr-reports { height: 100%; display: flex; flex-direction: column; padding: var(--space-14) var(--space-10); }
+#anr-reports h2 { font-size: var(--font-size-17); margin: var(--space-2) var(--space-8) var(--space-12); }
 .report-scroll { min-height: 0; overflow-y: auto; }
-.report { width: 100%; display: grid; gap: 4px; padding: 12px; text-align: left; cursor: pointer; font-size: 13px;
+.report { width: 100%; display: grid; gap: var(--space-4); padding: var(--space-12); text-align: left; cursor: pointer; font-size: var(--font-size-13);
   border: 0; border-top: 1px solid var(--line); background: var(--surface); color: var(--muted-strong); overflow-wrap: break-word; }
-.report strong { font-size: 14px; color: var(--text-strong); }
-.report-id-line { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; }
+.report strong { font-size: var(--font-size-14); color: var(--text-strong); }
+.report-id-line { display: inline-flex; align-items: center; gap: var(--space-5); min-width: 0; max-width: 100%; overflow: hidden; }
 .report-id-label { flex-shrink: 0; white-space: nowrap; }
-.report-id-line > .truncated-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
-.report-device-id { font-size: 11px; }
+.report-id-line > .truncated-id { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-12); }
+.report-device-id { font-size: var(--font-size-11); }
 .event-id-label, .version-prefix { flex-shrink: 0; white-space: nowrap; }
 .report:hover { background: var(--surface-soft); }
-.report[aria-pressed=true] { box-shadow: inset 3px 0 var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
+.report[aria-pressed=true] { box-shadow: var(--shadow-selected-row); background: var(--primary-soft); color: var(--primary-dark); }
 .diagnosis { min-width: 0; overflow-wrap: break-word; }
-.diagnosis > p { margin-bottom: 12px; }
+.diagnosis > p { margin-bottom: var(--space-12); }
 
-.anr-info { margin-top: 20px; }
-.anr-pre { max-height: 360px; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 "SFMono-Regular", Consolas, monospace; }
+.anr-info { margin-top: var(--space-20); }
+.anr-pre { max-height: 360px; overflow: auto; padding: var(--space-14); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-12)/var(--leading-1-6) var(--font-anr); }
 </style>

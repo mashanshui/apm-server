@@ -5,8 +5,8 @@ import { observationStyle, singleIndex, useTrendResize } from './trendDisplay'
 
 /** 数值零是观测，空值不连线，首尾朝内。 */
 it('各条序列独立标注首尾，缺样保持间断', () => {
-  expect(observationStyle([0, null], '零').label.align).toBe('left')
-  expect(observationStyle([null, 1], '末桶').label.align).toBe('right')
+  expect(observationStyle([0, null], '零').label).toMatchObject({ align: 'left' })
+  expect(observationStyle([null, 1], '末桶').label).toMatchObject({ align: 'right' })
   expect(singleIndex([null, null])).toBe(-1)
   expect(observationStyle([1, null, 0], '多点')).toMatchObject({ connectNulls: false, label: { show: false } })
 })

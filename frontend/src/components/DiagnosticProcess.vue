@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from './common/AppBadge.vue'
 import type { DiagnosticDevice, DiagnosticProcess } from '../types/crashDiagnostics'
 import { partitionText, timestamp } from '../utils/diagnostics'
 
@@ -10,7 +11,7 @@ defineProps<{ process: DiagnosticProcess | null; device: DiagnosticDevice | null
   <section class="panel detail-card diagnostic-card" aria-label="进程与设备">
     <div class="panel-header">
       <div><h2>进程信息</h2><p>进程上下文与公开设备环境；未知前后台和启动时间保留为空。</p></div>
-      <span class="badge">进程：{{ partitionText(process) }} · 设备：{{ partitionText(device) }}</span>
+      <AppBadge>进程：{{ partitionText(process) }} · 设备：{{ partitionText(device) }}</AppBadge>
     </div>
     <div class="diagnostic-section">
       <dl class="diagnostic-grid">

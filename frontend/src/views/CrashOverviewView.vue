@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppBadge from '../components/common/AppBadge.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
@@ -84,8 +85,8 @@ function statusFootnote(): string {
         <p class="subtitle">查看崩溃对会话和设备的影响，按时间追踪变化。</p>
       </div>
       <div class="page-header-badges">
-        <span v-if="overview" class="badge badge-success">数据源 · {{ dataSourceLabel }}</span>
-        <span v-if="overviewRange" class="badge">{{ overviewRange }}</span>
+        <AppBadge v-if="overview" tone="success">数据源 · {{ dataSourceLabel }}</AppBadge>
+        <AppBadge v-if="overviewRange">{{ overviewRange }}</AppBadge>
       </div>
     </header>
 
@@ -139,8 +140,8 @@ function statusFootnote(): string {
           <p>按{{ filters.interval === 'hour' ? '小时' : '天' }}统计唯一崩溃事件 · 比例以去重后的启动会话为分母</p>
         </div>
         <div class="crash-trend-controls">
-          <span v-if="stats" class="badge" :class="`badge-${statusTone(currentStatus)}`">{{ statusLabel(currentStatus) }}</span>
-          <span v-if="trend" class="badge">{{ trend.points.length }} 个时间点</span>
+          <AppBadge v-if="stats" :tone="statusTone(currentStatus)">{{ statusLabel(currentStatus) }}</AppBadge>
+          <AppBadge v-if="trend">{{ trend.points.length }} 个时间点</AppBadge>
           <div class="interval-switch" role="group" aria-label="趋势粒度">
             <button
               type="button"
@@ -180,21 +181,21 @@ function statusFootnote(): string {
 
 <style scoped>
 .crash-trend-panel {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-16);
 }
 
 .crash-trend-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .interval-switch {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
@@ -202,17 +203,17 @@ function statusFootnote(): string {
 
 .interval-btn {
   min-height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-4);
   background: transparent;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 500;
 }
 
 .interval-btn.is-active {
-  border-color: #c2dafb;
+  border-color: var(--primary-border);
   background: var(--surface);
   color: var(--primary);
   font-weight: 600;

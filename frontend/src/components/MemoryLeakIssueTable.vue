@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import CopyableValue from './CopyableValue.vue'
 import { ref } from 'vue'
 import type { LocationQueryRaw } from 'vue-router'
@@ -57,6 +58,6 @@ function pageCount(): number { return Math.max(1, Math.ceil(props.total / props.
         </tbody>
       </table>
     </div>
-    <div class="pagination-bar"><span>第 {{ props.page }} / {{ pageCount() }} 页，共 {{ props.total }} 个问题</span><div class="pagination-actions"><button class="button" type="button" :disabled="props.page <= 1" @click="emit('previous')">上一页</button><button class="button" type="button" :disabled="props.page >= pageCount()" @click="emit('next')">下一页</button></div></div>
+    <div class="pagination-bar"><span>第 {{ props.page }} / {{ pageCount() }} 页，共 {{ props.total }} 个问题</span><div class="pagination-actions"><AppButton type="button" :disabled="props.page <= 1" @click="emit('previous')">上一页</AppButton><AppButton type="button" :disabled="props.page >= pageCount()" @click="emit('next')">下一页</AppButton></div></div>
   </template>
 </template>

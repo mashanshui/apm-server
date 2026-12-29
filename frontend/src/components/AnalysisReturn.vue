@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 /** 来源限定在相同应用，其他入口保留各模块原有返回规则。 */
 defineProps<{ appId: string }>()
 
@@ -14,6 +15,6 @@ function goBack() {
 </script>
 
 <template>
-  <button v-if="fromAnalysis(appId)" type="button" class="button" @click="goBack">返回用户分析</button>
+  <AppButton v-if="fromAnalysis(appId)" type="button" @click="goBack">返回用户分析</AppButton>
   <slot v-else />
 </template>

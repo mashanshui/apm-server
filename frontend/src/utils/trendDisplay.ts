@@ -8,7 +8,7 @@ export function singleIndex(values: readonly (number | null)[]) {
 }
 
 /** 孤立点向图内标注，多系列改用画布外的合并摘要。 */
-export function observationStyle(values: (number | null)[], caption?: string) {
+export function observationStyle(values: (number | null)[], caption?: string, labelStyle?: { color: string; backgroundColor: string; borderRadius: number }) {
   /** 相对位置用于首尾对齐。 */
   const index = singleIndex(values)
   /** 单桶位于类目轴中心。 */
@@ -19,8 +19,8 @@ export function observationStyle(values: (number | null)[], caption?: string) {
     showAllSymbol: true,
     label: index >= 0 && caption ? {
       show: true, position: 'top', align: position > 0.65 ? 'right' : position < 0.35 ? 'left' : 'center',
-      distance: 9, color: '#154b91', lineHeight: 18, backgroundColor: '#eff6ff',
-      padding: [5, 9], borderRadius: 5, formatter: caption,
+      distance: 9, lineHeight: 18, ...labelStyle,
+      padding: [5, 9], formatter: caption,
     } : { show: false },
   }
 }
