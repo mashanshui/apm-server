@@ -46,13 +46,14 @@ export async function verifyTrackingReload(view: Component, key: IssueKey, sampl
     } } })
   }
 
-  // 第一次打开并编辑。
+  // 第一次打开并展开行内编辑表单。
   const first = openDetail()
   try {
     await flushPromises()
+    await first.get('.tracking .tracking-toggle-btn').trigger('click')
     await first.get('.tracking select').setValue('RESOLVED')
     await first.findAll('.tracking select')[1].setValue(actor.userId)
-    await first.get('.tracking button[type=button]').trigger('click')
+    await first.get('.tracking .tracking-sample-btn').trigger('click')
     await first.get('.tracking textarea').setValue('回归已通过')
     await first.get('.tracking form').trigger('submit')
     await flushPromises()
@@ -70,6 +71,7 @@ export async function verifyTrackingReload(view: Component, key: IssueKey, sampl
     await flushPromises()
     expect(issueTrackingApi.get).toHaveBeenCalledTimes(2)
     expect(issueTrackingApi.get).toHaveBeenLastCalledWith(key, expect.any(AbortSignal))
+    await reloaded.get('.tracking .tracking-toggle-btn').trigger('click')
     expect(reloaded.findAll<HTMLSelectElement>('.tracking select').map(s => s.element.value))
       .toEqual(['RESOLVED', actor.userId])
     expect(reloaded.findAll<HTMLInputElement>('.tracking input').map(i => i.element.value))

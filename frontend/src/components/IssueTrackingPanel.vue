@@ -5,7 +5,8 @@ import { issueTrackingApi } from '../api/issueTrackingApi'
 import type { IssueKey, IssueMember, IssueSnapshot, IssueStatus, IssueTracking, IssueUpdate } from '../types/issueTracking'
 import { fixReasons } from '../types/issueTracking'
 import FixVerificationBadge from './FixVerificationBadge.vue'
-import { formatDateTime } from '../utils/format'
+import AppSelect from './AppSelect.vue'
+import { formatAppRole, formatDateTime } from '../utils/format'
 
 /** 当前问题与所选样本分开传递，换样本不影响草稿。 */
 const props = defineProps<{
@@ -17,6 +18,23 @@ const props = defineProps<{
 }>()
 /** 状态文案。 */
 const labels: Record<IssueStatus, string> = { OPEN: '待处理', IN_PROGRESS: '处理中', RESOLVED: '已解决', IGNORED: '已忽略' }
+/** 状态下拉选项列表。 */
+const statusOptions = (Object.entries(labels) as [IssueStatus, string][]).map(([value, label]) => ({ value, label }))
+/** 负责人下拉选项列表（空字符串代表未指派）。 */
+const assigneeOptions = computed(() => {
+  const list: { value: string; label: string; disabled?: boolean }[] = [{ value: '', label: '未指派' }]
+  if (current.value?.assignee && !candidates.value.some((m) => m.userId === current.value?.assignee?.userId)) {
+    list.push({
+      value: current.value.assignee.userId,
+      label: `${current.value.assignee.displayName ?? '已退出应用'}（不在候选中）`,
+      disabled: true,
+    })
+  }
+  for (const m of candidates.value) {
+    list.push({ value: m.userId, label: `${m.displayName} · ${formatAppRole(m.role)}` })
+  }
+  return list
+})
 /** 角色未知时只读。 */
 const writable = computed(() => ['OWNER', 'ADMIN', 'DEVELOPER'].includes(props.role ?? ''))
 /** 服务端最新快照。 */
@@ -26,8 +44,13 @@ const verification = computed(() => current.value?.status === 'RESOLVED' ? curre
 /** 无样本的缺失版本码也允许人工重开。 */
 const canReopen = computed(() => writable.value && (verification.value?.status === 'REOCCURRED'
   || verification.value?.status === 'NEEDS_VERIFICATION'))
+/** 核验是否属于需要优先关注的再现或待核实状态。 */
+const verificationNeedsAttention = computed(() => verification.value?.status === 'REOCCURRED'
+  || verification.value?.status === 'NEEDS_VERIFICATION')
 /** 独立编辑副本。 */
 const draft = ref<IssueUpdate>()
+/** 行内编辑表单展开状态，默认收起为紧凑摘要条以释放首屏堆栈空间。 */
+const editing = ref(false)
 /** 当前应用的成员。 */
 const members = ref<IssueMember[]>([])
 /** 仅显示可指派的成员。 */
@@ -45,13 +68,14 @@ const saved = ref(false)
 /** 当前归组的所有在途请求。 */
 let controller: AbortController | undefined
 
-/** 切换身份时销毁旧草稿和请求。 */
+/** 切换身份时销毁旧草稿和请求，并收起行内编辑表单。 */
 function reset() {
   controller?.abort()
   controller = undefined
   current.value = undefined
   members.value = []
   draft.value = undefined
+  editing.value = false
   error.value = ''
   saving.value = false
   saved.value = false
@@ -68,6 +92,25 @@ function formOf(value: IssueTracking): IssueUpdate {
   return { expectedVersion: value.version, status: value.status, assigneeUserId: value.assignee?.userId ?? null,
     fixedAppVersion: value.fixedAppVersion, fixedVersionCode: value.fixedVersionCode,
     fixedBuildId: value.fixedBuildId, note: value.note }
+}
+
+/** 展开行内编辑表单。 */
+function openEdit() {
+  if (!writable.value || !current.value) return
+  editing.value = true
+  saved.value = false
+  console.debug('[问题处理] 展开行内编辑表单', { version: current.value.version })
+}
+
+/** 取消编辑并按服务端已保存快照重置草稿，收拢回紧凑摘要条。 */
+function cancelEdit() {
+  if (saving.value) return
+  if (current.value) {
+    draft.value = formOf(current.value)
+  }
+  error.value = ''
+  editing.value = false
+  console.debug('[问题处理] 取消编辑并收起表单')
 }
 
 /** 处理权限变化及版本冲突，保留草稿等待显式重载。 */
@@ -138,6 +181,7 @@ async function save(reopen = false) {
     if (signal.aborted) return
     accept(record)
     saved.value = true
+    editing.value = false
     console.info('[问题处理] 保存完成', record.version)
   } catch (reason) {
     if (!signal.aborted) fail(reason)
@@ -165,67 +209,120 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!issue" class="notice tracking">当前归组暂不支持跨版本问题跟踪，仅支持已还原的 JVM 崩溃和正式主线程 ANR。</div>
-  <section v-else class="panel detail-card tracking">
-    <header>
-      <strong>问题处理</strong>
-      <template v-if="current">
-        <span class="badge" :class="{ resolved: current.status === 'RESOLVED' }">{{ labels[current.status] }}</span>
-        <FixVerificationBadge :result="verification" />
-        {{ current.assignee?.displayName ?? (current.assignee ? '已退出应用' : '未指派') }}
-        <span v-if="current.fixedAppVersion">修复版本 {{ current.fixedAppVersion }}</span>
-        <span class="hint">{{ writable ? '编辑' : '只读' }} · {{ current.historyTotal }} 条变更</span>
-      </template>
-      <span v-else>{{ error ? '读取失败' : '正在加载…' }}</span>
+  <section v-else class="panel tracking" :class="{ 'is-editing': editing }" aria-label="问题处理">
+    <header class="tracking-summary-bar">
+      <div class="tracking-summary-main">
+        <strong class="tracking-title">问题处理</strong>
+        <template v-if="current">
+          <span class="badge" :class="`status-${current.status.toLowerCase()}`">{{ labels[current.status] }}</span>
+          <FixVerificationBadge :result="verification" />
+          <span class="tracking-meta-chip">
+            <span class="tracking-meta-label">负责人</span>
+            <strong>{{ current.assignee?.displayName ?? (current.assignee ? '已退出应用' : '未指派') }}</strong>
+          </span>
+          <span v-if="current.fixedAppVersion" class="tracking-meta-chip">
+            <span class="tracking-meta-label">修复版本</span>
+            <strong>{{ current.fixedAppVersion }}</strong>
+          </span>
+          <span v-if="current.resolvedAt" class="tracking-meta-chip">
+            <span class="tracking-meta-label">解决时间</span>
+            <span>{{ formatDateTime(current.resolvedAt) }}</span>
+          </span>
+        </template>
+        <span v-else class="tracking-loading">{{ error ? '读取失败' : '正在加载…' }}</span>
+      </div>
+
+      <div v-if="current" class="tracking-summary-actions">
+        <span v-if="saved" class="tracking-saved-pill" role="status">已保存</span>
+        <span class="tracking-meta-count">{{ writable ? '可编辑' : '只读' }} · {{ current.historyTotal }} 条变更</span>
+        <button
+          v-if="writable"
+          type="button"
+          class="button tracking-toggle-btn"
+          :class="{ 'button-quiet': editing }"
+          :aria-expanded="editing ? 'true' : 'false'"
+          @click="editing ? cancelEdit() : openEdit()"
+        >
+          {{ editing ? '收起编辑' : '编辑处理' }}
+        </button>
+      </div>
     </header>
-    <div v-if="error" class="notice notice-warning" role="alert">
-      {{ error }} <button type="button" class="button" @click="load">重新加载最新状态</button>
+
+    <div v-if="error" class="notice notice-warning tracking-alert" role="alert">
+      <span>{{ error }}</span>
+      <button type="button" class="button" @click="load">重新加载最新状态</button>
     </div>
+
     <template v-if="current && draft">
-      <section v-if="verification && verification.status !== 'NOT_APPLICABLE'" class="evidence" aria-label="修复核验">
-        <strong>修复核验</strong> <FixVerificationBadge :result="verification" />
-        <p v-if="verification.reasons.length">{{ verification.reasons.map(code => fixReasons[code]).join('、') }}</p>
-        <p>全应用近 30 天 · {{ formatDateTime(verification.windowFrom) }} 至 {{ formatDateTime(verification.windowTo) }}</p>
-        <p v-if="verification.status !== 'UNAVAILABLE'">命中 {{ verification.matchedEvents }} 次 · 影响 {{ verification.affectedDevices }} 台设备
-          <span v-if="verification.ignoredOlderEvents"> · 已忽略旧构建 {{ verification.ignoredOlderEvents }} 次</span>
-        </p>
-        <p v-if="canReopen && invalidAssignee" class="notice notice-warning" role="status">
-          原负责人已无法指派。请在下方选择新负责人或“未指派”，再确认重开。其他字段沿用已保存的内容。
-        </p>
+      <section
+        v-if="verification && verification.status !== 'NOT_APPLICABLE'"
+        class="evidence"
+        :class="{ 'evidence-attention': verificationNeedsAttention }"
+        aria-label="修复核验"
+      >
+        <div class="evidence-body">
+          <div class="evidence-headline">
+            <strong>修复核验</strong>
+            <FixVerificationBadge :result="verification" />
+            <span v-if="verification.reasons.length" class="evidence-reason">
+              {{ verification.reasons.map(code => fixReasons[code]).join('、') }}
+            </span>
+          </div>
+          <p class="evidence-metrics">
+            全应用近 30 天（{{ formatDateTime(verification.windowFrom) }} 至 {{ formatDateTime(verification.windowTo) }}）
+            <template v-if="verification.status !== 'UNAVAILABLE'">
+              · 命中 {{ verification.matchedEvents }} 次 · 影响 {{ verification.affectedDevices }} 台设备
+              <span v-if="verification.ignoredOlderEvents"> · 已忽略旧构建 {{ verification.ignoredOlderEvents }} 次</span>
+            </template>
+          </p>
+          <p v-if="canReopen && invalidAssignee" class="notice notice-warning evidence-assignee-notice" role="status">
+            原负责人已无法指派。请点击「编辑处理」选择新负责人或“未指派”，再确认重开。其他字段沿用已保存的内容。
+          </p>
+        </div>
         <div class="evidence-actions">
-          <RouterLink v-if="verification.sample" :to="{ name: issue.module === 'anr' ? 'anr-event-detail' : 'crash-event-detail',
-            params: { appId: issue.appId, eventId: verification.sample.eventId }, query: versionSource }">打开命中样本</RouterLink>
-          <button v-if="canReopen" class="button reopen" type="button" :disabled="saving || needsReplacement" @click="save(true)">确认重开（转为待处理）</button>
+          <RouterLink
+            v-if="verification.sample"
+            class="link-button"
+            :to="{ name: issue.module === 'anr' ? 'anr-event-detail' : 'crash-event-detail',
+              params: { appId: issue.appId, eventId: verification.sample.eventId }, query: versionSource }"
+          >
+            打开命中样本
+          </RouterLink>
+          <button
+            v-if="canReopen"
+            class="button reopen"
+            type="button"
+            :disabled="saving || needsReplacement"
+            @click="save(true)"
+          >
+            确认重开（转为待处理）
+          </button>
         </div>
       </section>
-      <form v-if="writable" @submit.prevent="save()" @input="saved = false">
+
+      <form v-if="writable && editing" class="tracking-form" @submit.prevent="save()" @input="saved = false">
         <fieldset :disabled="saving">
           <p v-if="needsReplacement && !canReopen" class="wide notice notice-warning">原负责人已无法指派，请选择新负责人或“未指派”后保存。</p>
-          <label>处理状态<select v-model="draft.status">
-            <option v-for="(label, status) in labels" :key="status" :value="status">{{ label }}</option>
-          </select></label>
-          <label>负责人<select v-model="draft.assigneeUserId">
-            <option :value="null">未指派</option>
-            <option v-if="current.assignee && !candidates.some(m => m.userId === current?.assignee?.userId)"
-              :value="current.assignee.userId" disabled>{{ current.assignee.displayName ?? '已退出应用' }}（不在候选中）</option>
-            <option v-for="m in candidates" :key="m.userId" :value="m.userId">{{ m.displayName }} · {{ m.role }}</option>
-          </select></label>
-          <button type="button" class="button" :disabled="!sample" @click="fillSample">带入当前样本版本</button>
+          <label>处理状态<AppSelect v-model="draft.status" :options="statusOptions" aria-label="处理状态" size="md" :disabled="saving" @change="saved = false" /></label>
+          <label>负责人<AppSelect :model-value="draft.assigneeUserId ?? ''" :options="assigneeOptions" aria-label="负责人" size="md" :disabled="saving" @update:model-value="draft.assigneeUserId = String($event) || null; saved = false" /></label>
+          <button type="button" class="button tracking-sample-btn" :disabled="!sample" @click="fillSample">带入当前样本版本</button>
           <label>修复版本<input v-model="draft.fixedAppVersion" maxlength="128" placeholder="版本名"></label>
           <label>版本码<input v-model.number="draft.fixedVersionCode" type="number" min="1" step="1" placeholder="正整数"></label>
           <label>构建标识<input v-model="draft.fixedBuildId" maxlength="256" placeholder="Build ID"></label>
           <p v-if="draft.status === 'RESOLVED' && !draft.fixedVersionCode" class="wide notice notice-warning">未填写版本码，后续修复核验将保持待核实，仍可保存。</p>
           <label class="wide">备注<textarea v-model="draft.note" maxlength="2000" rows="2" placeholder="记录排查进展或修复说明"></textarea></label>
           <div class="wide actions">
-            <span role="status">{{ saved ? '已保存' : '' }}</span>
+            <button type="button" class="button" :disabled="saving" @click="cancelEdit">取消</button>
             <button class="button button-primary" type="submit" :disabled="needsReplacement">{{ saving ? '保存中…' : '保存处理状态' }}</button>
           </div>
         </fieldset>
       </form>
-      <div v-else class="readonly">
-        <p>修复版本 {{ current.fixedAppVersion || '—' }} · 版本码 {{ current.fixedVersionCode ?? '—' }} · 构建标识 {{ current.fixedBuildId || '—' }}</p>
-        <p>备注 {{ current.note || '—' }}</p>
+
+      <div v-else-if="!writable && (current.fixedAppVersion || current.fixedVersionCode || current.fixedBuildId || current.note)" class="readonly-summary">
+        <span>版本码 {{ current.fixedVersionCode ?? '—' }} · 构建标识 {{ current.fixedBuildId || '—' }}</span>
+        <span v-if="current.note">备注：{{ current.note }}</span>
       </div>
-      <p v-if="current.resolvedAt">解决时间 {{ formatDateTime(current.resolvedAt) }}</p>
+
       <details v-if="current.history.length" class="history">
         <summary>变更历史 · 最近 {{ current.history.length }} / 共 {{ current.historyTotal }} 条</summary>
         <article v-for="item in current.history" :key="item.id">
@@ -234,32 +331,287 @@ onBeforeUnmount(() => {
           <p>{{ item.before ? '变更后' : '创建时' }}　{{ summary(item.after) }}</p>
         </article>
       </details>
-      <p v-else class="history hint">暂无变更记录</p>
+      <p v-else-if="editing" class="history-empty">暂无变更记录</p>
     </template>
   </section>
 </template>
 
 <style scoped>
-.tracking { container-type: inline-size; margin-bottom: 12px; overflow-wrap: anywhere; font-size: 13px; }
-summary { cursor: pointer; }
-header, summary { color: var(--text-secondary); }
-header strong { color: var(--text-strong); font-size: 15px; }
-header span { margin-inline: 8px; }
-.hint { float: right; color: var(--muted); }
-.evidence { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
-.evidence-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.evidence-actions a { color: var(--primary); font-weight: 600; }
-.evidence-actions a:hover { text-decoration: underline; }
-.evidence-actions:not(:empty) { margin-top: 10px; }
-.resolved { background: #dcfce7; color: #166534; }
-fieldset { padding: 0; margin: 16px 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px; }
-label { min-width: 0; display: grid; gap: 5px; color: var(--text-secondary); }
-input, select, textarea { width: 100%; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line-strong); color: var(--text); background: white; }
-textarea { resize: vertical; }
-.wide { grid-column: 1 / -1; }
-.actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: #166534; }
-.history, article { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
-.history { max-height: 360px; overflow: auto; }
-p { margin: 6px 0; white-space: pre-wrap; }
-@container (max-width: 560px) { fieldset { grid-template-columns: 1fr; } .hint { float: none; } }
+.tracking {
+  container-type: inline-size;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.tracking-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  min-height: 32px;
+}
+
+.tracking-summary-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.tracking-title {
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.tracking-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.tracking-meta-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tracking-meta-chip strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.tracking-loading {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.tracking-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.tracking-meta-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracking-saved-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tracking-toggle-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.tracking-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 0;
+}
+
+.badge.status-resolved {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.badge.status-in_progress {
+  border-color: #c2dafb;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.badge.status-open {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.evidence {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.evidence-attention {
+  border-color: var(--warning-border);
+  border-left: 3px solid var(--warning);
+  background: var(--warning-soft);
+}
+
+.evidence-body {
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.evidence-headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-strong);
+  font-size: 12.5px;
+}
+
+.evidence-reason {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.evidence-metrics {
+  margin: 4px 0 0;
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.evidence-assignee-notice {
+  margin: 8px 0 0;
+}
+
+.evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.tracking-form {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+label {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+input, select, textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+input, select {
+  height: 36px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.tracking-sample-btn {
+  height: 36px;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.readonly-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+.history {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.history summary {
+  cursor: pointer;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.history article {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+  font-size: 12px;
+}
+
+.history-empty {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+
+@container (max-width: 560px) {
+  fieldset {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { JankSampleSlice, JankStackFrame } from '../types/jank'
 import { formatNanoseconds } from '../utils/jankEvidence'
+import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{
   matches?: string[]
@@ -14,6 +15,8 @@ const props = defineProps<{
 const hits = computed(() =>
   props.slices.flatMap((s, i) => (s.covered && s.stackId && props.matches?.includes(s.stackId) ? [i] : [])),
 )
+/** 匹配时间片下拉选项。 */
+const hitOptions = computed(() => hits.value.map((i) => ({ value: i, label: `第 ${i + 1} 点` })))
 /** 选中的原始时间片。 */
 const selectedIndex = ref<number | null>(hits.value[0] ?? 0)
 /** 显示缩放。 */
@@ -131,9 +134,9 @@ function styleOf(slice: JankSampleSlice): Record<string, string> {
     </button>
     <template v-if="matches?.length"
       >匹配 {{ hits.length }} 处
-      <select aria-label="匹配时间片" v-model="selectedIndex">
-        <option v-for="i in hits" :key="i" :value="i">第 {{ i + 1 }} 点</option>
-      </select>
+      <span class="timeline-hit-select">
+        <AppSelect :model-value="selectedIndex ?? ''" :options="hitOptions" aria-label="匹配时间片" size="md" @update:model-value="selectedIndex = Number($event)" />
+      </span>
     </template>
     <div
       ref="viewport"
@@ -181,6 +184,11 @@ function styleOf(slice: JankSampleSlice): Record<string, string> {
   </div>
 </template>
 <style scoped>
+.timeline-hit-select {
+  display: inline-flex;
+  min-width: 112px;
+  vertical-align: middle;
+}
 .timeline-track .timeline-slice {
   min-width: 0;
   padding: 0;

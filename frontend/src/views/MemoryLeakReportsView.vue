@@ -8,7 +8,7 @@ import MemoryLeakTrendChart from '../components/MemoryLeakTrendChart.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { useMemoryLeakReports } from '../composables/useMemoryLeakReports'
 import type { MemoryLeakFilterForm, MemoryLeakIssueSort, MemoryLeakTrendMetric } from '../types/memoryLeak'
-import { formatNumber } from '../utils/format'
+import { formatDataSource, formatNumber } from '../utils/format'
 import { memoryLeakFiltersToQuery, normalizeMemoryLeakFilters, parseMemoryLeakFilters } from '../utils/memoryLeakQuery'
 
 const route = useRoute()
@@ -56,7 +56,7 @@ const issueCount = computed(() => query.issues.value?.total ?? 0)
     <header class="page-header">
       <div><h1>泄漏问题</h1><p class="subtitle">问题和趋势仅统计 Activity Leak 和 Fragment Leak。大数组、大图等记录可在「全部报告」查看。</p></div>
       <div class="page-header-badges">
-        <RouterLink class="button" :to="{ name: 'memory-leak-reports', params: {appId}, query: {...memoryLeakFiltersToQuery(filters), page: '1', signature: undefined, keyword: undefined} }">全部报告</RouterLink><span class="badge badge-warning">SDK 报告的疑似问题</span><span v-if="query.issues.value" class="badge">数据源 · {{ query.issues.value.dataSource }}</span></div>
+        <RouterLink class="button" :to="{ name: 'memory-leak-reports', params: {appId}, query: {...memoryLeakFiltersToQuery(filters), page: '1', signature: undefined, keyword: undefined} }">全部报告</RouterLink><span class="badge badge-warning">SDK 报告的疑似问题</span><span v-if="query.issues.value" class="badge badge-success">数据源 · {{ formatDataSource(query.issues.value.dataSource) }}</span></div>
     </header>
 
     <MemoryLeakFilterBar :model-value="filters" :loading="query.loading.value" @submit="navigate($event)" />

@@ -6,6 +6,20 @@ import type { MemoryMetricFilterForm } from '../types/memory'
 import { toDateTimeLocal } from '../utils/format'
 import { normalizeMemoryMetricFilters } from '../utils/memoryQuery'
 import AdvancedFilters from './AdvancedFilters.vue'
+import AppSelect from './AppSelect.vue'
+import TimeRangeBar from './TimeRangeBar.vue'
+
+/** 前后台筛选选项。 */
+const foregroundOptions = [
+  { value: '', label: '全部' },
+  { value: 'true', label: '前台' },
+  { value: 'false', label: '后台' },
+]
+/** 趋势粒度下拉选项。 */
+const intervalOptions = [
+  { value: 'hour', label: '按小时（UTC）' },
+  { value: 'day', label: '按天（UTC）' },
+]
 
 /** 本页沿用原查询跨度及输入精度。 */
 const { readRange, rangeError } = useLocalRange()
@@ -21,6 +35,24 @@ watch(() => props.modelValue, (next) => {
   rangeError.value = ''
   Object.assign(draft, next, { from: toDateTimeLocal(next.from), to: toDateTimeLocal(next.to) })
 }, { deep: true, immediate: true })
+
+/** 点击快捷时间预设后同步更新草稿并立即提交筛选。 */
+function selectQuickRange(payload: { from: string; to: string }) {
+  if (props.loading) return
+  rangeError.value = ''
+  draft.from = toDateTimeLocal(payload.from)
+  draft.to = toDateTimeLocal(payload.to)
+  emit('submit', normalizeMemoryMetricFilters({
+    ...draft,
+    from: payload.from,
+    to: payload.to,
+    appVersion: cleanDimension(draft.appVersion),
+    osVersion: draft.osVersion.trim(),
+    deviceModel: cleanDimension(draft.deviceModel),
+    processName: cleanDimension(draft.processName),
+    scene: draft.scene.trim(),
+  }))
+}
 
 /** 校验本地时间后再提交领域筛选。 */
 function submit(event: Event) {
@@ -48,11 +80,11 @@ function submit(event: Event) {
       <div class="field"><label for="memory-os">Android 版本</label><input id="memory-os" v-model="draft.osVersion" /></div>
       <div class="field"><label for="memory-process">进程名</label><input id="memory-process" v-model="draft.processName" placeholder="例如 com.example.app" /></div>
       <div class="field"><label for="memory-scene">峰值时 Activity</label><input id="memory-scene" v-model="draft.scene" placeholder="例如 com.example.HomeActivity" /></div>
-      <div class="field"><label for="memory-foreground">峰值时前后台</label><select id="memory-foreground" v-model="draft.foreground"><option value="">全部</option><option value="true">前台</option><option value="false">后台</option></select></div>
-      <div class="field"><label for="memory-interval">趋势粒度</label><select id="memory-interval" v-model="draft.interval"><option value="hour">按小时（UTC）</option><option value="day">按天（UTC）</option></select></div>
+      <div class="field"><label for="memory-foreground">峰值时前后台</label><AppSelect id="memory-foreground" v-model="draft.foreground" :options="foregroundOptions" aria-label="峰值时前后台" size="sm" /></div>
+      <div class="field"><label for="memory-interval">趋势粒度</label><AppSelect id="memory-interval" v-model="draft.interval" :options="intervalOptions" aria-label="趋势粒度" size="sm" /></div>
     </AdvancedFilters>
 
-    <div class="filter-actions"><span class="subtitle">PSS、VSS、Java 堆按每轮观测峰值字节统计，缺失值不补零</span><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button></div>
+    <div class="filter-actions"><TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" /><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button></div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>
 </template>

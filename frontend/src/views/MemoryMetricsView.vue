@@ -10,6 +10,7 @@ import StatusMessage from '../components/StatusMessage.vue'
 import { useMemoryMetrics } from '../composables/useMemoryMetrics'
 import type { MemoryMetric, MemoryMetricFilterForm, MemoryPercentile } from '../types/memory'
 import { memoryMetricFiltersToQuery, memoryMetricQueryWarning, normalizeMemoryMetricFilters, parseMemoryMetricFilters } from '../utils/memoryQuery'
+import { formatDataSource } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -63,7 +64,7 @@ function statusMessage(status: string | undefined): string {
 
 <template>
   <AppLayout :app-id="appId">
-    <header class="page-header"><div><h1>运行峰值</h1><p class="subtitle">按最后采样时间统计有效运行，下一次启动补报。场景和前后台条件按各指标达到峰值时的状态筛选。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ query.summary.value.dataSource }}</span></header>
+    <header class="page-header"><div><h1>运行峰值</h1><p class="subtitle">按最后采样时间统计有效运行，下一次启动补报。场景和前后台条件按各指标达到峰值时的状态筛选。</p></div><span v-if="query.summary.value" class="badge badge-success">数据源 · {{ formatDataSource(query.summary.value.dataSource) }}</span></header>
 
     <div class="metric-tabs memory-tabs" role="tablist" aria-label="内存指标类型">
       <button v-for="item in metrics" :key="item.value" type="button" role="tab" :aria-selected="filters.metric === item.value" :class="{ active: filters.metric === item.value }" @click="switchMetric(item.value)"><strong>{{ item.label }}</strong><span>{{ item.description }}</span></button>
@@ -78,7 +79,13 @@ function statusMessage(status: string | undefined): string {
       <div class="panel-header"><div><h2>查询范围汇总</h2><p>平均值与 P50/P90/P95/P99，单位 MiB</p></div><button v-if="query.summaryError.value" class="button" type="button" @click="query.loadSummary">重试汇总</button></div>
       <StatusMessage v-if="query.summaryError.value" kind="error" :message="query.summaryError.value" @retry="query.loadSummary" />
       <StatusMessage v-else-if="query.summaryLoading.value" kind="loading" message="正在计算内存汇总…" />
-      <MemoryMetricSummary v-else-if="selectedStats" :metric="filters.metric" :stats="selectedStats" />
+      <MemoryMetricSummary
+        v-else-if="selectedStats"
+        :metric="filters.metric"
+        :stats="selectedStats"
+        :active-percentile="filters.percentile"
+        @select-percentile="switchPercentile"
+      />
       <StatusMessage v-else kind="empty" :message="statusMessage(query.summary.value?.status)" />
     </section>
 

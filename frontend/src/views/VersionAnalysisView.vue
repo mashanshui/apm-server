@@ -3,9 +3,11 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FixVerificationBadge from '../components/FixVerificationBadge.vue'
 import AppLayout from '../components/AppLayout.vue'
+import AppSelect from '../components/AppSelect.vue'
 import HealthTrend from '../components/HealthTrend.vue'
 import TruncatedId from '../components/TruncatedId.vue'
 import { versionOrigin } from '../utils/versionReturn'
+import { formatNumber } from '../utils/format'
 import { categories, fixedVersion, statusLabels, date, day, midnight, modules, percent, reasons, time, usePanel,
   type Bucket,type Delta,type Issue,type Issues,type Module,type Page,type Pair,type Rate,type Version } from './versionAnalysis'
 
@@ -19,6 +21,22 @@ const appId=computed(()=>String(route.params.appId))
 const roles={base:'基准',target:'目标'}
 /** 趋势指标。 */
 const rates={deviceRate:'设备率',startRate:'启动率',coverage:'覆盖率'}
+/** 列表排序下拉选项。 */
+const listSortOptions=[{value:'maxCode',label:'最高版本码'},{value:'activeDevices',label:'活跃设备'}]
+/** 趋势指标下拉选项。 */
+const trendRateOptions=Object.entries(rates).map(([value,label])=>({value,label}))
+/** 问题模块筛选下拉选项。 */
+const issueModuleOptions=[{value:'',label:'全部模块'},{value:'jvm',label:'JVM'},{value:'anr',label:'ANR'},{value:'native',label:'Native'}]
+/** 问题处理状态筛选下拉选项。 */
+const issueTrackingOptions=[
+  {value:'',label:'全部处理状态'},
+  {value:'unhandled',label:'未处理（待处理及处理中）'},
+  {value:'reoccurred',label:'修复后再现'},
+  {value:'needs_verification',label:'修复待核实'},
+  ...Object.entries(statusLabels).map(([value,label])=>({value,label})),
+]
+/** 问题排序下拉选项。 */
+const issueSortOptions=[{value:'',label:'有效影响设备'},{value:'events',label:'目标事件数'},{value:'lastSeenAt',label:'最近发生'}]
 /** 从专项返回时沿用原模块，仅接受已知的指标名。 */
 const moduleKey=computed<Module>(()=>Object.hasOwn(modules,get('metric'))?get('metric') as Module:'crash')
 /** 趋势切换只改变展示，保留已冻结的窗口。 */
@@ -39,6 +57,22 @@ const draft=reactive({start:'',end:'',search:'',base:'',target:'',separate:false
 const submitted=ref('')
 /** 日期提示。 */
 const warning=ref('')
+/** 按需展开监控覆盖明细的版本名集合，默认收起以保持版本表紧凑单行。 */
+const expandedVersions = ref<Set<string>>(new Set())
+/** 切换指定版本的覆盖明细子行展开状态。 */
+function toggleVersionDetail(appVersion: string) {
+  const next = new Set(expandedVersions.value)
+  if (next.has(appVersion)) next.delete(appVersion)
+  else next.add(appVersion)
+  expandedVersions.value = next
+}
+/** 回归分类对应的语义徽章类名。 */
+function categoryBadgeClass(category: string): string {
+  if (category === 'worsened' || category === 'resurfaced') return 'badge-danger'
+  if (category === 'new_in_window') return 'badge-warning'
+  if (category === 'persistent') return 'badge-primary'
+  return ''
+}
 /** 避免同一应用翻页清空待选项。 */
 let context=''
 /** 列表截至时间。 */
@@ -168,27 +202,45 @@ function ratio(r:Rate,compact=false) {
 }
 /** 带方向的变化。 */
 function signed(n:number|null,unit='') { return n==null?'—':(n>0?'+':'')+n.toFixed(unit?2:0)+unit }
+/** 根据指标极性与变化方向计算语义色调（退化红、改善绿、持平或中性默认）。 */
+function deltaTone(value: number | null, polarity: 'lower-better' | 'higher-better' | 'neutral'): 'danger' | 'success' | 'neutral' {
+  if (value == null || value === 0 || polarity === 'neutral') return 'neutral'
+  if (polarity === 'lower-better') return value > 0 ? 'danger' : 'success'
+  return value > 0 ? 'success' : 'danger'
+}
 /** 表格行与服务端变化值一一对应。 */
 const rows=computed(()=>{
   if (!pair.value) return []
   /** 双版数据。 */
   const data=pair.value
-  /** 构建单个指标。 */
-  function row(label:string,key:string,format:(s:Bucket)=>string,rate=false) {
-    /** 差异字段。 */
-    const delta=data.changes[key] as Delta
-    return {label,b:data.base.crashFree.status==='no_data'?'暂无数据':format(data.base.summary),
+  /** 构建单个指标，附带极性与方向语义。 */
+  function row(label:string,key:string,format:(s:Bucket)=>string,rate=false,polarity:'lower-better'|'higher-better'|'neutral'='neutral') {
+    /** 差异字段（兼容测试局部 mock 省略部分 key 的场景）。 */
+    const delta=data.changes?.[key] as Delta | undefined
+    const abs = delta?.absolute ?? null
+    const rel = delta?.relative ?? null
+    const arrow = abs == null || abs === 0 ? '' : abs > 0 ? ' ↑' : ' ↓'
+    return {
+      label,
+      b:data.base.crashFree.status==='no_data'?'暂无数据':format(data.base.summary),
       t:data.target.crashFree.status==='no_data'?'暂无数据':format(data.target.summary),
-      absolute:signed(delta.absolute,rate?' 个百分点':''),relative:delta.reason==='ZERO_BASE'?'基准为零':signed(delta.relative==null?null:delta.relative*100,'%')}
+      absolute: abs == null ? '—' : `${signed(abs,rate?' 个百分点':'')}${arrow}`,
+      relative:delta?.reason==='ZERO_BASE'?'基准为零':signed(rel==null?null:rel*100,'%'),
+      tone: deltaTone(abs, polarity),
+    }
   }
   /** 当前模块。 */
   const m=moduleKey.value
-  return [row('活跃设备','activeDevices',s=>String(s.activeDevices)),row('启动设备','startedDevices',s=>String(s.startedDevices)),
-    row('主进程启动','starts',s=>String(s.starts)),
-    ...Object.entries(rates).map(([k,label])=>row(label,m+'.'+k,s=>ratio(s.metrics[m][k as keyof typeof rates]),true)),
-    ...(m==='crash'?[row('无崩溃设备率','crashFree',s=>ratio(s===data.base.summary?data.base.crashFree:data.target.crashFree),true)]:[]),
-    row('全部异常',m+'.events',s=>String(s.metrics[m].events)),row('匹配异常',m+'.matchedEvents',s=>String(s.metrics[m].matchedEvents)),
-    row('未匹配异常',m+'.unmatchedEvents',s=>String(s.metrics[m].unmatchedEvents))]
+  return [
+    row('活跃设备','activeDevices',s=>formatNumber(s.activeDevices),false,'neutral'),
+    row('启动设备','startedDevices',s=>formatNumber(s.startedDevices),false,'neutral'),
+    row('主进程启动','starts',s=>formatNumber(s.starts),false,'neutral'),
+    ...Object.entries(rates).map(([k,label])=>row(label,m+'.'+k,s=>ratio(s.metrics[m][k as keyof typeof rates]),true,k==='coverage'?'higher-better':'lower-better')),
+    ...(m==='crash'?[row('无崩溃设备率','crashFree',s=>ratio(s===data.base.summary?data.base.crashFree:data.target.crashFree),true,'higher-better')]:[]),
+    row('全部异常',m+'.events',s=>formatNumber(s.metrics[m].events),false,'lower-better'),
+    row('匹配异常',m+'.matchedEvents',s=>formatNumber(s.metrics[m].matchedEvents),false,'lower-better'),
+    row('未匹配异常',m+'.unmatchedEvents',s=>formatNumber(s.metrics[m].unmatchedEvents),false,'lower-better'),
+  ]
 })
 /** 双方按日序号对齐，空日断线。 */
 const series=computed(()=>[pair.value?.base,pair.value?.target].map((v,i)=>({
@@ -221,9 +273,9 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
         </template>
         <input v-model="draft.search" placeholder="精确版本名" maxlength="256" aria-label="精确版本名"/>
         <button class="button">查询 / 刷新</button>
-        <select aria-label="列表排序" :value="get('ls','maxCode')" @change="navigate({ls:($event.target as HTMLSelectElement).value,lp:undefined})">
-          <option value="maxCode">最高版本码</option><option value="activeDevices">活跃设备</option>
-        </select>
+        <span class="inline-select">
+          <AppSelect aria-label="列表排序" size="md" :model-value="get('ls','maxCode')" :options="listSortOptions" @change="navigate({ls:String($event),lp:undefined})" />
+        </span>
         <button class="button" type="button" @click="navigate({lo:get('lo')==='asc'?'desc':'asc',lp:undefined})">{{get('lo')==='asc'?'升序 ↑':'降序 ↓'}}</button>
       </form>
       <p v-if="listError" role="alert">{{listError}} <button class="button" @click="listing.retry">重试列表</button></p>
@@ -233,20 +285,24 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
         <p v-if="!list.total">当前范围暂无版本数据</p>
         <div v-else class="scroll"><table>
           <thead><tr><th>版本 / 版本码</th><th>构建</th><th>活跃设备</th><th>启动</th><th>综合 Crash 设备率</th><th>ANR 设备率</th><th>选择</th></tr></thead>
-          <tbody><template v-for="v in list.items" :key="v.appVersion">
-            <tr><td><strong>{{v.appVersion}}</strong> · {{v.versionCodeCount>1?v.minCode+'–'+v.maxCode+'（同名合并）':v.maxCode}}</td>
-              <td>{{v.buildCount}}</td><td>{{v.summary.activeDevices}} · {{v.observedDays}} 天</td><td>{{v.summary.starts}}</td>
-              <td>{{ratio(v.summary.metrics.crash.deviceRate,true)}}</td><td>{{ratio(v.summary.metrics.anr.deviceRate,true)}}</td>
-              <td><div class="version-actions" role="group" :aria-label="v.appVersion+' 对比角色'">
-                <button v-for="(label,k) in roles" :key="k" type="button" class="button"
-                  :aria-pressed="draft[k]===v.appVersion" @click="selectVersion(k,v.appVersion)">
-                  {{draft[k]===v.appVersion ? label+'版本' : '设为'+label}}
-                </button>
-              </div></td></tr>
-            <tr><td colspan="7" class="sub"><details><summary>监控覆盖与异常 · {{v.versionCodeCount}} 个版本码</summary>
-              <p v-for="(label,k) in modules" :key="k">{{label}} · 覆盖 {{ratio(v.summary.metrics[k].coverage)}} · 全量 {{v.summary.metrics[k].events}} · 未匹配 {{v.summary.metrics[k].unmatchedEvents}}</p>
-            </details></td></tr>
-          </template></tbody>
+          <tbody><tr v-for="v in list.items" :key="v.appVersion">
+            <td>
+              <div class="version-cell-main"><strong>{{v.appVersion}}</strong> · {{v.versionCodeCount>1?v.minCode+'–'+v.maxCode+'（同名合并）':v.maxCode}}</div>
+              <details class="version-inline-details"><summary>覆盖明细 · {{v.versionCodeCount}} 个版本码</summary>
+                <div class="version-coverage-grid">
+                  <p v-for="(label,k) in modules" :key="k"><strong>{{label}}</strong> · 覆盖 {{ratio(v.summary.metrics[k].coverage)}} · 全量 {{formatNumber(v.summary.metrics[k].events)}} · 未匹配 {{formatNumber(v.summary.metrics[k].unmatchedEvents)}}</p>
+                </div>
+              </details>
+            </td>
+            <td>{{v.buildCount}}</td><td>{{formatNumber(v.summary.activeDevices)}} · {{v.observedDays}} 天</td><td>{{formatNumber(v.summary.starts)}}</td>
+            <td>{{ratio(v.summary.metrics.crash.deviceRate,true)}}</td><td>{{ratio(v.summary.metrics.anr.deviceRate,true)}}</td>
+            <td><div class="version-actions" role="group" :aria-label="v.appVersion+' 对比角色'">
+              <button v-for="(label,k) in roles" :key="k" type="button" class="button"
+                :aria-pressed="draft[k]===v.appVersion" @click="selectVersion(k,v.appVersion)">
+                {{draft[k]===v.appVersion ? label+'版本' : '设为'+label}}
+              </button>
+            </div></td>
+          </tr></tbody>
         </table></div>
         <div class="line"><small>共 {{list.total}} 个版本 · 第 {{list.page}} 页</small>
           <button class="button" :disabled="list.page<=1" @click="navigate({lp:String(list.page-1)})">上一页</button>
@@ -274,11 +330,11 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
         <p v-for="(label,k) in roles" :key="k">{{label}} {{pair[k].appVersion}} · {{date(pair[k].summary.from)}} 至 {{date(pair[k].summary.to-1)}} · 版本码 {{pair[k].minCode || '—'}}{{pair[k].versionCodeCount>1?'–'+pair[k].maxCode+'（同名合并）':''}} · 前台观测 {{pair[k].observedDays}} / {{pair[k].days.length}} 天 · {{pair[k].buildCount}} 个构建
           <span v-if="!pair[k].observedDays">暂无前台观测</span></p>
         <div class="line"><button v-for="(label,k) in modules" :key="k" class="button" :aria-pressed="moduleKey===k" @click="navigate({metric:k})">{{label}}</button></div>
-        <p v-if="pair.changes[moduleKey+'.warning']" class="notice">有效设备不足、覆盖率偏低或覆盖差距过大，请审慎比较。</p>
-        <p v-if="pair.target.summary.metrics[moduleKey].coverage.value!=null && pair.base.summary.metrics[moduleKey].coverage.value!=null && pair.target.summary.metrics[moduleKey].coverage.value! < pair.base.summary.metrics[moduleKey].coverage.value!">目标覆盖下降 ↓</p>
+        <p v-if="pair.changes[moduleKey+'.warning']" class="notice notice-warning">有效设备不足、覆盖率偏低或覆盖差距过大，请审慎比较。</p>
+        <p v-if="pair.target.summary.metrics[moduleKey].coverage.value!=null && pair.base.summary.metrics[moduleKey].coverage.value!=null && pair.target.summary.metrics[moduleKey].coverage.value! < pair.base.summary.metrics[moduleKey].coverage.value!" class="notice notice-warning">目标覆盖下降 ↓</p>
         <div class="scroll"><table><thead><tr><th>指标</th><th>基准</th><th>目标</th><th>绝对变化</th><th>相对变化</th></tr></thead>
-          <tbody><tr v-for="row in rows" :key="row.label"><td>{{row.label}}</td><td>{{row.b}}</td><td>{{row.t}}</td><td>{{row.absolute}}</td><td>{{row.relative}}</td></tr></tbody></table></div>
-        <div class="line"><h3>每日趋势</h3><select aria-label="趋势指标" :value="rateKey" @change="navigate({trend:($event.target as HTMLSelectElement).value})"><option v-for="(label,k) in rates" :key="k" :value="k">{{label}}</option></select><small>按日序对齐 · 缺少分母时断线</small></div>
+          <tbody><tr v-for="row in rows" :key="row.label"><td>{{row.label}}</td><td>{{row.b}}</td><td>{{row.t}}</td><td class="delta-cell" :class="`delta-${row.tone}`">{{row.absolute}}</td><td class="delta-cell" :class="`delta-${row.tone}`">{{row.relative}}</td></tr></tbody></table></div>
+        <div class="line"><h3>每日趋势</h3><span class="inline-select"><AppSelect aria-label="趋势指标" size="md" :model-value="rateKey" :options="trendRateOptions" @change="navigate({trend:String($event)})" /></span><small>按日序对齐 · 缺少分母时断线</small></div>
         <HealthTrend :labels="pair.base.days.map((d,i)=>date(d.from).slice(5)+(d.from===pair!.target.days[i].from?'':' / '+date(pair!.target.days[i].from).slice(5)))" :series="series" percent/>
       </section>
       <p v-else class="panel">正在加载对比…</p>
@@ -298,17 +354,10 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
           <button v-for="(label,k) in categories" :key="k" class="button" :aria-pressed="get('category')===k" @click="filter('category',k)">{{label}} {{issues.counts[k]}}</button>
           <button class="button" :aria-pressed="get('category')==='regression'" @click="filter('category','regression')">回归 {{issues.counts.resurfaced+issues.counts.worsened}}</button>
         </div>
-        <div class="line"><select aria-label="问题模块" :value="get('module')" @change="filter('module',($event.target as HTMLSelectElement).value)">
-          <option value="">全部模块</option><option value="jvm">JVM</option><option value="anr">ANR</option><option value="native">Native</option></select>
-          <select aria-label="处理状态" :value="get('tracking')==='all'?'':get('tracking')" @change="filter('tracking',($event.target as HTMLSelectElement).value)">
-            <option value="">全部处理状态</option>
-            <option value="unhandled">未处理（待处理及处理中）</option>
-            <option value="reoccurred">修复后再现</option>
-            <option value="needs_verification">修复待核实</option>
-            <option v-for="(label,status) in statusLabels" :key="status" :value="status">{{label}}</option>
-          </select>
-          <select aria-label="问题排序" :value="get('is')" @change="filter('is',($event.target as HTMLSelectElement).value)">
-            <option value="">有效影响设备</option><option value="events">目标事件数</option><option value="lastSeenAt">最近发生</option></select>
+        <div class="line">
+          <span class="inline-select"><AppSelect aria-label="问题模块" size="md" :model-value="get('module')" :options="issueModuleOptions" @change="filter('module',String($event))" /></span>
+          <span class="inline-select inline-select-wide"><AppSelect aria-label="处理状态" size="md" :model-value="get('tracking')==='all'?'':get('tracking')" :options="issueTrackingOptions" @change="filter('tracking',String($event))" /></span>
+          <span class="inline-select"><AppSelect aria-label="问题排序" size="md" :model-value="get('is')" :options="issueSortOptions" @change="filter('is',String($event))" /></span>
           <button class="button" @click="filter('io',get('io')==='asc'?'desc':'asc')">{{get('io')==='asc'?'升序 ↑':'降序 ↓'}}</button>
         </div>
         <p v-if="issues.total>10000">仅支持前 500 页，请缩小范围或筛选分类。</p>
@@ -322,10 +371,18 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
         </p>
         <p v-else-if="!issues.total">{{get('category')?'该分类暂无问题':'目标窗口没有相关异常'}}</p>
         <p v-else-if="!issues.counts.persistent && !issues.counts.worsened && !issues.counts.new_in_window && !issues.counts.resurfaced">暂无可自动判定的问题</p>
-        <article v-for="i in issues.items" :key="i.module+i.target.eventId">
-          <div class="line"><strong>{{categories[i.category]}} · {{modules[i.module]}} · {{i.summary||'未归组'}}</strong>
-            <span>基准 {{i.category==='uncomparable'?'—':ratio(i.base.rate)}} → 目标 {{ratio(i.target.rate)}}</span>
-            <small>{{time(i.target.lastSeenAt)}} {{i.target.rate.numerator===1?'· 单设备':''}}</small></div>
+        <article v-for="i in issues.items" :key="i.module+i.target.eventId" class="issue-change-card">
+          <div class="issue-row-head">
+            <div class="issue-row-title">
+              <span class="badge" :class="categoryBadgeClass(i.category)">{{categories[i.category]}}</span>
+              <span class="badge">{{modules[i.module]}}</span>
+              <strong class="issue-summary-text">{{i.summary||'未归组'}}</strong>
+            </div>
+            <div class="issue-row-metrics">
+              <span class="issue-compare-pill">基准 {{i.category==='uncomparable'?'—':ratio(i.base.rate)}} → 目标 {{ratio(i.target.rate)}}</span>
+              <small class="issue-last-seen">{{time(i.target.lastSeenAt)}} {{i.target.rate.numerator===1?'· 单设备':''}}</small>
+            </div>
+          </div>
           <div class="line tracking">
             <template v-if="i.category!=='uncomparable' && i.tracking.trackable">
               <span class="state" :class="i.tracking.status">{{statusLabels[i.tracking.status]}}</span>
@@ -374,31 +431,52 @@ function detail(issue:Issue,side:'base'|'target',group=false,eventId=issue[side]
 </template>
 
 <style scoped>
-.panel{padding:20px;margin-bottom:16px;min-width:0;overflow-wrap:anywhere}
+.panel{padding:20px;margin-bottom:16px;min-width:0;overflow-wrap:break-word}
 .line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
 .tracking a{font-weight:600}.tracking a:first-of-type{margin-left:auto}
-.state{font-size:13px;font-weight:600;color:#815006;background:#fff3d9;padding:3px 9px;border-radius:6px}
-.IN_PROGRESS{color:#144da2;background:#e8f1ff}
-.RESOLVED{color:#136448;background:#e0f6ea}
-.IGNORED{color:#46556d;background:#edf1f7}
+.state{font-size:12px;font-weight:600;color:var(--warning);background:var(--warning-soft);border:1px solid var(--warning-border);padding:2px 8px;border-radius:5px}
+.IN_PROGRESS{color:var(--primary);background:var(--primary-soft);border-color:#c2dafb}
+.RESOLVED{color:var(--success);background:var(--success-soft);border-color:var(--success-border)}
+.IGNORED{color:var(--muted-strong);background:var(--surface-muted);border-color:var(--line)}
+.badge-primary{border-color:#c2dafb;background:var(--primary-soft);color:var(--primary)}
 .scroll{overflow:auto}
 table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
-th,td{padding:10px 12px;border-bottom:1px solid #e6ebf2}
-th{background:#f5f8fc;color:#52627b;font-size:13px}
-td.sub{padding:5px 12px;font-size:13px}
-input:not([type=checkbox]),select{padding:8px;border:1px solid #cdd7e5;border-radius:6px;background:white;color:inherit}
-.version-actions{display:flex;gap:8px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line)}
+th{background:var(--surface-soft);color:var(--muted-strong);font-size:12px;font-weight:600}
+td.sub{padding:10px 14px;font-size:12.5px;background:var(--surface-soft)}
+.version-cell-main{display:flex;align-items:baseline;gap:4px}
+.version-inline-details{margin-top:3px;font-size:11.5px;color:var(--muted)}
+.version-inline-details summary{color:var(--muted);font-weight:500}
+.version-inline-details summary:hover{color:var(--primary)}
+.version-coverage-grid{display:grid;grid-template-columns:1fr;gap:4px;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);white-space:normal}
+.version-coverage-grid p{margin:0;color:var(--muted-strong);font-size:12px}
+.delta-cell{font-weight:600;font-variant-numeric:tabular-nums}
+.delta-danger{color:var(--danger)}
+.delta-success{color:var(--success)}
+.delta-neutral{color:var(--muted-strong)}
+input:not([type=checkbox]){height:36px;padding:7px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background-color:var(--surface);color:inherit;line-height:20px}
+.inline-select{display:inline-flex;min-width:132px}
+.inline-select-wide{min-width:196px}
+.version-actions{display:flex;align-items:center;gap:8px}
 .version-actions .button{padding-inline:10px}
-button[aria-pressed=true]{background:#e6f0ff;color:#135abd;border-color:#82afe8}
-small,.sub{color:#576880}
-summary,a{cursor:pointer;color:#155cb3}
-article{padding:10px 0;border-bottom:1px solid #e3e9f1}
-.notice,[role=alert]{color:#934408}
+.version-detail-toggle{font-size:12px}
+button[aria-pressed=true]{background:var(--primary-soft);color:var(--primary);border-color:#82afe8}
+small,.sub{color:var(--muted)}
+summary,a{cursor:pointer;color:var(--primary)}
+article{padding:12px 0;border-bottom:1px solid var(--line)}
+.issue-row-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px 18px;margin-bottom:8px}
+.issue-row-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0}
+.issue-summary-text{color:var(--text-strong);font-size:13.5px;overflow-wrap:break-word}
+.issue-row-metrics{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0;text-align:right;font-variant-numeric:tabular-nums}
+.issue-compare-pill{padding:3px 9px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--text-strong);font-size:12px;font-weight:600;white-space:nowrap}
+.issue-last-seen{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.notice,[role=alert]{color:var(--warning)}
 .basis-id-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
 .basis-meta-text{flex-shrink:0}
 .basis-id{flex:0 1 auto;min-width:0;max-width:320px;font-size:12px}
 .sample-build-link{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:260px}
 .sample-build-link>span{flex-shrink:0}
 .basis-build-id{flex:0 1 auto;min-width:0;font-size:12px}
-h2,h3{margin:0;font-size:18px}
+h2,h3{margin:0;font-size:16px}
+@media(max-width:960px){.issue-row-head{grid-template-columns:1fr}.issue-row-metrics{align-items:flex-start;text-align:left}.version-coverage-grid{grid-template-columns:1fr}}
 </style>

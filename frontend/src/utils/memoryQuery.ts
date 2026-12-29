@@ -30,7 +30,7 @@ function recentRange(now: Date): { from: string; to: string } {
 export function createDefaultMemoryMetricFilters(now = new Date()): MemoryMetricFilterForm {
   return {
     ...recentRange(now), appVersion: '', osVersion: '', deviceModel: '', processName: '', scene: '', foreground: '',
-    metric: 'pss', interval: 'hour', percentile: 'p50',
+    metric: 'pss', interval: 'hour', percentile: 'p95',
   }
 }
 
@@ -53,7 +53,7 @@ export function parseMemoryMetricFilters(query: LocationQuery, now = new Date())
     foreground: foregroundValue === 'true' || foregroundValue === 'false' ? foregroundValue : '',
     metric: MEMORY_METRICS.includes(metricValue as MemoryMetric) ? metricValue as MemoryMetric : 'pss',
     interval: intervalValue === 'day' ? 'day' : 'hour',
-    percentile: MEMORY_PERCENTILES.includes(percentileValue as MemoryPercentile) ? percentileValue as MemoryPercentile : 'p50',
+    percentile: MEMORY_PERCENTILES.includes(percentileValue as MemoryPercentile) ? percentileValue as MemoryPercentile : 'p95',
   }
 }
 
@@ -116,7 +116,7 @@ export function normalizeMemoryMetricFilters(filters: MemoryMetricFilterForm): M
     foreground: filters.foreground === 'true' || filters.foreground === 'false' ? filters.foreground : '',
     metric: MEMORY_METRICS.includes(filters.metric) ? filters.metric : 'pss',
     interval: filters.interval === 'day' ? 'day' : 'hour',
-    percentile: MEMORY_PERCENTILES.includes(filters.percentile) ? filters.percentile : 'p50',
+    percentile: MEMORY_PERCENTILES.includes(filters.percentile) ? filters.percentile : 'p95',
   }
 }
 

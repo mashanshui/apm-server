@@ -66,7 +66,7 @@ describe('QueryTokenPanel', () => {
     const wrapper = mount(QueryTokenPanel, { props: { appId: 'app-a', canManage: true } })
     await flushPromises()
     await wrapper.get('#query-token-name').setValue('值班分析')
-    await wrapper.get('#query-token-expiry').setValue('30')
+    await wrapper.get('select[aria-label="有效期"]').setValue('30')
     await wrapper.get('.query-token-create').trigger('submit')
     await wrapper.get('.query-token-create').trigger('submit')
     expect(api.create).toHaveBeenCalledTimes(1)

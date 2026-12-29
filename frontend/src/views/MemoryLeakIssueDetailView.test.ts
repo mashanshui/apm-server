@@ -240,7 +240,8 @@ describe('MemoryLeakIssueDetailView', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.get('.full-class-name code').text()).toBe('com.example.Widget')
-    expect(wrapper.get('details[aria-label="完整引用链"]').attributes('open')).toBeDefined()
+    // 存在同组关联报告时默认折叠上方代表引用链，避免连续重复铺展。
+    expect(wrapper.get('details[aria-label="完整引用链"]').attributes('open')).toBeUndefined()
     expect(wrapper.get('details[aria-label="问题趋势"]').attributes('open')).toBeDefined()
     expect(wrapper.get('.issue-tools details').attributes('open')).toBeUndefined()
     await wrapper.get('[aria-label="问题趋势"] .error-state button').trigger('click')

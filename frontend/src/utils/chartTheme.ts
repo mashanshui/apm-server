@@ -21,8 +21,8 @@ export const CHART_COLORS = {
   secondary: '#0f9668',
   /** 坐标轴基线颜色。 */
   axisLine: '#d6e0eb',
-  /** 坐标轴刻度标签颜色。 */
-  axisLabel: '#64748b',
+  /** 坐标轴刻度标签颜色（满足浅底 AA 对比度）。 */
+  axisLabel: '#526277',
   /** 水平辅助网格线颜色。 */
   splitLine: '#e8eef5',
   /** 提示框背景色。 */
@@ -102,6 +102,60 @@ export function buildValueYAxis(extra: Record<string, unknown> = {}): Record<str
     },
     ...extra,
   }
+}
+
+/** 多序列折线图辅助区分样式（非色相冗余编码：线型 + 节点形状）。 */
+export const CHART_SERIES_STYLES = [
+  { lineType: 'solid' as const, symbol: 'circle' as const },
+  { lineType: 'solid' as const, symbol: 'diamond' as const },
+  { lineType: 'dashed' as const, symbol: 'rect' as const },
+  { lineType: 'dotted' as const, symbol: 'triangle' as const },
+  { lineType: 'dashed' as const, symbol: 'circle' as const },
+  { lineType: 'dotted' as const, symbol: 'diamond' as const },
+] as const
+
+/** 图表默认网格边距，预留顶部空间避免 Y 轴名称与图例重叠。 */
+export const CHART_GRID_DEFAULTS = {
+  top: 44,
+  left: 48,
+  right: 20,
+  bottom: 30,
+  containLabel: true,
+} as const
+
+/**
+ * 检测系统是否启用减少动态效果偏好（prefers-reduced-motion）。
+ *
+ * @returns 若用户偏好减少动画则返回 true
+ */
+export function shouldReduceMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/**
+ * 构造包含动效无障碍设置的 ECharts 基础配置。
+ *
+ * @param extra 业务图表覆盖配置
+ * @returns 合并后的图表配置对象
+ */
+export function buildBaseChartOption(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    animation: !shouldReduceMotion(),
+    ...extra,
+  }
+}
+
+/**
+ * 按序列索引获取线型与节点形状，辅助色觉障碍用户区分多条折线。
+ *
+ * @param index 序列序号
+ * @returns 线型与节点形状配置
+ */
+export function getSeriesVisualStyle(index: number) {
+  return CHART_SERIES_STYLES[Math.abs(index) % CHART_SERIES_STYLES.length]
 }
 
 /** 构造由上至下自然衰减的面积渐变对象，兼容 ECharts Canvas 渲染器。 */

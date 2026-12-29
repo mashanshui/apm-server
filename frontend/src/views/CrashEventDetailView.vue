@@ -129,6 +129,19 @@ function symbolicationReason(reason: string | null): string {
 
 /** 当前选中的详情分区；事件切换后回到堆栈。 */
 const activeTab = ref('stack')
+/** JVM 还原堆栈自动换行开关。 */
+const wrapRetraceStack = ref(false)
+/** 将还原堆栈文本解析为带行号与业务帧标记的行列表。 */
+const retraceLines = computed(() => {
+  if (event.value?.stack.format !== 'retrace_text') return []
+  /** 应用包名用于高亮业务堆栈帧。 */
+  const pkg = event.value.packageName?.trim() || ''
+  return event.value.stack.content.split('\n').map((text, index) => ({
+    lineNumber: index + 1,
+    text,
+    isApp: Boolean(pkg && text.includes(pkg)),
+  }))
+})
 /** 详情分区按钮列表；本地分析仅 JVM fatal 事件提供。 */
 const detailTabs = computed(() => {
   /** 基础分区。 */
@@ -227,8 +240,11 @@ onBeforeUnmount(() => {
 <template>
   <AppLayout :app-id="appId" :crash-filters="filters">
     <div class="breadcrumb">
-      <RouterLink :to="overviewTarget">崩溃</RouterLink> /
-      <RouterLink :to="listTarget">问题列表</RouterLink> / 问题详情
+      <RouterLink :to="overviewTarget">崩溃</RouterLink>
+      <span class="breadcrumb-separator">/</span>
+      <RouterLink :to="listTarget">问题列表</RouterLink>
+      <span class="breadcrumb-separator">/</span>
+      <span>问题详情</span>
     </div>
     <div v-if="authInvalidated" class="notice notice-warning" role="status">登录状态已失效，请重新登录。</div>
     <template v-else>
@@ -251,8 +267,10 @@ onBeforeUnmount(() => {
         <FilterBar :model-value="filters" fixed-issue hide-interval @submit="applyFilters" />
       </details>
       <section class="panel crash-workspace" :class="{ split: expanded && fingerprint }">
-        <CrashReports v-if="fingerprint" v-show="expanded" :key="scopeKey" :app-id="appId"
-          :fingerprint="fingerprint" :filters="filters" :selected="eventId" @select="selectEvent" />
+        <div v-if="fingerprint" v-show="expanded" class="crash-rail">
+          <CrashReports :key="scopeKey" :app-id="appId"
+            :fingerprint="fingerprint" :filters="filters" :selected="eventId" @select="selectEvent" />
+        </div>
         <ReportListToggle v-if="fingerprint" controls="crash-reports" :expanded="expanded" @toggle="expanded = !expanded" />
         <article ref="pane" class="crash-pane">
           <div v-if="event && event.fingerprint !== fingerprint" class="notice">
@@ -271,8 +289,10 @@ onBeforeUnmount(() => {
           <StatusMessage v-else-if="loading" kind="loading" message="正在加载事件详情…" />
 
           <template v-else-if="event">
-            <div v-if="event.crashKind === 'native'" class="notice">Native 帧按实际符号来源独立处理；归组仍按构建隔离。</div>
-            <div v-if="event.nativeFrameCounts" class="notice">主栈：已还原 {{ event.nativeFrameCounts.symbolicated }} · 等待 {{ event.nativeFrameCounts.pending }} · 失败 {{ event.nativeFrameCounts.failed }} · 无法处理 {{ event.nativeFrameCounts.notApplicable }}</div>
+            <div v-if="event.crashKind === 'native'" class="notice notice-info native-info-banner">Native 帧按实际符号来源独立处理；归组仍按构建隔离。</div>
+            <div v-if="event.nativeFrameCounts" class="native-frame-summary" aria-label="主栈还原统计">
+              <span class="native-frame-label">主栈：</span><span class="native-frame-chip is-success">已还原 {{ event.nativeFrameCounts.symbolicated }}</span><span class="native-frame-sep" aria-hidden="true"> · </span><span class="native-frame-chip is-warning">等待 {{ event.nativeFrameCounts.pending }}</span><span class="native-frame-sep" aria-hidden="true"> · </span><span class="native-frame-chip is-danger">失败 {{ event.nativeFrameCounts.failed }}</span><span class="native-frame-sep" aria-hidden="true"> · </span><span class="native-frame-chip is-neutral">无法处理 {{ event.nativeFrameCounts.notApplicable }}</span>
+            </div>
             <div v-else-if="event.symbolicationStatus === 'pending'" class="notice">
               {{ symbolicationReason(event.symbolicationReason) }}。{{ event.crashKind === 'native' ? '以下为待处理的原始 Native 现场。' : '以下为待处理的脱敏原始异常链。' }}
             </div>
@@ -321,8 +341,32 @@ onBeforeUnmount(() => {
             <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="crash-detail" />
             <div v-show="activeTab === 'stack'" id="crash-detail-panel-stack" class="detail-tab-panel" role="tabpanel" aria-labelledby="crash-detail-tab-stack" tabindex="0">
               <section v-if="event.stack.format === 'retrace_text'" class="panel detail-card symbolicated-panel">
-                <div class="panel-header" style="padding: 0 0 16px"><div><h2>还原堆栈</h2><p>首次成功结果已固定。完整保留内联与候选；成功不保证每一帧都准确。</p></div></div>
-                <pre class="symbolicated-stack">{{ event.stack.content }}</pre>
+                <div class="panel-header retrace-header">
+                  <div>
+                    <h2>还原堆栈</h2>
+                    <p>首次成功结果已固定。完整保留内联与候选；成功不保证每一帧都准确。</p>
+                  </div>
+                  <button
+                    type="button"
+                    class="button retrace-wrap-toggle"
+                    :aria-pressed="wrapRetraceStack ? 'true' : 'false'"
+                    @click="wrapRetraceStack = !wrapRetraceStack"
+                  >
+                    {{ wrapRetraceStack ? '关闭换行' : '自动换行' }}
+                  </button>
+                </div>
+                <pre class="symbolicated-stack retrace-lines" :class="{ 'is-wrapped': wrapRetraceStack }">
+                  <span
+                    v-for="line in retraceLines"
+                    :key="line.lineNumber"
+                    class="retrace-line"
+                    :class="{ 'is-app-frame': line.isApp }"
+                  >
+                    <span class="retrace-line-no" aria-hidden="true">{{ line.lineNumber }}</span>
+                    <code class="retrace-line-text">{{ line.text || ' ' }}</code>
+                    <span v-if="line.isApp" class="frame-app">APP</span>
+                  </span>
+                </pre>
               </section>
               <NativeCrashPanel :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" v-else-if="event.stack.format === 'native_stack'" :crash="event.stack.content" />
               <StackTrace v-else :crash="event.stack.content" />
@@ -352,24 +396,105 @@ onBeforeUnmount(() => {
 .issue-filter summary { cursor: pointer; width: fit-content; padding: 4px 0; }
 .crash-workspace {
   --reports-width: clamp(300px, 24vw, 360px);
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr); height: max(520px, calc(100dvh - 242px)); overflow: hidden;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
 }
 .crash-workspace.split { grid-template-columns: var(--reports-width) minmax(0, 1fr); }
+.crash-rail {
+  position: sticky;
+  top: 72px;
+  height: max(360px, calc(100dvh - 104px));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.crash-rail > :deep(aside) {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
 .split .report-toggle { left: var(--reports-width); }
-.crash-pane { min-width: 0; overflow: auto; padding: 22px 20px 24px 28px; overflow-wrap: anywhere; }
+.crash-pane { min-width: 0; padding: 20px 20px 24px 28px; overflow-wrap: break-word; }
 .crash-pane > .detail-card { padding: 0; border: 0; box-shadow: none; }
-.crash-pane h2 { border-left: 4px solid var(--primary); padding-left: 9px; }
+.crash-pane h2 { border-left: 4px solid var(--primary); padding-left: 9px; overflow-wrap: break-word; }
+.native-info-banner { margin-bottom: 10px; }
+.native-frame-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  font-size: 12px;
+}
+.native-frame-label { color: var(--muted-strong); font-weight: 600; }
+.native-frame-sep { color: var(--line-strong); font-size: 11px; }
+.native-frame-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted-strong);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.native-frame-chip.is-success { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.native-frame-chip.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
+.native-frame-chip.is-danger { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
 .crash-pane > .detail-card :deep(.meta-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
 .crash-pane > .detail-card :deep(.meta-item) {
   display: flex; align-items: center; gap: 10px; background: transparent; padding: 0; border: 0; line-height: 1.6; min-width: 0;
 }
 .crash-pane > .detail-card :deep(dt) { color: var(--muted); white-space: nowrap; font-size: 13px; font-weight: 400; margin: 0; }
-.crash-pane > .detail-card :deep(dd) { min-width: 0; flex: 1 1 auto; max-width: none; font-size: 13px; overflow-wrap: anywhere; }
+.crash-pane > .detail-card :deep(dd) { min-width: 0; flex: 1 1 auto; max-width: none; font-size: 13px; overflow-wrap: break-word; }
 .crash-pane > .detail-card :deep(dd.id-inline-row),
 .crash-pane > .detail-card :deep(dd.identity-value) { overflow-wrap: normal; }
 .crash-pane :deep(.identity-link) { min-width: 0; }
 .crash-pane :deep(.detail-tabs button) { padding: 0 10px; }
-.crash-pane :deep(.detail-tab-panel) { min-width: 0; overflow: auto; }
-.crash-pane .symbolicated-stack { white-space: pre; }
+.crash-pane :deep(.detail-tab-panel) { min-width: 0; }
+.retrace-header { padding: 0 0 14px; }
+.retrace-wrap-toggle { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.retrace-lines {
+  max-height: none;
+  overflow-x: auto;
+  padding: 8px 0;
+  white-space: pre;
+}
+.retrace-lines.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.retrace-line {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 2px 14px 2px 8px;
+}
+.retrace-line.is-app-frame {
+  background: var(--success-soft);
+}
+.retrace-line-no {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.retrace-line-text {
+  min-width: 0;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+}
 </style>

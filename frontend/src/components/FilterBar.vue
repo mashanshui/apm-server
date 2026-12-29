@@ -4,6 +4,14 @@ import { reactive, watch } from 'vue'
 import type { CrashFilterForm } from '../types/crash'
 import { toDateTimeLocal } from '../utils/format'
 import AdvancedFilters from './AdvancedFilters.vue'
+import AppSelect from './AppSelect.vue'
+import TimeRangeBar from './TimeRangeBar.vue'
+
+/** 趋势粒度选项。 */
+const intervalOptions = [
+  { value: 'hour', label: '按小时' },
+  { value: 'day', label: '按天' },
+]
 
 /** 本页沿用原查询跨度及输入精度。 */
 const { readRange, rangeError } = useLocalRange()
@@ -49,6 +57,25 @@ watch(() => props.modelValue, (next) => {
   draft.interval = next.interval
 }, { deep: true })
 
+/** 点击快捷时间预设后同步更新草稿并立即提交筛选。 */
+function selectQuickRange(payload: { from: string; to: string }) {
+  if (props.loading) return
+  rangeError.value = ''
+  draft.from = toDateTimeLocal(payload.from)
+  draft.to = toDateTimeLocal(payload.to)
+  emit('submit', {
+    from: payload.from,
+    to: payload.to,
+    appVersion: draft.appVersion.trim(),
+    channel: draft.channel.trim(),
+    environment: draft.environment.trim(),
+    osVersion: draft.osVersion.trim(),
+    deviceModel: draft.deviceModel.trim(),
+    fingerprint: draft.fingerprint.trim(),
+    interval: draft.interval,
+  })
+}
+
 /** 校验本地时间后再提交领域筛选。 */
 function submit(event: Event) {
   /** 绝对时间范围。 */
@@ -88,10 +115,7 @@ function submit(event: Event) {
       </div>
       <div v-if="!hideInterval" class="field">
         <label for="interval">趋势粒度</label>
-        <select id="interval" v-model="draft.interval">
-          <option value="hour">按小时</option>
-          <option value="day">按天</option>
-        </select>
+        <AppSelect id="interval" v-model="draft.interval" :options="intervalOptions" aria-label="趋势粒度" size="sm" />
       </div>
     </div>
     <AdvancedFilters :applied="{ 渠道: modelValue.channel, 环境: modelValue.environment, 系统: modelValue.osVersion, 机型: modelValue.deviceModel }">
@@ -113,7 +137,7 @@ function submit(event: Event) {
       </div>
     </AdvancedFilters>
     <div class="filter-actions">
-      <span class="subtitle">默认查询最近 24 小时，最大范围 31 天</span>
+      <TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" />
       <button class="button button-primary" type="submit" :disabled="loading">
         {{ loading ? '查询中…' : '应用筛选' }}
       </button>

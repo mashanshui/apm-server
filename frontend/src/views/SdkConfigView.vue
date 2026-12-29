@@ -12,6 +12,7 @@ import {
   validateSdkConfig,
 } from '../config/sdkConfigSchema'
 import type { SdkConfigSectionKey, SdkRemoteConfigPayload } from '../types/sdkConfig'
+import { formatCalendarDateTime, formatDurationHint } from '../utils/format'
 
 /** 当前路由实例。 */
 const route = useRoute()
@@ -20,6 +21,8 @@ const appId = computed(() => String(route.params.appId))
 
 /** 表单正在编辑的 SDK 配置载荷。 */
 const form = ref<SdkRemoteConfigPayload>(createDefaultSdkConfig())
+/** 最近一次已保存或加载的服务端配置快照，用于计算脏状态与支持一键放弃改动。 */
+const savedSnapshot = ref<SdkRemoteConfigPayload | null>(null)
 /** 服务端当前配置版本号。 */
 const version = ref(0)
 /** 是否为已自定义配置。 */
@@ -51,6 +54,11 @@ let loadSeq = 0
 const fieldErrors = computed(() => validateSdkConfig(form.value))
 /** 当前是否存在前端校验错误。 */
 const hasValidationErrors = computed(() => Object.keys(fieldErrors.value).length > 0)
+/** 当前是否存在未发布的本地改动。 */
+const isDirty = computed(() => {
+  if (!canEdit.value || loading.value || !savedSnapshot.value) return false
+  return JSON.stringify(form.value) !== JSON.stringify(savedSnapshot.value)
+})
 
 /** 深拷贝配置对象，避免响应式引用共享。 */
 function cloneConfig(source: SdkRemoteConfigPayload): SdkRemoteConfigPayload {
@@ -60,8 +68,15 @@ function cloneConfig(source: SdkRemoteConfigPayload): SdkRemoteConfigPayload {
 /** 格式化更新时间供顶部元信息栏展示。 */
 function formatTimestamp(iso: string | null): string {
   if (!iso) return '尚未自定义'
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('zh-CN', { hour12: false })
+  return formatCalendarDateTime(iso)
+}
+
+/** 为毫秒类参数生成轻量人读时间换算提示，不改变输入框原始提交值。 */
+function durationHint(section: SdkConfigSectionKey, field: string, unit?: string): string {
+  if (unit !== 'ms') return ''
+  const value = getFieldValue(section, field)
+  if (typeof value !== 'number' || !Number.isFinite(value)) return ''
+  return formatDurationHint(value)
 }
 
 /** 从后端加载指定应用的 SDK 配置视图。 */
@@ -73,6 +88,7 @@ async function loadConfig(targetAppId: string) {
   loading.value = true
   submitting.value = false
   canEdit.value = false
+  savedSnapshot.value = null
   loadError.value = null
   feedbackMessage.value = null
   activeHelpPath.value = null
@@ -80,11 +96,14 @@ async function loadConfig(targetAppId: string) {
   try {
     const view = await sdkConfigApi.get(targetAppId, controller.signal)
     if (seq !== loadSeq || targetAppId !== appId.value) return
-    form.value = cloneConfig(view.config)
+    const snapshot = cloneConfig(view.config)
+    form.value = cloneConfig(snapshot)
+    savedSnapshot.value = snapshot
     version.value = view.version
     customized.value = view.customized
     updatedAt.value = view.updatedAt
     canEdit.value = view.canEdit
+    console.info('[SdkConfigView] SDK 配置加载完成', { appId: targetAppId, version: view.version })
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
     if (seq !== loadSeq) return
@@ -135,21 +154,28 @@ function updateNumberField(section: SdkConfigSectionKey, field: string, rawValue
   sectionObj[field] = parsed
 }
 
+/** 放弃当前未保存改动并恢复至最近一次服务端快照。 */
+function discardChanges() {
+  if (!savedSnapshot.value || submitting.value) return
+  form.value = cloneConfig(savedSnapshot.value)
+  feedbackMessage.value = null
+  console.info('[SdkConfigView] 已放弃未保存的 SDK 配置改动', { appId: appId.value })
+}
+
 /** 只在发起操作的应用视图仍然有效时应用写入响应。 */
 async function submitConfig(reset: boolean) {
-  /** 保存目标和读取代次，用于识别切换应用、切回及页面卸载。 */
   const targetAppId = appId.value
-  /** 发起写入时所属的加载代次。 */
   const seq = loadSeq
   submitting.value = true
   feedbackMessage.value = null
   try {
-    /** 由服务端返回的已发布版本或重置后的快照。 */
     const saved = reset
       ? await sdkConfigApi.reset(targetAppId)
       : await sdkConfigApi.update(targetAppId, form.value)
     if (seq !== loadSeq || targetAppId !== appId.value) return
-    form.value = cloneConfig(saved.config)
+    const snapshot = cloneConfig(saved.config)
+    form.value = cloneConfig(snapshot)
+    savedSnapshot.value = snapshot
     version.value = saved.version
     customized.value = saved.customized
     updatedAt.value = saved.updatedAt
@@ -158,6 +184,7 @@ async function submitConfig(reset: boolean) {
     feedbackMessage.value = reset
       ? `已恢复默认配置（v${saved.version}）。客户端启动时拉取，拉取成功后的下一次冷启动回落到宿主本地配置；正在运行的客户端通常需要两次冷启动。`
       : `配置已保存并发布（v${saved.version}）。客户端启动时拉取，拉取成功后的下一次冷启动生效；正在运行的客户端通常需要两次冷启动。`
+    console.info('[SdkConfigView] SDK 配置写入完成', { appId: targetAppId, version: saved.version, reset })
   } catch (err) {
     console.warn('[SdkConfigView] 写入 SDK 配置失败', { appId: targetAppId, reset, err })
     if (seq !== loadSeq || targetAppId !== appId.value) return
@@ -200,11 +227,11 @@ async function handleReset() {
 
 <template>
   <AppLayout :app-id="appId">
-    <section class="sdk-config-page">
+    <section class="sdk-config-page" :class="{ 'has-dirty-bar': isDirty }">
       <header class="page-header">
         <div>
           <h1>SDK 远程配置</h1>
-          <p class="page-subtitle">
+          <p class="subtitle">
             应用级全局配置；客户端启动时后台拉取，拉取成功后的下一次冷启动生效。
             发布时正在运行的客户端通常需要两次冷启动。点击参数旁的
             <strong>?</strong> 可查看作用与建议取值范围。
@@ -214,7 +241,7 @@ async function handleReset() {
           <button
             v-if="canEdit"
             type="button"
-            class="btn-secondary"
+            class="button btn-secondary"
             :disabled="loading || submitting"
             @click="handleReset"
           >
@@ -223,7 +250,7 @@ async function handleReset() {
           <button
             v-if="canEdit"
             type="button"
-            class="btn-secondary"
+            class="button btn-secondary"
             :disabled="loading || submitting"
             @click="handleTestConfig"
           >
@@ -232,7 +259,7 @@ async function handleReset() {
           <button
             v-if="canEdit"
             type="button"
-            class="btn-primary"
+            class="button button-primary btn-primary"
             :disabled="loading || submitting"
             @click="handleSave"
           >
@@ -242,13 +269,13 @@ async function handleReset() {
       </header>
 
       <div class="meta-bar">
-        <span class="meta-chip">当前版本：v{{ version }}</span>
-        <span class="meta-chip" :class="customized ? 'meta-chip-custom' : 'meta-chip-default'">
+        <span class="badge">当前版本：v{{ version }}</span>
+        <span class="badge" :class="customized ? 'badge-primary' : ''">
           {{ customized ? '已自定义' : '默认态' }}
         </span>
-        <span class="meta-chip">最后更新：{{ formatTimestamp(updatedAt) }}</span>
-        <span v-if="!loading && !canEdit" class="meta-chip meta-chip-readonly">
-          只读模式（仅 Owner / Admin 可编辑）
+        <span class="badge">最后更新：{{ formatTimestamp(updatedAt) }}</span>
+        <span v-if="!loading && !canEdit" class="badge badge-warning">
+          只读模式（仅所有者 / 管理员可编辑）
         </span>
       </div>
 
@@ -256,19 +283,24 @@ async function handleReset() {
         {{ feedbackMessage }}
       </div>
 
-      <div v-if="loading" class="state-card">正在加载 SDK 配置...</div>
-      <div v-else-if="loadError" class="state-card state-error">
+      <div v-if="loading" class="panel state-card">正在加载 SDK 配置...</div>
+      <div v-else-if="loadError" class="panel state-card state-error">
         {{ loadError }}
       </div>
 
       <form v-else class="sections-grid" @submit.prevent="handleSave">
-        <article v-for="section in SDK_CONFIG_SECTIONS" :key="section.key" class="config-card">
+        <article
+          v-for="section in SDK_CONFIG_SECTIONS"
+          :key="section.key"
+          class="panel config-card"
+          :class="{ 'config-card-wide': section.key === 'jank' }"
+        >
           <header class="card-header">
             <h2>{{ section.title }}</h2>
             <p>{{ section.subtitle }}</p>
           </header>
 
-          <div class="field-list">
+          <div class="field-list" :class="{ 'field-list-two-col': section.key === 'jank' }">
             <div v-for="meta in section.fields" :key="meta.path" class="field-row">
               <div class="field-label-wrap">
                 <label :for="`field-${meta.path}`" class="field-label">
@@ -288,32 +320,41 @@ async function handleReset() {
               </div>
 
               <div class="field-control-wrap">
-                <label v-if="meta.type === 'boolean'" class="switch-control">
+                <label v-if="meta.type === 'boolean'" class="switch-control" :class="{ 'is-disabled': !canEdit || submitting }">
                   <input
                     :id="`field-${meta.path}`"
                     type="checkbox"
+                    role="switch"
+                    class="switch-input"
+                    :aria-checked="Boolean(getFieldValue(section.key, meta.field)) ? 'true' : 'false'"
                     :checked="Boolean(getFieldValue(section.key, meta.field))"
                     :disabled="!canEdit || submitting"
                     @change="updateBooleanField(section.key, meta.field, ($event.target as HTMLInputElement).checked)"
                   />
-                  <span>{{ getFieldValue(section.key, meta.field) ? '开启' : '关闭' }}</span>
+                  <span class="switch-track" aria-hidden="true"><span class="switch-thumb" /></span>
+                  <span class="switch-state">{{ getFieldValue(section.key, meta.field) ? '开启' : '关闭' }}</span>
                 </label>
 
-                <div v-else class="number-input-group">
-                  <input
-                    :id="`field-${meta.path}`"
-                    type="number"
-                    class="number-input"
-                    :class="{ 'is-invalid': Boolean(fieldErrors[meta.path]) }"
-                    :value="Number.isNaN(getFieldValue(section.key, meta.field)) ? '' : (getFieldValue(section.key, meta.field) ?? '')"
-                    :placeholder="meta.autoDefault ? '跟随客户端' : undefined"
-                    :min="meta.min"
-                    :max="meta.max"
-                    :step="meta.step"
-                    :disabled="!canEdit || submitting"
-                    @input="updateNumberField(section.key, meta.field, ($event.target as HTMLInputElement).value, Boolean(meta.autoDefault))"
-                  />
-                  <span v-if="meta.unit" class="field-unit">{{ meta.unit }}</span>
+                <div v-else class="number-input-stack">
+                  <div class="number-input-group">
+                    <input
+                      :id="`field-${meta.path}`"
+                      type="number"
+                      class="number-input"
+                      :class="{ 'is-invalid': Boolean(fieldErrors[meta.path]) }"
+                      :value="Number.isNaN(getFieldValue(section.key, meta.field)) ? '' : (getFieldValue(section.key, meta.field) ?? '')"
+                      :placeholder="meta.autoDefault ? '跟随客户端' : undefined"
+                      :min="meta.min"
+                      :max="meta.max"
+                      :step="meta.step"
+                      :disabled="!canEdit || submitting"
+                      @input="updateNumberField(section.key, meta.field, ($event.target as HTMLInputElement).value, Boolean(meta.autoDefault))"
+                    />
+                    <span v-if="meta.unit" class="field-unit">{{ meta.unit }}</span>
+                  </div>
+                  <small v-if="durationHint(section.key, meta.field, meta.unit)" class="duration-hint">
+                    {{ durationHint(section.key, meta.field, meta.unit) }}
+                  </small>
                 </div>
 
                 <p v-if="fieldErrors[meta.path]" class="field-error" role="alert">
@@ -324,6 +365,19 @@ async function handleReset() {
           </div>
         </article>
       </form>
+
+      <div v-if="isDirty" class="dirty-bar" role="region" aria-label="未保存的配置改动">
+        <div class="dirty-bar-copy">
+          <strong>存在未保存的配置改动</strong>
+          <span>发布后客户端将在下一次冷启动生效</span>
+        </div>
+        <div class="dirty-bar-actions">
+          <button type="button" class="button" :disabled="submitting" @click="discardChanges">放弃改动</button>
+          <button type="button" class="button button-primary" :disabled="submitting" @click="handleSave">
+            {{ submitting ? '保存中...' : '保存并发布' }}
+          </button>
+        </div>
+      </div>
     </section>
   </AppLayout>
 </template>
@@ -335,56 +389,16 @@ async function handleReset() {
   gap: 16px;
 }
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.page-header h1 {
-  margin: 0 0 6px;
-  font-size: 24px;
-  color: #0f172a;
-}
-
-.page-subtitle {
-  margin: 0;
-  color: #475569;
-  font-size: 14px;
+.sdk-config-page.has-dirty-bar {
+  padding-bottom: 64px;
 }
 
 .header-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
-}
-
-.btn-primary,
-.btn-secondary {
-  padding: 9px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn-primary {
-  border: 1px solid #0f172a;
-  background: #0f172a;
-  color: #ffffff;
-}
-
-.btn-primary:disabled,
-.btn-secondary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #1e293b;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .meta-bar {
@@ -393,97 +407,78 @@ async function handleReset() {
   gap: 8px;
 }
 
-.meta-chip {
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #334155;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.meta-chip-custom {
-  background: #dbeafe;
-  color: #1d4ed8;
-}
-
-.meta-chip-default {
-  background: #e2e8f0;
-  color: #475569;
-}
-
-.meta-chip-readonly {
-  background: #fef3c7;
-  color: #92400e;
+.badge-primary {
+  border-color: #c2dafb;
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .feedback-banner {
-  padding: 12px 14px;
-  border-radius: 8px;
-  font-size: 14px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
 }
 
 .feedback-info {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e40af;
+  background: var(--primary-soft);
+  border: 1px solid #c2dafb;
+  color: var(--primary-dark);
 }
 
 .feedback-success {
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success);
 }
 
 .feedback-error {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
 }
 
 .state-card {
   padding: 28px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  color: #475569;
+  color: var(--muted-strong);
 }
 
 .state-error {
-  color: #b91c1c;
-  border-color: #fecaca;
-  background: #fef2f2;
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
 }
 
 .sections-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+  align-items: start;
 }
 
 .config-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
   padding: 18px 20px;
+}
+
+.config-card-wide {
+  grid-column: 1 / -1;
 }
 
 .card-header {
   margin-bottom: 14px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--line);
 }
 
 .card-header h2 {
   margin: 0 0 4px;
-  font-size: 16px;
-  color: #0f172a;
+  font-size: 15px;
+  color: var(--text-strong);
 }
 
 .card-header p {
   margin: 0;
   font-size: 12px;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .field-list {
@@ -492,9 +487,14 @@ async function handleReset() {
   gap: 12px;
 }
 
+.field-list-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
+}
+
 .field-row {
-  /* 固定控件列宽，长校验消息也不会移动相邻的问号。 */
-  --help-popover-width: 170px;
+  --help-popover-width: 176px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -513,7 +513,7 @@ async function handleReset() {
 .field-label {
   font-size: 13px;
   font-weight: 500;
-  color: #1e293b;
+  color: var(--text);
 }
 
 .field-control-wrap {
@@ -525,13 +525,76 @@ async function handleReset() {
 }
 
 .switch-control {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  font-size: 13px;
-  color: #334155;
+  font-size: 12.5px;
+  color: var(--muted-strong);
   cursor: pointer;
+  user-select: none;
+}
+
+.switch-control.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  cursor: inherit;
+}
+
+.switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background-color 140ms ease;
+}
+
+.switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  transition: transform 140ms ease;
+}
+
+.switch-input:checked + .switch-track {
+  background: var(--primary);
+}
+
+.switch-input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+}
+
+.switch-input:focus-visible + .switch-track {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.switch-state {
+  min-width: 26px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.number-input-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
 }
 
 .number-input-group {
@@ -542,35 +605,85 @@ async function handleReset() {
 
 .number-input {
   width: 128px;
-  padding: 6px 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  height: 32px;
+  padding: 0 8px;
   font-size: 13px;
   text-align: right;
-  color: #0f172a;
-  background: #ffffff;
+  font-variant-numeric: tabular-nums;
 }
 
 .number-input:disabled {
-  background: #f8fafc;
-  color: #64748b;
+  background: var(--surface-muted);
+  color: var(--muted);
 }
 
 .number-input.is-invalid {
-  border-color: #dc2626;
+  border-color: var(--danger);
 }
 
 .field-unit {
   font-size: 12px;
-  color: #64748b;
-  min-width: 22px;
+  color: var(--muted);
+  min-width: 24px;
+}
+
+.duration-hint {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.3;
 }
 
 .field-error {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #dc2626;
+  color: var(--danger);
   text-align: right;
 }
 
+.dirty-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border: 1px solid #c2dafb;
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-md);
+}
+
+.dirty-bar-copy {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.dirty-bar-copy strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.dirty-bar-copy span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dirty-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1040px) {
+  .sections-grid,
+  .field-list-two-col {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

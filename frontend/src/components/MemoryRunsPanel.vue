@@ -5,7 +5,8 @@ import { memoryApi } from '../api/memoryApi'
 import { createJankQueryRegion } from '../composables/useJankQuery'
 import type { MemoryMetricFilterForm, MemoryRuns, MemoryTrendResponse } from '../types/memory'
 import { memoryMetricFiltersToQuery, toMemoryApiFilters } from '../utils/memoryQuery'
-import { formatDateTime } from '../utils/format'
+import { formatDataSource, formatDateTime } from '../utils/format'
+import AppSelect from './AppSelect.vue'
 import MemoryTimelineButton from './MemoryTimelineButton.vue'
 import StatusMessage from './StatusMessage.vue'
 
@@ -30,6 +31,16 @@ const windowRange = computed(() => {
   const end = Math.min(Date.parse(to), Date.parse(point.bucketEnd))
   return start < end ? { from: new Date(start).toISOString(), to: new Date(end).toISOString() } : null
 })
+/** 运行时间桶下拉选项。 */
+const bucketOptions = computed(() => [
+  { value: '', label: '完整查询窗口' },
+  ...(props.trend?.points ?? []).map((point) => ({
+    value: point.bucketStart,
+    label: `${point.bucketStart.slice(0, 16)} UTC · ${point.runCount} 轮`,
+    disabled: !point.runCount || point[`${props.filters.percentile}Bytes`] == null,
+  })),
+])
+
 /** 点击或键盘选择均只变更列表。 */
 function choose(value: string, invalid = false) {
   warning.value = invalid ? '时间桶无效或没有样本，已恢复完整窗口。' : ''
@@ -52,11 +63,16 @@ onBeforeUnmount(runs.cancel)
 <template>
   <section class="panel jank-region">
     <header class="panel-header"><div><h2>高峰值运行 · 前 20 条</h2>
-      <p>按最后采样归属，仅用于定位高值，不代表分位数对应样本或异常判定。{{ runs.data.value?.dataSource }}</p></div>
-      <select aria-label="运行时间桶" :value="route.query.bucketStart ?? ''" @change="choose(($event.target as HTMLSelectElement).value)">
-        <option value="">完整查询窗口</option>
-        <option v-for="point in trend?.points" :key="point.bucketStart" :value="point.bucketStart" :disabled="!point.runCount || point[`${filters.percentile}Bytes`] == null">{{ point.bucketStart.slice(0,16) }} UTC · {{ point.runCount }} 轮</option>
-      </select>
+      <p>按最后采样归属，仅用于定位高值，不代表分位数对应样本或异常判定。<span v-if="runs.data.value?.dataSource" class="runs-source-note">数据源：{{ formatDataSource(runs.data.value.dataSource) }}</span></p></div>
+      <div class="runs-bucket-select">
+        <AppSelect
+          :model-value="String(route.query.bucketStart ?? '')"
+          :options="bucketOptions"
+          aria-label="运行时间桶"
+          size="sm"
+          @change="choose(String($event))"
+        />
+      </div>
     </header>
     <p v-if="warning" role="status">{{ warning }}</p>
     <p v-if="route.query.bucketStart !== undefined">仅列表按桶筛选 · {{ windowRange ? windowRange.from + ' 至 ' + windowRange.to : trendError ? '趋势不可用，请重试趋势' : '正在核对时间桶' }}
@@ -77,6 +93,7 @@ onBeforeUnmount(runs.cancel)
   </section>
 </template>
 <style scoped>
-td { white-space: normal; overflow-wrap: anywhere; max-width: 230px; }
-select { max-width:100%; min-width:0; padding: 7px; border: 1px solid #d5dfed; border-radius: 6px; }
+td { white-space: normal; overflow-wrap: break-word; max-width: 230px; }
+.runs-source-note { margin-left: 6px; color: var(--muted); }
+.runs-bucket-select { width: 220px; max-width: 100%; flex-shrink: 0; }
 </style>

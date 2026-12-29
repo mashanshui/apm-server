@@ -351,4 +351,21 @@ describe('AppLayout', () => {
     }
   })
 
+  it('提供键盘可见的跳到主内容链接且不渲染写死的静态服务状态绿点', () => {
+    mockedAppApi.list.mockResolvedValue(appFixtures)
+    /** 渲染完整壳层以核查无障碍跳转与底部元信息。 */
+    const wrapper = mount(AppLayout, {
+      props: { appId: 'mobile-apm' },
+      slots: { default: '<p>主区域内容</p>' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    const skipLink = wrapper.get('a.skip-link')
+    expect(skipLink.attributes('href')).toBe('#main-content')
+    expect(skipLink.text()).toBe('跳到主内容')
+    expect(wrapper.get('#main-content').attributes('tabindex')).toBe('-1')
+    expect(wrapper.find('.status-dot').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('服务运行正常')
+    expect(wrapper.get('.sidebar-footer').text()).toContain('桌面控制台')
+  })
+
 })

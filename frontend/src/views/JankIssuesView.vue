@@ -9,7 +9,7 @@ import StatCard from '../components/StatCard.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { useJankIssues } from '../composables/useJankIssues'
 import type { JankFilterForm, JankIssueSummary, JankTrendPoint } from '../types/jank'
-import { formatDateTime, formatNumber } from '../utils/format'
+import { formatDataSource, formatDateTime, formatNumber } from '../utils/format'
 import { bucketWindow, issueOrder, jankFiltersToQuery, parseJankFilters } from '../utils/jankQuery'
 
 const route = useRoute()
@@ -99,7 +99,7 @@ const overviewRange = computed(() =>
       </div>
       <div class="page-header-badges">
         <span v-if="query.overview.value" class="badge badge-success"
-          >数据源 · {{ query.overview.value.dataSource }}</span
+          >数据源 · {{ formatDataSource(query.overview.value.dataSource) }}</span
         ><span v-if="overviewRange" class="badge">{{ overviewRange }}</span>
       </div>
     </header>
@@ -221,15 +221,17 @@ const overviewRange = computed(() =>
   padding: 16px;
 }
 .pages input {
-  width: 80px;
-  padding: 8px;
+  width: 76px;
+  height: 36px;
+  padding: 0 10px;
+  padding: 0 8px;
 }
 .jank-stats-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .quantiles {
   grid-column: 1/-1;
-  color: #405678;
+  color: var(--muted-strong);
   font-variant-numeric: tabular-nums;
 }
 </style>

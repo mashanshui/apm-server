@@ -117,8 +117,8 @@ describe('SymbolVersionsView', () => {
     )
 
     await wrapper.get('#symbol-version-filter-version').setValue('1.1')
-    await wrapper.get('#symbol-version-filter-type').setValue('NATIVE_SO')
-    await wrapper.get('#symbol-version-filter-abi').setValue('arm64-v8a')
+    await wrapper.get('select[aria-label="符号类型筛选"]').setValue('NATIVE_SO')
+    await wrapper.get('select[aria-label="ABI 筛选"]').setValue('arm64-v8a')
     await wrapper.get('.symbol-filter-form').trigger('submit')
     await flushPromises()
     expect(mockedSymbolApi.listVersions).toHaveBeenLastCalledWith(

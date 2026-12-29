@@ -15,6 +15,15 @@ import type { AnrIssues, AnrOverview, AnrTrend, AnrSort, AnrPage } from '../type
 import CopyableValue from '../components/CopyableValue.vue'
 import TruncatedId from '../components/TruncatedId.vue'
 import AdvancedFilters from '../components/AdvancedFilters.vue'
+import AppSelect from '../components/AppSelect.vue'
+import TimeRangeBar from '../components/TimeRangeBar.vue'
+
+/** ANR 判定来源筛选项。 */
+const sourceOptions = [
+  { value: '', label: '全部来源' },
+  { value: 'message_timeout', label: '主线程消息超时' },
+  { value: 'process_error_state', label: '系统进程错误状态' },
+]
 
 /** 本页沿用原查询跨度及输入精度。 */
 const { readRange, rangeError } = useLocalRange(30, true)
@@ -55,6 +64,19 @@ const jumpError = ref('')
 /** 展示当前页附近最多五个页码。 */
 const numbers = computed(() => Array.from({ length: Math.min(5, pages.value) },
   (_, i) => Math.max(1, Math.min(page.value.page - 2, pages.value - 4)) + i))
+
+/** 点击快捷时间预设后直接提交查询窗口。 */
+function selectQuickRange(payload: { from: string; to: string }) {
+  rangeError.value = ''
+  void router.push({
+    name: route.name!,
+    params: { appId: appId.value },
+    query: {
+      ...anrFiltersToQuery({ ...draft, from: payload.from, to: payload.to }),
+      ...(listing.value ? { ...page.value, page: 1 } : {}),
+    },
+  })
+}
 
 /** 提交后回到首页。 */
 function applyFilters(event: Event) {
@@ -142,13 +164,13 @@ function share(count: number, total: number) {
         <div class="field"><label for="anr-from">开始时间（本地）</label><input id="anr-from" v-model="draft.from" type="datetime-local" step="0.001" required /></div>
         <div class="field"><label for="anr-to">结束时间（本地，不含）</label><input id="anr-to" v-model="draft.to" type="datetime-local" step="0.001" required /></div>
         <div class="field"><label for="anr-version">应用版本</label><input id="anr-version" maxlength="128" v-model="draft.appVersion" placeholder="例如 3.2.0" /></div>
-        <div class="field"><label for="anr-source">判定来源</label><select id="anr-source" v-model="draft.source"><option value="">全部来源</option><option value="message_timeout">主线程消息超时</option><option value="process_error_state">系统进程错误状态</option></select></div>
+        <div class="field"><label for="anr-source">判定来源</label><AppSelect id="anr-source" v-model="draft.source" :options="sourceOptions" aria-label="判定来源" size="sm" /></div>
       </div>
       <AdvancedFilters :applied="{ 系统: filters.osVersion, 机型: filters.deviceModel }">
         <div class="field"><label for="anr-os">Android 版本</label><input id="anr-os" v-model="draft.osVersion" maxlength="128" placeholder="全部版本" /></div>
         <div class="field"><label for="anr-model">机型</label><input id="anr-model" v-model="draft.deviceModel" maxlength="128" placeholder="全部机型" /></div>
       </AdvancedFilters>
-      <div class="filter-actions"><span class="subtitle">默认最近 24 小时，最长 30 天</span><button class="button button-primary" type="submit">应用筛选</button></div>
+      <div class="filter-actions"><TimeRangeBar :from="filters.from" :to="filters.to" @select="selectQuickRange" /><button class="button button-primary" type="submit">应用筛选</button></div>
       <p v-if="rangeError" class="notice notice-warning" role="alert">{{ rangeError }}</p>
     </form>
     <p v-if="expired" role="alert">登录状态已失效，请重新登录。</p>
@@ -201,8 +223,8 @@ function share(count: number, total: number) {
                 </div>
               </td>
               <td>{{ formatDateTime(row.lastSeenAt) }}</td>
-              <td>{{ row.eventCount }}（{{ share(row.eventCount, result.data.eventCount) }}）</td>
-              <td>{{ row.affectedDeviceCount }}（{{ share(row.affectedDeviceCount, result.data.deviceCount) }}）</td>
+              <td>{{ formatNumber(row.eventCount) }}（{{ share(row.eventCount, result.data.eventCount) }}）</td>
+              <td>{{ formatNumber(row.affectedDeviceCount) }}（{{ share(row.affectedDeviceCount, result.data.deviceCount) }}）</td>
             </tr></tbody>
           </table></div>
           <form v-if="listing" class="pagination-bar" @submit.prevent="go(jump)">
@@ -223,14 +245,14 @@ function share(count: number, total: number) {
 .anr-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .filter-grid { grid-template-columns: repeat(2, minmax(215px, 1.4fr)) repeat(2, minmax(125px, 1fr)); }
 .panel, .anr-stats { margin-bottom: 18px; }
-td:first-child { width: 46%; white-space: normal; overflow-wrap: anywhere; }
-.summary { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-code, small { font-size: 12px; color: #566780; }
+td:first-child { width: 46%; white-space: normal; overflow-wrap: break-word; }
+.summary { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: break-word; }
+code, small { font-size: 12px; color: var(--muted); }
 .anr-group-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; }
 .anr-group-version { flex-shrink: 0; white-space: nowrap; }
 .anr-build-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
 .fingerprint-row { margin-top: 5px; }
 .pagination-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.pagination-bar input { width: 65px; padding: 8px; border: 1px solid #ccd5df; border-radius: 6px; }
-[aria-current="page"] { background: #0e62d0; color: white; }
+.pagination-bar input { width: 65px; padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+[aria-current="page"] { background: var(--primary); color: #ffffff; border-color: var(--primary); }
 </style>

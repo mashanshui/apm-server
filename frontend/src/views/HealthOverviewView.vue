@@ -6,7 +6,9 @@ import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 
 import AppLayout from '../components/AppLayout.vue'
 import HealthTrend from '../components/HealthTrend.vue'
 import StatCard from '../components/StatCard.vue'
+import TimeRangeBar from '../components/TimeRangeBar.vue'
 import { errorMessage, requestJson } from '../api/http'
+import { formatNumber } from '../utils/format'
 
 /** 比例原始计数。 */
 interface Rate {
@@ -81,6 +83,21 @@ function trend(rate: Rate) { return rate.value === null ? null : +(rate.value * 
 function caption(rate: Rate) {
   return rate.status === 'no_data' ? '暂无数据' : rate.denominator ? rate.numerator + ' / ' + rate.denominator : '有效分母不足'
 }
+/** 应用总览按北京时间自然日提供的快捷预设。 */
+const healthPresets = [
+  { key: '1', label: '今天', hours: 24 },
+  { key: '7', label: '近 7 天', hours: 24 * 7 },
+  { key: '30', label: '近 30 天', hours: 24 * 30 },
+]
+/** 当前日期范围匹配的快捷预设键。 */
+const activePreset = computed<string | null>(() => {
+  const today = date(Date.now())
+  if (end.value !== today) return null
+  if (start.value === today) return '1'
+  if (start.value === date(Date.now() - 6 * day)) return '7'
+  if (start.value === date(Date.now() - 29 * day)) return '30'
+  return null
+})
 /** 刷新或提交筛选。 */
 function apply(span?: number) {
   if (span) { start.value = date(Date.now() - (span-1)*day); end.value = date(Date.now()) }
@@ -139,7 +156,12 @@ onBeforeUnmount(() => current?.abort())
       <RouterLink v-if="versionsEnabled" class="button" :to="{name:'versions',params:{appId},query:versionQuery}">版本对比</RouterLink>
     </header>
     <form class="panel controls" @submit.prevent="apply()">
-      <button v-for="n in [1,7,30]" :key="n" type="button" class="button" @click="apply(n)">{{ n === 1 ? '今天' : '近 '+n+' 天' }}</button>
+      <TimeRangeBar
+        :presets="healthPresets"
+        :active-preset="activePreset"
+        aria-label="应用总览快捷日期"
+        @select="apply(Number($event.key))"
+      />
       <input v-model="start" type="date" aria-label="开始日期" :min="date(Date.now()-29*day)" :max="date(Date.now())" required />
       至 <input v-model="end" type="date" aria-label="结束日期" :min="start" :max="date(Date.now())" required />
       <input v-model="version" aria-label="应用版本" placeholder="全部版本" maxlength="128" />
@@ -149,9 +171,16 @@ onBeforeUnmount(() => current?.abort())
     <template v-else-if="summary">
       <p v-if="!summary.activeDevices" class="panel notice">暂无前台观测。请检查 SDK 接入与采集授权，后台启动和未匹配异常仍单独计数。</p>
       <div class="cards">
-        <StatCard label="活跃设备" :value="summary.activeDevices.toLocaleString()" footnote="区间内至少一次进入前台" />
-        <StatCard label="主进程启动" :value="summary.starts.toLocaleString()" :footnote="summary.startedDevices.toLocaleString() + ' 台启动设备 · 含后台拉起'" />
-        <StatCard v-for="m in (['crash','anr'] as const)" :key="m" :label="modules[m]+' 设备率'" :value="percent(summary.metrics[m].deviceRate.value)" :footnote="caption(summary.metrics[m].deviceRate)+' · 有效活跃设备'" />
+        <StatCard label="活跃设备" :value="formatNumber(summary.activeDevices)" footnote="区间内至少一次进入前台" />
+        <StatCard label="主进程启动" :value="formatNumber(summary.starts)" :footnote="formatNumber(summary.startedDevices) + ' 台启动设备 · 含后台拉起'" />
+        <StatCard
+          v-for="m in (['crash','anr'] as const)"
+          :key="m"
+          :label="modules[m]+' 设备率'"
+          :value="percent(summary.metrics[m].deviceRate.value)"
+          :footnote="caption(summary.metrics[m].deviceRate)+' · 有效活跃设备'"
+          :tone="m === 'crash' ? 'danger' : 'warning'"
+        />
       </div>
       <div class="plots">
         <section class="panel"><h2>每日活跃与启动</h2>
@@ -171,7 +200,7 @@ onBeforeUnmount(() => current?.abort())
           <tbody><tr v-for="(label,m) in modules" :key="m"><td>{{label}}</td>
             <td :title="'关闭 '+summary.metrics[m].states.disabled+' · 未采样 '+summary.metrics[m].states.sampled_out+' · 初始化失败 '+summary.metrics[m].states.failed">{{summary.metrics[m].coverage.numerator.toLocaleString()}}</td>
             <td v-for="key in (['coverage','deviceRate','startRate'] as const)" :key="key">{{ percent(summary.metrics[m][key].value) }}<small>{{caption(summary.metrics[m][key])}}</small></td>
-            <td>{{summary.metrics[m].events}}</td><td>{{summary.metrics[m].unmatchedEvents}}</td></tr></tbody>
+            <td>{{ formatNumber(summary.metrics[m].events) }}</td><td>{{ formatNumber(summary.metrics[m].unmatchedEvents) }}</td></tr></tbody>
         </table>
         <p>仅统计同日同主进程观测后的异常，含随后转入后台的异常。跨日不重复计启动，临近午夜启动的观察时间较短。</p>
       </section>
@@ -185,16 +214,16 @@ onBeforeUnmount(() => current?.abort())
 <style scoped>
 .controls,.cards,.plots,.coverage,.notice{margin-bottom:16px}
 .controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 18px}
-.controls a{margin-left:14px;color:#0e62d0}
-.controls input{border:1px solid #d5dce6;border-radius:6px;padding:8px;width:148px;color:inherit}
+.controls a{margin-left:14px;color:var(--primary)}
+.controls input{height:36px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:0 10px;width:148px;color:inherit}
 .cards,.plots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .plots{grid-template-columns:repeat(2,minmax(0,1fr))}
 .plots section,.coverage,.notice{padding:18px;overflow:auto}
-.missing{height:232px;margin:0;display:grid;place-items:center;color:#61728a;font-size:14px}
+.missing{height:232px;margin:0;display:grid;place-items:center;color:var(--muted);font-size:14px}
 h2{font-size:16px;margin:0 0 10px}
-.coverage p,small,.notice{color:#53657a;font-size:13px}
+.coverage p,small,.notice{color:var(--muted-strong);font-size:13px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{padding:10px;text-align:right;border-bottom:1px solid #e3e9f0}
+td,th{padding:10px;text-align:right;border-bottom:1px solid var(--line)}
 td:first-child,th:first-child{text-align:left;font-weight:600}
 small{display:block;font-size:11px;margin-top:4px}
 @media(max-width:1150px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.plots{grid-template-columns:1fr}}

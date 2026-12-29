@@ -2,11 +2,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import AppSelect from '../components/AppSelect.vue'
 import ManagementList from '../components/ManagementList.vue'
 import { useAppStore } from '../stores/apps'
 import { useSessionStore } from '../stores/session'
 import { ApiError, errorMessage } from '../api/http'
 import { appMemberApi as api } from '../api/appMemberApi'
+import { APP_ROLE_LABELS, formatCalendarDateTime } from '../utils/format'
 import type { AppMember, MemberQuery } from '../types/appMember'
 import type { AppRole } from '../types/app'
 
@@ -20,11 +22,13 @@ const session = useSessionStore()
 const id = computed(() => String(route.params.appId))
 /** 应用切换后重新取得角色。 */
 const role = ref<AppRole>()
-/** 角色说明。 */
-const roles = { OWNER: '所有者', ADMIN: '管理员', DEVELOPER: '开发者', VIEWER: '查看者' }
+/** 角色说明，复用全站统一中文映射。 */
+const roles = APP_ROLE_LABELS
 /** 可分配角色。 */
 const allowed = computed<AppRole[]>(() => role.value === 'OWNER' ? ['OWNER', 'ADMIN', 'DEVELOPER', 'VIEWER']
   : role.value === 'ADMIN' ? ['DEVELOPER', 'VIEWER'] : [])
+/** 可分配角色下拉选项。 */
+const roleOptions = computed(() => allowed.value.map((key) => ({ value: key, label: roles[key] })))
 /** 精确邮箱草稿。 */
 const email = ref('')
 /** 新成员默认最小权限。 */
@@ -116,14 +120,11 @@ async function save(row?: AppMember, next?: AppRole) {
   }
 }
 
-/** 写入成功前保持原角色，失败无需回滚。 */
-function change(row: AppMember, event: Event) {
-  /** 当前下拉选项。 */
-  const select = event.target as HTMLSelectElement
+/** 切换成员角色并提交更新。 */
+function change(row: AppMember, next: string | number) {
   /** 待提交角色。 */
-  const next = select.value as AppRole
-  select.value = row.role
-  if (allowed.value.includes(next)) void save(row, next)
+  const targetRole = String(next) as AppRole
+  if (allowed.value.includes(targetRole)) void save(row, targetRole)
 }
 
 watch([id, () => session.user?.id], initialize, { immediate: true, flush: 'sync' })
@@ -145,9 +146,7 @@ onBeforeUnmount(() => scope?.abort())
     <template v-else-if="role">
       <form class="panel directory-add" v-if="allowed.length" @submit.prevent="save()">
         <div class="field"><input v-model="email" aria-label="成员邮箱" type="text" inputmode="email" pattern="\s*[^\s@]+@[^\s@]+\s*" required maxlength="320" placeholder="输入完整的登录邮箱" :disabled="saving" /></div>
-        <div class="field"><select v-model="assigned" aria-label="分配角色" :disabled="saving">
-          <option v-for="key in allowed" :key="key" :value="key">{{ roles[key] }}</option>
-        </select></div>
+        <div class="field directory-select-field"><AppSelect v-model="assigned" :options="roleOptions" aria-label="分配角色" :disabled="saving" /></div>
         <button class="button button-primary" :disabled="saving">添加成员</button>
         <span v-if="error && !removing" class="directory-error" role="alert">{{ error }}</span>
       </form>
@@ -159,13 +158,18 @@ onBeforeUnmount(() => scope?.abort())
               <td><strong>{{ row.displayName }}{{ row.userId === session.user?.id ? '（我）' : '' }}</strong><small>{{ row.email }}</small></td>
               <td><span class="directory-role">{{ roles[row.role] }}</span></td>
               <td><span class="directory-status" :class="{ off: row.status === 'DISABLED' }">{{ row.status === 'ACTIVE' ? '正常' : '已停用' }}</span></td>
-              <td>{{ new Date(row.joinedAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }) }}</td>
+              <td>{{ formatCalendarDateTime(row.joinedAt) }}</td>
               <td v-if="allowed.length">
                 <div v-if="editable(row)" class="directory-actions">
                   <div class="field">
-                    <select :value="row.role" :aria-label="'修改角色 ' + row.displayName" :disabled="saving" @change="change(row, $event)">
-                      <option v-for="key in allowed" :key="key" :value="key">{{ roles[key] }}</option>
-                    </select>
+                    <AppSelect
+                      :model-value="row.role"
+                      :options="roleOptions"
+                      :aria-label="'修改角色 ' + row.displayName"
+                      size="xs"
+                      :disabled="saving"
+                      @change="change(row, $event)"
+                    />
                   </div>
                   <button class="danger" :disabled="saving" @click="error = ''; removing = row">移除</button>
                 </div>

@@ -5,8 +5,15 @@ import { useLocalRange } from '../utils/localRange'
 import CopyableValue from '../components/CopyableValue.vue'
 import TruncatedId from '../components/TruncatedId.vue'
 import AppLayout from '../components/AppLayout.vue'
+import AppSelect from '../components/AppSelect.vue'
 import { ApiError, errorMessage, requestJson } from '../api/http'
 import { takeTarget } from '../api/userAnalysis'
+
+/** 筛选时间字段选项。 */
+const timeFieldOptions = [
+  { value: 'receivedAt', label: '接收时间' },
+  { value: 'occurredAt', label: '发生时间' },
+]
 
 /** 固定顺序也是默认选择的前六类。 */
 const labels = { app_start: '应用启动', java_crash: 'Java Crash', native_crash: 'Native Crash',
@@ -14,6 +21,18 @@ const labels = { app_start: '应用启动', java_crash: 'Java Crash', native_cra
 /** 已有事件详情路由。 */
 const links: Record<string, string> = { java_crash: 'crash-event-detail', native_crash: 'crash-event-detail',
   anr: 'anr-event-detail', jank: 'jank-event-detail', memory_leak: 'memory-leak-report-detail' }
+/** 九类监控事件对应的语义色标分类（用于时间线圆点与类型徽章）。 */
+const typeTones: Record<keyof typeof labels, 'danger' | 'warning' | 'memory' | 'info' | 'success'> = {
+  app_start: 'success',
+  java_crash: 'danger',
+  native_crash: 'danger',
+  anr: 'warning',
+  jank: 'warning',
+  memory_leak: 'memory',
+  memory_peak: 'memory',
+  fps: 'info',
+  suspension: 'info',
+}
 /** 单条查询摘要。 */
 interface Item {
   /** 事件标识。 */ eventId: string
@@ -247,13 +266,22 @@ onBeforeUnmount(() => active?.abort())
 
 <template>
   <AppLayout :app-id="appId">
-    <header class="page-header"><h1>用户分析</h1></header>
+    <header class="page-header">
+      <div>
+        <h1>用户分析</h1>
+        <p class="subtitle">按设备、启动会话或进程追踪跨监控模块的完整事件列表与发生时间线。</p>
+      </div>
+    </header>
     <form ref="queryForm" class="panel ua-form" @submit.prevent="load()">
       <label>开始时间（本地）<input v-model="form.from" type="datetime-local" step="0.001" required></label>
       <label>结束时间（本地，不含）<input v-model="form.to" type="datetime-local" step="0.001" required></label>
-      <label>筛选依据<select v-model="form.timeField"><option value="receivedAt">接收时间</option><option value="occurredAt">发生时间</option></select></label>
-      <details class="types"><summary>监控类型 · 已选 {{ form.types.length }}/9</summary>
-        <div><label v-for="(title,key) in labels" :key="key"><input type="checkbox" v-model="form.types" :value="key">{{ title }}</label></div>
+      <label>筛选依据<AppSelect v-model="form.timeField" :options="timeFieldOptions" aria-label="筛选依据" /></label>
+      <details class="types">
+        <summary>
+          <span>监控类型 · 已选 {{ form.types.length }}/9</span>
+          <svg class="types-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+        <div class="types-popover"><label v-for="(title,key) in labels" :key="key"><input type="checkbox" v-model="form.types" :value="key">{{ title }}</label></div>
       </details>
       <label class="device">设备 ID<input v-model.trim="form.deviceId" placeholder="请输入 64 位十六进制摘要" pattern="[0-9a-fA-F]{64}"></label>
       <label>启动 ID<input v-model.trim="form.sessionId" placeholder="精确匹配"></label>
@@ -273,8 +301,8 @@ onBeforeUnmount(() => active?.abort())
         <thead><tr><th>发生时间</th><th>接收时间</th><th>监控类型</th><th>事件摘要</th><th>应用版本</th><th>设备型号</th><th>操作</th></tr></thead>
         <tbody><tr v-for="row in rows" :key="row.type + row.eventId">
           <td>{{ local(row.occurredAt).replace('T',' ') }}</td><td>{{ local(row.receivedAt).replace('T',' ') }}</td>
-          <td>{{ labels[row.type] }}</td><td>{{ row.summary || '—' }}</td><td>{{ row.appVersion || '—' }}</td><td>{{ row.deviceModel || '—' }}</td>
-          <td><RouterLink v-if="links[row.type]" @click.capture="rememberQuery" :to="{ name: links[row.type], params: { appId, eventId: row.eventId } }">详情</RouterLink><span v-else>—</span></td>
+          <td><span class="event-type-chip" :class="`tone-${typeTones[row.type]}`">{{ labels[row.type] }}</span></td><td>{{ row.summary || '—' }}</td><td>{{ row.appVersion || '—' }}</td><td>{{ row.deviceModel || '—' }}</td>
+          <td><RouterLink v-if="links[row.type]" class="link-button" @click.capture="rememberQuery" :to="{ name: links[row.type], params: { appId, eventId: row.eventId } }">详情</RouterLink><span v-else>—</span></td>
         </tr></tbody>
       </table>
       <template v-if="timeline">
@@ -292,10 +320,11 @@ onBeforeUnmount(() => active?.abort())
               <CopyableValue button-only label="启动 ID" :value="events[0]?.sessionId" />
             </span>
           </summary>
-          <article v-for="row in events" :key="row.type + row.eventId">
-            <time>发生 {{ local(row.occurredAt).replace('T',' ') }}<small>接收 {{ local(row.receivedAt).replace('T',' ') }}</small></time><strong>{{ labels[row.type] }}</strong>
+          <article v-for="row in events" :key="row.type + row.eventId" :class="`timeline-item tone-${typeTones[row.type]}`">
+            <time>发生 {{ local(row.occurredAt).replace('T',' ') }}<small>接收 {{ local(row.receivedAt).replace('T',' ') }}</small></time>
+            <strong class="timeline-type"><span class="event-type-chip" :class="`tone-${typeTones[row.type]}`">{{ labels[row.type] }}</span></strong>
             <span class="timeline-summary">{{ row.summary || '—' }}<small class="timeline-process-row"><span class="run-summary-label">进程 </span><TruncatedId :value="row.processId" placeholder="未知" class="run-id" /><CopyableValue button-only label="进程 ID" :value="row.processId" /></small></span>
-            <RouterLink v-if="links[row.type]" @click.capture="rememberQuery" :to="{ name: links[row.type], params: { appId, eventId: row.eventId } }">详情</RouterLink>
+            <RouterLink v-if="links[row.type]" class="link-button" @click.capture="rememberQuery" :to="{ name: links[row.type], params: { appId, eventId: row.eventId } }">详情</RouterLink>
           </article>
         </details>
       </template>
@@ -311,31 +340,64 @@ onBeforeUnmount(() => active?.abort())
 .ua-form { display:grid; grid-template-columns:repeat(2,minmax(220px,1.2fr)) minmax(135px,.8fr) minmax(170px,1fr); gap:18px 16px; align-items:start; overflow:visible }
 .ua-form .device { grid-column:span 2 }
 .ua-form>label { display:grid; gap:8px; min-width:0; font-size:13px; font-weight:500 }
-.ua-form input:not([type=checkbox]),.ua-form select,.types summary { width:100%; min-width:0; height:38px; padding:8px; border:1px solid #dce3ed; border-radius:6px; background:#f7f9fc; font:14px system-ui; color:#22334d }
+.ua-form input:not([type=checkbox]),.types summary { width:100%; min-width:0; height:38px; padding:0 11px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background-color:var(--surface); font:13px/20px var(--font-sans); color:var(--text-strong); box-shadow:var(--shadow-xs) }
 summary { cursor:pointer }
-.types { padding-top:25px }
-.types>div { padding:12px 4px 0; display:grid; gap:10px; font-size:13px }
+.types { position:relative; padding-top:25px }
+.types summary { display:flex; align-items:center; justify-content:space-between; gap:8px; list-style:none; font-weight:500; transition:border-color 140ms ease, box-shadow 140ms ease }
+.types summary::-webkit-details-marker { display:none }
+.types summary:hover { border-color:#94a3b8 }
+.types[open] summary { border-color:var(--primary); box-shadow:0 0 0 3px var(--primary-ring) }
+.types-chevron { flex-shrink:0; color:var(--muted); transition:transform 150ms ease, color 140ms ease }
+.types[open] .types-chevron { transform:rotate(180deg); color:var(--primary) }
+.types-popover { position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:40; padding:6px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-md); display:grid; gap:2px; font-size:13px }
+.types-popover label { padding:6px 8px; border-radius:5px; cursor:pointer; transition:background-color 110ms ease }
+.types-popover label:hover { background:#f1f5f9 }
 .types label,footer,nav { display:flex; gap:10px; align-items:center }
 footer { grid-column:1/-1; justify-content:flex-end }
-nav { border-bottom:1px solid #e4e9f1; margin-bottom:16px; gap:24px }
-nav button { font-size:16px; cursor:pointer; color:#5a6980; background:none; border:0; border-bottom:3px solid transparent; padding:0 0 14px }
-nav button[aria-pressed=true] { color:#1559bf; border-color:currentColor; font-weight:600 }
+nav { border-bottom:1px solid var(--line); margin-bottom:16px; gap:24px }
+nav button { font-size:15px; cursor:pointer; color:var(--muted-strong); background:none; border:0; border-bottom:3px solid transparent; padding:0 0 12px }
+nav button[aria-pressed=true] { color:var(--primary); border-color:currentColor; font-weight:600 }
 .run-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; list-style-position: outside; }
 .run-summary-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(46%, 420px); }
 .run-summary-label, .run-summary-sep { flex-shrink: 0; white-space: nowrap; }
 .run-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
-.timeline-summary { min-width: 0; }
-.timeline-process-row { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; color: #64748b; }
+.timeline-summary { min-width: 0; overflow-wrap: break-word; }
+.timeline-process-row { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; color: var(--muted); }
 .timeline-process-row > .run-id { max-width: 320px; }
 .ua-results :is(table,time) { font-variant-numeric:tabular-nums; }
 .ua-results .subtitle { margin:6px 0; }
-table { width:100%; table-layout:fixed }
-td,th { overflow-wrap:anywhere; white-space:normal; text-align:left; padding:12px 8px }
-th:nth-child(4) { width:24% }
+table { width:100%; table-layout:fixed; border-collapse: collapse; }
+td,th { overflow-wrap:break-word; white-space:normal; text-align:left; padding:12px 8px; border-bottom: 1px solid var(--line); }
+th { background: var(--surface-soft); color: var(--muted-strong); font-size: 12px; font-weight: 600; }
+th:nth-child(4) { width:26% }
 th:last-child { width:64px }
-.run { padding:14px 0; border-bottom:1px solid #e4e9f1; overflow-wrap:anywhere; font-size:13px }
-article { display:grid; grid-template-columns:200px 120px minmax(0,1fr) 52px; gap:12px; margin-left:6px; padding:18px 16px; border-left:2px solid #dbe7fb; position:relative }
-article:before { content:''; width:10px; height:10px; border-radius:50%; background:#246ae0; position:absolute; left:-6px; top:22px }
-small { display:block; margin-top:6px; color:#64748b }
-.empty { text-align:center; padding:70px; color:#64748b }
+.run { padding:14px 0; border-bottom:1px solid var(--line); overflow-wrap:break-word; font-size:13px }
+article { display:grid; grid-template-columns:200px 128px minmax(0,1fr) 56px; gap:12px; align-items: start; margin-left:6px; padding:16px 16px; border-left:2px solid var(--line); position:relative }
+article:before { content:''; width:10px; height:10px; border-radius:50%; background:var(--primary); position:absolute; left:-6px; top:20px }
+article.tone-danger:before { background: var(--danger); }
+article.tone-warning:before { background: var(--warning); }
+article.tone-memory:before { background: #7c3aed; }
+article.tone-success:before { background: var(--success); }
+article.tone-info:before { background: var(--primary); }
+.timeline-type { font-weight: 600; }
+.event-type-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.event-type-chip.tone-danger { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.event-type-chip.tone-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
+.event-type-chip.tone-memory { border-color: #ddd6fe; background: #f5f3ff; color: #6d28d9; }
+.event-type-chip.tone-success { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.event-type-chip.tone-info { border-color: #c2dafb; background: var(--primary-soft); color: var(--primary); }
+small { display:block; margin-top:6px; color:var(--muted) }
+.empty { text-align:center; padding:70px; color:var(--muted) }
 </style>

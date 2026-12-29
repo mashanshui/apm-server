@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
 import { errorMessage } from '../api/http'
 import { useAppStore } from '../stores/apps'
-import type { App } from '../types/app'
+import { formatAppRole, formatCalendarDate } from '../utils/format'
 
 /** 路由器实例，用于进入应用工作区。 */
 const router = useRouter()
@@ -44,9 +44,9 @@ async function search() {
   await loadApps()
 }
 
-/** 将后端角色枚举格式化为展示标签。 */
-function roleLabel(role: App['role']) {
-  return { OWNER: 'Owner', ADMIN: 'Admin', DEVELOPER: 'Developer', VIEWER: 'Viewer' }[role]
+/** 将后端角色枚举格式化为统一中文展示标签。 */
+function roleLabel(role: string) {
+  return formatAppRole(role)
 }
 
 /** 进入应用总览，发布回退时可切回原 Crash 工作区。 */
@@ -153,7 +153,7 @@ function openApp(appId: string) {
             </td>
             <td><code class="app-id">{{ app.packageName }}</code></td>
             <td><span class="role-badge" :class="`role-${app.role.toLowerCase()}`">{{ roleLabel(app.role) }}</span></td>
-            <td class="muted-cell">{{ new Date(app.updatedAt).toLocaleDateString('zh-CN') }}</td>
+            <td class="muted-cell">{{ formatCalendarDate(app.updatedAt) }}</td>
             <td class="row-actions">
               <button class="link-button" type="button" @click="openApp(app.appId)">进入分析</button>
               <RouterLink class="link-button" :to="{ name: 'app-settings', params: { appId: app.appId } }">设置</RouterLink>

@@ -58,6 +58,12 @@ function reset() {
   selected.value = null
   search.value = ''
 }
+/** 按节点像素宽度平滑截断标签并补省略号，避免文字生硬断在半个单词处。 */
+function formatFlameLabel(label: string, width: number): string {
+  const maxChars = Math.max(3, Math.floor((width - 10) / 7.2))
+  if (label.length <= maxChars) return label
+  return `${label.slice(0, maxChars - 1)}…`
+}
 </script>
 
 <template>
@@ -106,7 +112,7 @@ function reset() {
             <title>{{ rect.label }} · 采样估算 {{ formatNanoseconds(rect.estimatedDurationNs) }}</title>
           </rect>
           <text v-if="rect.width >= 55" :x="rect.x + 5" :y="height - (rect.depth + 1) * rowHeight + 17">
-            {{ rect.label.slice(0, Math.floor(rect.width / 8) - 1) }}
+            {{ formatFlameLabel(rect.label, rect.width) }}
           </text>
         </g>
       </svg>
@@ -144,10 +150,10 @@ function reset() {
   height: auto;
 }
 .flame-selection {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .flame-node:focus rect {
-  stroke: #101e35;
+  stroke: var(--text-strong);
   stroke-width: 3;
 }
 </style>

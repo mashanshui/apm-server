@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import AppSelect from '../components/AppSelect.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import SymbolUploadDialog, { type SymbolUploadCompleted } from '../components/SymbolUploadDialog.vue'
 import { errorMessage } from '../api/http'
@@ -21,6 +22,17 @@ const authInvalidated = ref(false)
 const appId = computed(() => String(route.params.appId))
 const app = computed(() => apps.apps.find(item => item.appId === appId.value))
 const canEdit = computed(() => !authInvalidated.value && (app.value?.role === 'OWNER' || app.value?.role === 'ADMIN'))
+/** 符号类型筛选项。 */
+const symbolTypeOptions = [
+  { value: '', label: '全部类型' },
+  { value: 'MAPPING', label: '含 mapping' },
+  { value: 'NATIVE_SO', label: '含 SO' },
+]
+/** CPU 架构筛选项。 */
+const abiOptions = [
+  { value: '', label: '全部架构' },
+  ...SUPPORTED_ABIS.map((abi) => ({ value: abi, label: abi })),
+]
 
 /** 当前页版本汇总列表。 */
 const versions = ref<SymbolVersionSummary[]>([])
@@ -262,18 +274,11 @@ onBeforeUnmount(() => {
           </div>
           <div class="field">
             <label for="symbol-version-filter-type">符号类型</label>
-            <select id="symbol-version-filter-type" v-model="filterType" aria-label="符号类型筛选">
-              <option value="">全部类型</option>
-              <option value="MAPPING">含 mapping</option>
-              <option value="NATIVE_SO">含 SO</option>
-            </select>
+            <AppSelect id="symbol-version-filter-type" v-model="filterType" :options="symbolTypeOptions" aria-label="符号类型筛选" />
           </div>
           <div class="field">
             <label for="symbol-version-filter-abi">CPU 架构</label>
-            <select id="symbol-version-filter-abi" v-model="filterAbi" :disabled="filterType === 'MAPPING'" aria-label="ABI 筛选">
-              <option value="">全部架构</option>
-              <option v-for="abi in SUPPORTED_ABIS" :key="abi" :value="abi">{{ abi }}</option>
-            </select>
+            <AppSelect id="symbol-version-filter-abi" v-model="filterAbi" :options="abiOptions" :disabled="filterType === 'MAPPING'" aria-label="ABI 筛选" />
           </div>
           <div class="symbol-filter-actions">
             <button class="button" type="button" :disabled="loading" @click="resetFilters">重置</button>
@@ -374,7 +379,7 @@ onBeforeUnmount(() => {
 .symbol-filter-form .field { gap: 6px; min-width: 0; }
 .symbol-filter-form input, .symbol-filter-form select { min-width: 0; width: 100%; }
 .symbol-filter-actions { display: flex; align-items: center; gap: 8px; }
-.symbol-filter-actions .button { min-width: 68px; }
+.symbol-filter-actions .button { min-width: 68px; height: 38px; }
 .symbol-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px 14px; }
 .symbol-list-title { display: flex; gap: 12px; align-items: center; }
 .symbol-list-title h2 { margin: 0; font-size: 16px; }

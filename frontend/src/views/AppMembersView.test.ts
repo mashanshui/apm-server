@@ -68,7 +68,7 @@ it('管理员只能管理低层级角色，修改与移除均使用目标身份'
   await wrapper.get('td select').setValue('VIEWER')
   await flushPromises()
   expect(api.change).toHaveBeenCalledWith('first', '2', 'VIEWER', expect.any(AbortSignal))
-  await wrapper.get('td button').trigger('click')
+  await wrapper.get('td button.danger').trigger('click')
   expect(api.remove).not.toHaveBeenCalled()
   await wrapper.get('.button-danger').trigger('click')
   expect(api.remove).toHaveBeenCalledWith('first', '2', expect.any(AbortSignal))

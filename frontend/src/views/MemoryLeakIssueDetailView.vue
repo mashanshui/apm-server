@@ -332,8 +332,8 @@ onBeforeUnmount(clearAll)
       <StatusMessage v-if="trend.error.value" kind="error" :message="trend.error.value" @retry="loadTrend" /><StatusMessage v-else-if="trend.loading.value" kind="loading" message="正在加载趋势…" /><MemoryLeakTrendChart v-else-if="trendHasData && showTrend" :points="trend.data.value!.points" :metric="filters.trendMetric" /><StatusMessage v-else-if="!trendHasData" kind="empty" message="当前筛选范围没有趋势数据" />
     </section>
       </details>
-      <details v-if="issue?.path.length" open aria-label="完整引用链">
-        <summary>代表引用链 · 最近报告 {{ formatDateTime(issue?.lastOccurredAt) }}（本地）</summary>
+      <details v-if="issue?.path.length" :open="!(reports.data.value?.items.length)" aria-label="完整引用链">
+        <summary>代表引用链 · 最近报告 {{ formatDateTime(issue?.lastOccurredAt) }}（本地）<span v-if="reports.data.value?.items.length" class="rep-chain-hint">（下方已展示选中报告引用链，点击可展开对比）</span></summary>
         <MemoryLeakPathChain :path="issue.path" :package-name="packageName" />
       </details>
     </div>
@@ -388,20 +388,21 @@ onBeforeUnmount(clearAll)
 
 <style scoped>
 .issue-region { margin-top: 10px; }
-.issue-tools { display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:14px; padding:12px 16px; background:white; border:1px solid #dde5ef; border-radius:10px; }
+.issue-tools { display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:14px; padding:12px 16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-lg); }
 .issue-tools details { min-width:0; }
 .issue-tools details[open] { width:100%; }
-.issue-tools summary { font-size:12px; color:#164f91; cursor:pointer; }
+.issue-tools summary { font-size:12px; color:var(--primary-dark); cursor:pointer; }
+.rep-chain-hint { color: var(--muted); font-weight: 400; }
 .issue-tools summary + * { margin-top:12px; }
 .sample-title strong { flex-basis:100%; }
 .issue-stats .stat-card { padding:12px 16px; min-height:0; }
-.full-class-name { margin: 6px 0; color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
+.full-class-name { margin: 6px 0; color: var(--muted); overflow-wrap: break-word; font-size: 13px; }
 .issue-header-main { min-width: 0; flex: 1 1 auto; }
-.page-header h1 { overflow-wrap:anywhere; }
-.issue-signature { margin: 6px 0; color: #65758a; }
-.issue-root { color: #53677e; font-size: 13px; }
+.page-header h1 { overflow-wrap:break-word; }
+.issue-signature { margin: 6px 0; color: var(--muted); }
+.issue-root { color: var(--muted-strong); font-size: 13px; }
 .issue-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.issue-stat-text { margin-top: 12px; overflow-wrap: anywhere; font-size: 15px; color: #273b54; }
+.issue-stat-text { margin-top: 12px; overflow-wrap: break-word; font-size: 15px; color: var(--text-strong); }
 .report-row { cursor: pointer; }
 @media (max-width: 900px) { .issue-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .issue-stats { grid-template-columns: 1fr; } }
@@ -409,8 +410,8 @@ onBeforeUnmount(clearAll)
 .workspace.collapsed { grid-template-columns:minmax(0,1fr); }
 .samples { min-width:0; padding:14px; }
 .sample-scroll { max-height:68vh; overflow:auto; margin:12px 0; }
-.samples .report-row { width:100%; display:block; text-align:left; padding:12px; font-size:12px; line-height:1.7; overflow-wrap:anywhere; border:1px solid #e2e9f1; background:white; color:#465974; border-radius:8px; margin-bottom:7px; cursor:pointer; }
-.samples .report-row[aria-pressed=true] { border-color:#4987d5; background:#eef5ff; color:#154e96; }
+.samples .report-row { width:100%; display:block; text-align:left; padding:12px; font-size:12px; line-height:1.7; overflow-wrap:break-word; border:1px solid var(--line); background:var(--surface); color:var(--muted-strong); border-radius:var(--radius-md); margin-bottom:7px; cursor:pointer; }
+.samples .report-row[aria-pressed=true] { border-color:var(--primary); background:var(--primary-soft); color:var(--primary-dark); }
 .sample-title,.pagination-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; }
 .evidence { position:relative; padding:20px 18px 20px 32px; min-width:0; overflow-wrap:anywhere; }
 .evidence :deep(.report-toggle) { top:36px; }

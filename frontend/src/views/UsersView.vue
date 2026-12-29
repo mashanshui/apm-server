@@ -7,6 +7,7 @@ import { platformUserApi as api } from '../api/platformUserApi'
 import { errorMessage } from '../api/http'
 import { useSessionStore } from '../stores/session'
 import { randomPassword } from '../utils/randomPassword'
+import { formatCalendarDate } from '../utils/format'
 import type { PlatformUser } from '../types/platformUser'
 
 /** 当前网页身份。 */
@@ -146,7 +147,7 @@ onBeforeUnmount(close)
               <td><strong>{{ row.displayName }}</strong><small>{{ row.email }}</small></td>
               <td><span v-if="row.platformAdmin" class="directory-role">平台管理员</span><span v-else>普通用户</span></td>
               <td><span class="directory-status" :class="{ off: row.status === 'DISABLED' }">{{ row.status === 'ACTIVE' ? '正常' : '已停用' }}</span></td>
-              <td>{{ new Date(row.createdAt).toLocaleDateString('zh-CN') }}</td>
+              <td>{{ formatCalendarDate(row.createdAt) }}</td>
               <td><div class="directory-actions">
                 <button @click="open('rename', row)">编辑</button>
                 <button @click="open('reset', row)">重置密码</button>

@@ -9,7 +9,7 @@ import StatusMessage from '../components/StatusMessage.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { useCrashOverview } from '../composables/useCrashOverview'
 import type { CrashFilterForm } from '../types/crash'
-import { formatDateTime, metricValue, statusLabel, statusTone } from '../utils/format'
+import { formatDataSource, formatDateTime, metricValue, statusLabel, statusTone } from '../utils/format'
 import { filtersToQuery, parseFilters } from '../utils/query'
 
 /** 当前路由。 */
@@ -45,16 +45,8 @@ watch(() => route.fullPath, () => {
 const stats = computed(() => overview.value?.stats ?? null)
 /** 统计状态。 */
 const currentStatus = computed(() => stats.value?.status)
-/** 数据来源。 */
-const dataSourceLabel = computed(() => {
-  if (overview.value?.dataSource === 'clickhouse') {
-    return 'ClickHouse'
-  }
-  if (overview.value?.dataSource === 'memory') {
-    return '内存联调'
-  }
-  return overview.value?.dataSource ?? '未知'
-})
+/** 数据来源展示文案，复用全站统一映射。 */
+const dataSourceLabel = computed(() => formatDataSource(overview.value?.dataSource))
 /** 服务端时间范围。 */
 const overviewRange = computed(() => {
   if (!overview.value) {
@@ -70,6 +62,12 @@ function applyFilters(nextFilters: CrashFilterForm) {
     params: { appId: appId.value },
     query: filtersToQuery(nextFilters),
   })
+}
+
+/** 在趋势图头部切换按小时或按天分桶粒度。 */
+function changeInterval(interval: 'hour' | 'day') {
+  if (filters.value.interval === interval || loading.value) return
+  applyFilters({ ...filters.value, interval })
 }
 
 /** 显示统计状态。 */
@@ -91,9 +89,10 @@ function statusFootnote(): string {
       </div>
     </header>
 
-    <FilterBar :model-value="filters" :loading="loading" @submit="applyFilters" />
+    <FilterBar :model-value="filters" :loading="loading" hide-interval @submit="applyFilters" />
 
-    <div v-if="!error" class="stats-grid analysis-stats">
+    <StatusMessage v-if="error" kind="error" :message="error" @retry="loadSummary" />
+    <div v-else class="stats-grid analysis-stats">
       <StatCard
         label="启动会话"
         :value="metricValue(stats?.startedSessions, currentStatus, 'number')"
@@ -129,58 +128,93 @@ function statusFootnote(): string {
       />
     </div>
 
-    <div class="content-grid">
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>崩溃趋势</h2>
-            <p>按{{ filters.interval === 'hour' ? '小时' : '天' }}统计唯一崩溃事件</p>
-          </div>
-          <span v-if="trend" class="badge">{{ trend.points.length }} 个时间点</span>
-        </div>
-        <StatusMessage v-if="trendError" kind="error" :message="trendError" @retry="loadTrend" />
-        <div v-else-if="trendLoading" class="loading-state"><p>正在加载趋势…</p></div>
-        <TrendChart
-          v-else-if="trend && trend.points.length > 0"
-          :points="trend.points"
-          :interval="trend.interval"
-        />
-        <div v-else-if="!error" class="empty-state"><p>当前范围没有趋势数据</p></div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>统计状态</h2>
-            <p>服务端返回的统计口径说明</p>
-          </div>
-          <span v-if="stats" class="badge" :class="`badge-${statusTone(currentStatus)}`">{{ statusLabel(currentStatus) }}</span>
-        </div>
-        <div class="status-summary-body">
-          <StatusMessage v-if="error" kind="error" :message="error" @retry="loadSummary" />
-          <div v-else-if="summaryLoading" class="loading-state" style="min-height: 150px"><p>正在计算统计…</p></div>
-          <div v-else-if="currentStatus === 'no_data'" class="empty-state" style="min-height: 150px"><p>当前时间范围没有可用事件</p></div>
-          <template v-else>
-            <div v-if="currentStatus === 'denominator_insufficient'" class="notice" style="margin-bottom: 0">
-              当前范围缺少有效的 app_start 会话分母。计数仍然可用，但崩溃率和无崩溃会话率不可计算。
-            </div>
-            <div v-else class="status-summary-card">
-              <p>比例使用去重后的启动会话作为分母。</p>
-            </div>
-            <dl class="status-summary-list">
-              <div class="status-summary-row">
-                <dt>统计粒度</dt>
-                <dd>{{ filters.interval === 'hour' ? '按小时分桶' : '按天分桶' }}</dd>
-              </div>
-              <div class="status-summary-row">
-                <dt>数据源</dt>
-                <dd>{{ dataSourceLabel }}</dd>
-              </div>
-            </dl>
-          </template>
-        </div>
-      </section>
+    <div v-if="!error && currentStatus === 'denominator_insufficient'" class="notice notice-warning">
+      当前范围缺少有效的 app_start 会话分母。计数仍然可用，但崩溃率和无崩溃会话率不可计算。
     </div>
+
+    <section class="panel crash-trend-panel">
+      <div class="panel-header">
+        <div>
+          <h2>崩溃趋势</h2>
+          <p>按{{ filters.interval === 'hour' ? '小时' : '天' }}统计唯一崩溃事件 · 比例以去重后的启动会话为分母</p>
+        </div>
+        <div class="crash-trend-controls">
+          <span v-if="stats" class="badge" :class="`badge-${statusTone(currentStatus)}`">{{ statusLabel(currentStatus) }}</span>
+          <span v-if="trend" class="badge">{{ trend.points.length }} 个时间点</span>
+          <div class="interval-switch" role="group" aria-label="趋势粒度">
+            <button
+              type="button"
+              class="interval-btn"
+              :class="{ 'is-active': filters.interval === 'hour' }"
+              :aria-pressed="filters.interval === 'hour' ? 'true' : 'false'"
+              :disabled="loading"
+              @click="changeInterval('hour')"
+            >
+              按小时
+            </button>
+            <button
+              type="button"
+              class="interval-btn"
+              :class="{ 'is-active': filters.interval === 'day' }"
+              :aria-pressed="filters.interval === 'day' ? 'true' : 'false'"
+              :disabled="loading"
+              @click="changeInterval('day')"
+            >
+              按天
+            </button>
+          </div>
+        </div>
+      </div>
+      <StatusMessage v-if="trendError" kind="error" :message="trendError" @retry="loadTrend" />
+      <div v-else-if="trendLoading || summaryLoading" class="loading-state"><p>正在加载趋势…</p></div>
+      <TrendChart
+        v-else-if="trend && trend.points.length > 0"
+        :points="trend.points"
+        :interval="trend.interval"
+      />
+      <div v-else-if="!error" class="empty-state"><p>当前范围没有趋势数据</p></div>
+    </section>
     <CrashIssuePanel v-if="route.name === 'crash-overview' && route.query.from && route.query.to" :app-id="appId" :filters="filters" />
   </AppLayout>
 </template>
+
+<style scoped>
+.crash-trend-panel {
+  margin-bottom: 16px;
+}
+
+.crash-trend-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interval-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.interval-btn {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.interval-btn.is-active {
+  border-color: #c2dafb;
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+}
+</style>

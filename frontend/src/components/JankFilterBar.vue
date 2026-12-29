@@ -4,6 +4,23 @@ import { reactive, watch } from 'vue'
 import type { JankFilterForm } from '../types/jank'
 import { toDateTimeLocal } from '../utils/format'
 import AdvancedFilters from './AdvancedFilters.vue'
+import AppSelect from './AppSelect.vue'
+import TimeRangeBar from './TimeRangeBar.vue'
+
+/** 趋势粒度下拉选项。 */
+const intervalOptions = [
+  { value: 'hour', label: '按小时' },
+  { value: 'day', label: '按天' },
+]
+
+/** 卡顿问题快捷时间预设列表。 */
+const jankPresets = [
+  { key: '1h', label: '近 1 小时', hours: 1 },
+  { key: '6h', label: '近 6 小时', hours: 6 },
+  { key: '24h', label: '近 24 小时', hours: 24 },
+  { key: '7d', label: '近 7 天', hours: 24 * 7 },
+  { key: '30d', label: '近 30 天', hours: 24 * 30 },
+]
 
 /** 本页沿用原查询跨度及输入精度。 */
 const { readRange, rangeError } = useLocalRange()
@@ -38,14 +55,13 @@ function sync(next: JankFilterForm): void {
 
 watch(() => props.modelValue, sync, { deep: true, immediate: true })
 
-/** 快捷窗口固定在同一时刻。 */
-function quick(hours: number) {
-  // 截止时间。
-  const now = Date.now()
+/** 点击统一快捷时间条时固定同一时刻并立即提交。 */
+function selectQuickRange(payload: { from: string; to: string }) {
+  if (props.loading) return
   emit('submit', {
     ...props.modelValue,
-    from: new Date(now - hours * 3600000).toISOString(),
-    to: new Date(now).toISOString(),
+    from: payload.from,
+    to: payload.to,
   })
 }
 /** 未编辑时间时保留 URL 的秒及毫秒。 */
@@ -93,10 +109,7 @@ function submit(event: Event) {
       </div>
       <div v-if="overview" class="field">
         <label for="jank-interval">趋势粒度</label>
-        <select id="jank-interval" v-model="draft.interval">
-          <option value="hour">按小时</option>
-          <option value="day">按天</option>
-        </select>
+        <AppSelect id="jank-interval" v-model="draft.interval" :options="intervalOptions" aria-label="趋势粒度" size="sm" />
       </div>
     </div>
     <AdvancedFilters :applied="{ 渠道: modelValue.channel, 环境: modelValue.environment, 系统: modelValue.osVersion, 算法: modelValue.algorithmVersion, 指纹: showFingerprint && modelValue.fingerprint }">
@@ -123,9 +136,14 @@ function submit(event: Event) {
     </AdvancedFilters>
 
     <div class="filter-actions">
-      <button v-for="h in [1, 6, 24, 168, 720]" :key="h" type="button" class="link-button" @click="quick(h)">
-        近 {{ h > 24 ? h / 24 + ' 天' : h + ' 小时' }}
-      </button>
+      <TimeRangeBar
+        :from="modelValue.from"
+        :to="modelValue.to"
+        :presets="jankPresets"
+        :disabled="loading"
+        aria-label="卡顿快捷时间范围"
+        @select="selectQuickRange"
+      />
       <button class="button button-primary" type="submit" :disabled="loading">
         {{ loading ? '查询中…' : '应用筛选' }}
       </button>

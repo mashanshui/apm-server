@@ -15,6 +15,8 @@ const session = useSessionStore()
 const email = ref('')
 /** 密码输入值。 */
 const password = ref('')
+/** 密码明文显隐状态。 */
+const showPassword = ref(false)
 /** 表单级本地错误提示。 */
 const localError = ref<string | null>(null)
 /** 登录提交中的禁用与加载状态。 */
@@ -126,15 +128,36 @@ async function submit() {
             <div class="field-label-row">
               <label for="password">密码</label>
             </div>
-            <input
-              id="password"
-              v-model="password"
-              autocomplete="current-password"
-              type="password"
-              placeholder="请输入密码"
-              :disabled="submitted"
-              required
-            >
+            <div class="password-input-wrap">
+              <input
+                id="password"
+                v-model="password"
+                autocomplete="current-password"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="请输入密码"
+                :disabled="submitted"
+                required
+              >
+              <button
+                type="button"
+                class="password-toggle-btn"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-pressed="showPassword ? 'true' : 'false'"
+                :disabled="submitted"
+                @click="showPassword = !showPassword"
+              >
+                <svg v-if="showPassword" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a21.77 21.77 0 0 1-3.17 4.49" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
+                <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
           </div>
           <button class="button button-primary button-wide" type="submit" :disabled="submitted">
             <span v-if="submitted" class="button-spinner" aria-hidden="true"></span>
@@ -146,3 +169,45 @@ async function submit() {
     </section>
   </main>
 </template>
+
+<style scoped>
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap input {
+  padding-right: 40px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.password-toggle-btn:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--surface-soft);
+}
+
+.password-toggle-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.password-toggle-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+</style>

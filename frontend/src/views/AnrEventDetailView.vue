@@ -257,6 +257,13 @@ onBeforeUnmount(() => {
 
 <template>
   <AppLayout :app-id="appId">
+    <div class="breadcrumb">
+      <RouterLink :to="{ name: 'anr-list', params: { appId }, query: back.query }">ANR</RouterLink>
+      <span class="breadcrumb-separator">/</span>
+      <RouterLink :to="{ name: 'anr-issues', params: { appId }, query: back.query }">问题列表</RouterLink>
+      <span class="breadcrumb-separator">/</span>
+      <span>问题详情</span>
+    </div>
     <header class="page-header">
       <div><h1>ANR 问题详情</h1><p v-if="event" class="subtitle">{{ event.group.summary }} · {{ event.group.fingerprintVersion }}</p></div>
       <RouterLink v-if="versionBack" class="button" :to="versionBack">返回版本分析</RouterLink>
@@ -320,25 +327,25 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.page-header .subtitle { overflow-wrap: anywhere; }
+.page-header .subtitle { overflow-wrap: break-word; }
 .anr-workspace { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: 22px; align-items: start; }
 .collapsed { grid-template-columns: 0 minmax(0, 1fr); }
-.anr-rail { position: sticky; top: 12px; min-width: 0; height: max(360px, calc(100dvh - 180px)); }
+.anr-rail { position: sticky; top: 72px; min-width: 0; height: max(360px, calc(100dvh - 104px)); }
 .anr-rail .rail-toggle { left: 100%; }
 #anr-reports { height: 100%; display: flex; flex-direction: column; padding: 14px 10px; }
 #anr-reports h2 { font-size: 17px; margin: 2px 8px 12px; }
 .report-scroll { min-height: 0; overflow-y: auto; }
 .report { width: 100%; display: grid; gap: 4px; padding: 12px; text-align: left; cursor: pointer; font-size: 13px;
-  border: 0; border-top: 1px solid #edf0f5; background: white; color: #53667f; overflow-wrap: anywhere; }
-.report strong { font-size: 14px; color: #1e334e; }
+  border: 0; border-top: 1px solid var(--line); background: var(--surface); color: var(--muted-strong); overflow-wrap: break-word; }
+.report strong { font-size: 14px; color: var(--text-strong); }
 .report-id-line { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; }
 .report-id-label { flex-shrink: 0; white-space: nowrap; }
 .report-id-line > .truncated-id { flex: 0 1 auto; min-width: 0; font-size: 12px; }
 .report-device-id { font-size: 11px; }
 .event-id-label, .version-prefix { flex-shrink: 0; white-space: nowrap; }
-.report:hover { background: #f6f9fc; }
-.report[aria-pressed=true] { box-shadow: inset 3px 0 #0e62d0; background: #eaf3ff; color: #17549f; }
-.diagnosis { min-width: 0; overflow-wrap: anywhere; }
+.report:hover { background: var(--surface-soft); }
+.report[aria-pressed=true] { box-shadow: inset 3px 0 var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
+.diagnosis { min-width: 0; overflow-wrap: break-word; }
 .diagnosis > p { margin-bottom: 12px; }
 
 .anr-info { margin-top: 20px; }

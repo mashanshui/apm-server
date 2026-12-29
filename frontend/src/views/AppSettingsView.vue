@@ -9,6 +9,7 @@ import { useAppStore } from '../stores/apps'
 import { appApi } from '../api/appApi'
 import AnalysisAdminPanel from '../components/AnalysisAdminPanel.vue'
 import QueryTokenPanel from '../components/QueryTokenPanel.vue'
+import { formatAppRole, formatCalendarDateTime } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -176,7 +177,7 @@ async function save() {
 <template>
   <AppLayout :app-id="appId">
     <div class="breadcrumb"><RouterLink :to="{ name: 'apps' }">我的应用</RouterLink><span class="breadcrumb-separator">/</span><span>{{ app?.name || appId }}</span><span class="breadcrumb-separator">/</span><span>应用设置</span></div>
-    <header class="page-header page-header-roomy"><div><h1>应用设置</h1><p class="subtitle">维护应用的基础信息与当前访问角色。</p></div><RouterLink class="button button-primary" :to="{ name: 'crash-overview', params: { appId } }">进入崩溃概述</RouterLink></header>
+    <header class="page-header page-header-roomy"><div><h1>应用设置</h1><p class="subtitle">维护应用的基础信息与当前访问角色。</p></div><RouterLink class="button" :to="{ name: 'health-overview', params: { appId } }">应用总览</RouterLink></header>
 
     <div v-if="loading" class="panel loading-state page-state"><p>正在加载应用设置…</p></div>
     <div v-else-if="error && !app" class="panel error-state page-state"><div><p>{{ error }}</p><button class="button" type="button" @click="router.go(0)">重试</button></div></div>
@@ -186,10 +187,10 @@ async function save() {
       <div v-if="error" class="form-alert" role="alert">{{ error }}</div>
       <div class="settings-layout">
         <form class="panel settings-form" @submit.prevent="save">
-          <div class="panel-header form-panel-header"><div><h2>基本信息</h2><p>这些信息会显示在应用工作区中。</p></div><span class="role-badge" :class="`role-${app.role.toLowerCase()}`">{{ app.role }}</span></div>
+          <div class="panel-header form-panel-header"><div><h2>基本信息</h2><p>这些信息会显示在应用工作区中。</p></div><span class="role-badge" :class="`role-${app.role.toLowerCase()}`">{{ formatAppRole(app.role) }}</span></div>
           <div class="settings-form-body"><div class="field"><label for="settings-name">应用名称</label><input id="settings-name" v-model="name" maxlength="100" :disabled="!canEdit"><p v-if="fieldError" class="field-error">{{ fieldError }}</p></div><div class="field"><label for="settings-description">应用描述</label><textarea id="settings-description" v-model="description" maxlength="500" rows="5" :disabled="!canEdit"></textarea></div><div class="form-actions"><span v-if="!canEdit" class="readonly-note">当前角色只能查看应用设置</span><span v-else-if="dirty" class="unsaved-note">有未保存修改</span><button v-if="canEdit" class="button button-primary" type="submit" :disabled="saving || !dirty">{{ saving ? '保存中…' : '保存修改' }}</button></div></div>
         </form>
-        <aside class="panel settings-meta"><div class="panel-header form-panel-header"><div><h2>应用详情</h2><p>只读身份信息</p></div></div><dl class="settings-meta-list"><div><dt>应用标识</dt><dd class="id-inline-row settings-id-dd"><TruncatedId :value="app.appId" /><CopyableValue button-only label="应用标识" :value="app.appId" /></dd></div><div><dt>应用包名</dt><dd><code>{{ app.packageName }}</code></dd></div><div><dt>当前角色</dt><dd>{{ app.role }}</dd></div><div><dt>创建时间</dt><dd>{{ new Date(app.createdAt).toLocaleString('zh-CN') }}</dd></div><div><dt>最近更新</dt><dd>{{ new Date(app.updatedAt).toLocaleString('zh-CN') }}</dd></div></dl><div v-if="canViewCredential" class="credential-panel"><h3>应用上报 Key</h3><p class="readonly-note">此 Key 永久有效并与应用包名绑定，请勿写入日志或提交到仓库。</p><div v-if="appKey" class="credential-value"><code>{{ keyVisible ? appKey : '••••••••••••••••••••••••' }}</code></div><div class="form-actions"><button class="button" type="button" :disabled="credentialLoading" @click="toggleCredential">{{ credentialLoading ? '正在读取…' : appKey && keyVisible ? '隐藏 Key' : '查看 Key' }}</button><CopyableValue v-if="appKey && keyVisible" button-only show-label variant="primary" label="Key" button-text="复制 Key" :value="appKey" :show-fallback="false" @copied="handleKeyCopied" @failed="handleKeyCopyFailed" /></div><p v-if="copied" class="notice notice-success" role="status">Key 已复制。</p><p v-if="credentialError" class="field-error" role="alert">{{ credentialError }}</p></div></aside>
+        <aside class="panel settings-meta"><div class="panel-header form-panel-header"><div><h2>应用详情</h2><p>只读身份信息</p></div></div><dl class="settings-meta-list"><div><dt>应用标识</dt><dd class="id-inline-row settings-id-dd"><TruncatedId :value="app.appId" /><CopyableValue button-only label="应用标识" :value="app.appId" /></dd></div><div><dt>应用包名</dt><dd><code>{{ app.packageName }}</code></dd></div><div><dt>当前角色</dt><dd>{{ formatAppRole(app.role) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatCalendarDateTime(app.createdAt) }}</dd></div><div><dt>最近更新</dt><dd>{{ formatCalendarDateTime(app.updatedAt) }}</dd></div></dl><div v-if="canViewCredential" class="credential-panel"><h3>应用上报 Key</h3><p class="readonly-note">此 Key 永久有效并与应用包名绑定，请勿写入日志或提交到仓库。</p><div v-if="appKey" class="credential-value"><code>{{ keyVisible ? appKey : '••••••••••••••••••••••••' }}</code></div><div class="form-actions"><button class="button" type="button" :disabled="credentialLoading" @click="toggleCredential">{{ credentialLoading ? '正在读取…' : appKey && keyVisible ? '隐藏 Key' : '查看 Key' }}</button><CopyableValue v-if="appKey && keyVisible" button-only show-label variant="primary" label="Key" button-text="复制 Key" :value="appKey" :show-fallback="false" @copied="handleKeyCopied" @failed="handleKeyCopyFailed" /></div><p v-if="copied" class="notice notice-success" role="status">Key 已复制。</p><p v-if="credentialError" class="field-error" role="alert">{{ credentialError }}</p></div></aside>
       </div>
       <AnalysisAdminPanel v-if="canEdit && app.appId === appId" :app-id="appId" :can-manage="canEdit" />
       <QueryTokenPanel v-if="canEdit" :app-id="appId" :can-manage="canEdit" />

@@ -6,6 +6,7 @@ import type { MemoryLeakFilterForm } from '../types/memoryLeak'
 import { toDateTimeLocal } from '../utils/format'
 import { normalizeMemoryLeakFilters } from '../utils/memoryLeakQuery'
 import AdvancedFilters from './AdvancedFilters.vue'
+import TimeRangeBar from './TimeRangeBar.vue'
 
 /** 本页沿用原查询跨度及输入精度。 */
 const { readRange, rangeError } = useLocalRange()
@@ -25,6 +26,24 @@ watch(() => props.modelValue, (next) => {
   rangeError.value = ''
   Object.assign(draft, next, { from: toDateTimeLocal(next.from), to: toDateTimeLocal(next.to) })
 }, { deep: true, immediate: true })
+
+/** 点击快捷时间预设后同步草稿并立即提交筛选，页码重置为第 1 页。 */
+function selectQuickRange(payload: { key: string; from: string; to: string }) {
+  if (props.loading) return
+  rangeError.value = ''
+  draft.from = toDateTimeLocal(payload.from)
+  draft.to = toDateTimeLocal(payload.to)
+  console.info('[内存泄漏筛选] 切换快捷时间范围', { key: payload.key, from: payload.from, to: payload.to })
+  emit('submit', normalizeMemoryLeakFilters({
+    ...draft,
+    from: payload.from,
+    to: payload.to,
+    appVersion: cleanDimension(draft.appVersion), deviceModel: cleanDimension(draft.deviceModel), processName: cleanDimension(draft.processName),
+    scene: draft.scene.trim(), manufacturer: draft.manufacturer.trim(), sdkInt: draft.sdkInt.trim(),
+    dumpReason: draft.dumpReason.trim(), anonymousDeviceId: draft.anonymousDeviceId.trim(),
+    signature: draft.signature.trim(), keyword: draft.keyword.trim(), page: 1,
+  }))
+}
 
 /** 校验本地时间后再提交领域筛选。 */
 function submit(event: Event) {
@@ -62,7 +81,7 @@ function submit(event: Event) {
     </AdvancedFilters>
 
     <div class="filter-actions">
-      <span class="subtitle">{{ description }}</span>
+      <TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" />
       <button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button>
     </div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>

@@ -8,6 +8,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { JankTrendPoint } from '../types/jank'
 import { buildAxisTooltip, buildCategoryXAxis, buildValueYAxis } from '../utils/chartTheme'
 import { formatDateTime } from '../utils/format'
+import AppSelect from './AppSelect.vue'
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -42,14 +43,17 @@ const readings = computed(() => {
     ? [formatDateTime(point.bucketStart) + ' 本地 · P50 / P90 / P99（ms） '
       + fields.map(key => point.stats.exactMessageDuration[key] ?? '—').join(' / ')] : [])
 })
+/** 键盘下钻时间桶选项。 */
+const choiceOptions = computed(() => [
+  { value: '', label: '选择时间桶查看问题' },
+  ...choices.value.map((point, index) => ({ value: String(index), label: formatDateTime(point.bucketStart) })),
+])
 /** 键盘明确选择后才下钻。 */
-function drill(event: Event) {
-  /** 保留原始桶对象，交给父页面求交集。 */
-  const select = event.target as HTMLSelectElement
+function drill(value: string | number) {
+  const raw = String(value)
   /** 仅选择列表内的有效桶。 */
-  const point = choices.value[Number(select.value)]
-  if (select.value && point) emit('drill', point)
-  select.value = ''
+  const point = choices.value[Number(raw)]
+  if (raw && point) emit('drill', point)
 }
 /** 各序列独立放大孤立点。 */
 function style(values: (number | null)[]) {
@@ -137,13 +141,21 @@ onBeforeUnmount(() => {
   >
     {{ m }}
   </button>
-  <select v-if="choices.length" aria-label="下钻卡顿时间桶" @change="drill">
-    <option value="">选择时间桶查看问题</option>
-    <option v-for="(point, index) in choices" :key="point.bucketStart" :value="index">{{ formatDateTime(point.bucketStart) }}</option>
-  </select>
+  <span v-if="choices.length" class="jank-drill-select">
+    <AppSelect model-value="" :options="choiceOptions" aria-label="下钻卡顿时间桶" size="md" @change="drill" />
+  </span>
   <p v-else class="empty-state">当前范围没有有效观测</p>
   <p v-for="line in readings" :key="line" class="trend-reading">{{ line }}</p>
   <div v-show="choices.length" class="chart-wrap">
     <div ref="element" class="chart" role="img" aria-label="卡顿事件与受影响设备趋势图" />
   </div>
 </template>
+
+<style scoped>
+.jank-drill-select {
+  display: inline-flex;
+  min-width: 196px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+</style>

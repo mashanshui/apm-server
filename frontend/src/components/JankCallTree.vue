@@ -167,13 +167,14 @@ function collapse() {
   align-items: center;
   gap: 10px;
   padding: 10px 0;
-  border-bottom: 1px solid #e4ebf5;
+  border-bottom: 1px solid var(--line);
 }
 .tools {
   flex-wrap: wrap;
 }
-.tools input {
-  padding: 7px;
+.tools input:not([type="checkbox"]) {
+  height: 34px;
+  padding: 0 10px;
 }
 .method {
   flex: 1;
@@ -181,8 +182,8 @@ function collapse() {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font: 13px monospace;
-  color: #42546c;
+  font: 13px var(--font-mono);
+  color: var(--text);
   background: none;
   border: 0;
   text-align: left;
@@ -190,17 +191,18 @@ function collapse() {
 }
 .branch { min-width: 660px; }
 .business {
-  color: #08795f;
-  font-weight: bold;
+  color: var(--success);
+  font-weight: 700;
 }
 .cost {
   font-size: 12px;
   width: 150px;
+  font-variant-numeric: tabular-nums;
 }
 .cost i {
   height: 4px;
   display: block;
-  background: #367bea;
+  background: var(--primary);
   border-radius: 2px;
   margin-top: 4px;
 }

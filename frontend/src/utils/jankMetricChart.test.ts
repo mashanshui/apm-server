@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricTrendPoint } from '../types/jank'
-import { buildMetricChartData, suspensionDate } from './jankMetricChart'
+import { buildMetricChartData, pickPrimaryAlgorithm, suspensionDate } from './jankMetricChart'
 
 function fpsPoint(bucketStart: string, version: string, average: number | null): MetricTrendPoint {
   return {
@@ -32,4 +32,16 @@ it.each([31, 32])('展示 %i 日双算法末日，不将缺失值填零', days =
   expect(chart.series.filter(s => s.name.includes('平均值')).map(s => s.data.at(-1))).toEqual([days - 1, days - 1])
   expect(suspensionDate(chart.buckets[26])).toBe('2026-08-27 UTC')
   expect(buildMetricChartData('suspension_rate', points.slice(1)).series[0].data[0]).toBeNull()
+})
+
+it('多算法并存时优先选择 frame-metrics-v1，否则取首个可用算法', () => {
+  expect(pickPrimaryAlgorithm([
+    fpsPoint('2026-08-15T10:00:00Z', 'suspension-v1', 1),
+    fpsPoint('2026-08-15T10:00:00Z', 'frame-metrics-v1', 2),
+  ])).toBe('frame-metrics-v1')
+  expect(pickPrimaryAlgorithm([
+    fpsPoint('2026-08-15T10:00:00Z', 'custom-v2', 1),
+    fpsPoint('2026-08-15T10:00:00Z', 'alpha-v1', 2),
+  ])).toBe('alpha-v1')
+  expect(pickPrimaryAlgorithm([])).toBeNull()
 })

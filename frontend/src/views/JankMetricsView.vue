@@ -9,6 +9,7 @@ import JankMetricTrendChart from '../components/JankMetricTrendChart.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { useJankMetrics } from '../composables/useJankMetrics'
 import type { JankMetricFilterForm } from '../types/jank'
+import { formatDataSource, formatMetricDimension } from '../utils/format'
 import {
   metricIssueQuery,
   jankMetricFiltersToQuery,
@@ -86,7 +87,7 @@ function statusMessage(status: string | undefined): string {
         </p>
       </div>
       <span v-if="query.summary.value" class="badge badge-success"
-        >数据源 · {{ query.summary.value.dataSource }}</span
+        >数据源 · {{ formatDataSource(query.summary.value.dataSource) }}</span
       >
     </header>
 
@@ -152,7 +153,7 @@ function statusMessage(status: string | undefined): string {
     <section class="panel jank-region">
       <div class="panel-header">
         <div>
-          <h2>多维分析 · {{ filters.dimension }}</h2>
+          <h2>多维分析 · {{ formatMetricDimension(filters.dimension) }}</h2>
           <p>
             {{ filters.metric === 'fps' ? '总记录与有效 FPS 记录分别统计' : '原始区间数与有效设备日记录分别统计' }}
           </p>

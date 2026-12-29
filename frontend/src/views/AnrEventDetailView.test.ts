@@ -109,6 +109,7 @@ describe('ANR 详情', () => {
     } } })
     await flushPromises()
     expect(issueTrackingApi.get).toHaveBeenCalledWith(expect.objectContaining({ fingerprint }), expect.any(AbortSignal))
+    await wrapper.get('.tracking .tracking-toggle-btn').trigger('click')
     await wrapper.get('.tracking textarea').setValue('保留草稿')
     Reflect.set(route.params, 'fingerprint', fingerprint)
     route.params.eventId = 'event-2'

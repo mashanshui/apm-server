@@ -50,8 +50,8 @@ const backTarget = computed(() => sourceSignature.value
   : fromReportList.value
   ? { name: 'memory-leak-reports', params: { appId: appId.value }, query: returnQuery.value }
   : { name: 'memory-leaks', params: { appId: appId.value }, query: returnQuery.value })
-/** 返回入口的页面名称。 */
-const backLabel = computed(() => sourceSignature.value ? '问题详情' : fromReportList.value ? '内存报告列表' : '问题列表')
+/** 返回入口的页面名称，按真实来源区分问题详情、全部报告或泄漏问题。 */
+const backLabel = computed(() => sourceSignature.value ? '问题详情' : fromReportList.value ? '全部报告' : '泄漏问题')
 
 /** 加载单份报告并记录结果，不输出报告正文。 */
 async function load(): Promise<void> {

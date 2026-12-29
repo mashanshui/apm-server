@@ -158,13 +158,21 @@ onBeforeUnmount(() => {
 
 <template>
   <AppLayout :app-id="appId">
+    <div class="breadcrumb">
+      <span>卡顿</span>
+      <span class="breadcrumb-separator">/</span>
+      <RouterLink :to="back" replace>{{ back.name === 'jank-overview' ? '概述' : '问题列表' }}</RouterLink>
+      <span class="breadcrumb-separator">/</span>
+      <span>卡顿详情</span>
+    </div>
     <header class="page-header">
       <div>
-        <AnalysisReturn :app-id="appId">
-          <RouterLink :to="back" replace>← 返回{{ back.name === 'jank-overview' ? '概述' : '问题列表' }}</RouterLink>
-        </AnalysisReturn>
         <h1>卡顿详情</h1>
+        <p v-if="event" class="subtitle">{{ event.scene || '未标注场景' }} · {{ formatDateTime(event.occurredAt) }}</p>
       </div>
+      <AnalysisReturn :app-id="appId">
+        <RouterLink class="button" :to="back" replace>返回{{ back.name === 'jank-overview' ? '概述' : '问题列表' }}</RouterLink>
+      </AnalysisReturn>
     </header>
     <div class="reports">
       <aside id="jank-reports" v-show="!collapsed" class="panel">
@@ -351,7 +359,7 @@ onBeforeUnmount(() => {
 aside,
 article {
   overflow: auto;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 aside {
   flex: 0 0 300px;
@@ -366,12 +374,12 @@ article {
   gap: 2px;
   width: 100%;
   border: 0;
-  border-bottom: 1px solid #dee6ef;
+  border-bottom: 1px solid var(--line);
   padding: 14px 10px;
   line-height: 1.65;
-  background: white;
+  background: var(--surface);
   text-align: left;
-  color: #40516a;
+  color: var(--muted-strong);
   cursor: pointer;
 }
 .report-meta {
@@ -402,8 +410,8 @@ article {
 }
 .report:hover,
 .report[aria-pressed='true'] {
-  background: #eaf3ff;
-  box-shadow: inset 3px 0 #1465cd;
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
 }
 .summary {
   padding: 18px;
@@ -411,7 +419,7 @@ article {
   margin-bottom: 14px;
 }
 .summary b {
-  color: #b44226;
+  color: var(--danger);
   font-size: 19px;
 }
 .link-button {

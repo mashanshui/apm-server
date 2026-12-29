@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import AppSelect from './AppSelect.vue'
 import CopyableValue from './CopyableValue.vue'
 import { queryTokenApi } from '../api/queryTokenApi'
 import { ApiError, errorMessage, isAbortError } from '../api/http'
 import type { QueryTokenCreated, QueryTokenMetadata } from '../types/queryToken'
+import { formatCalendarDateTime, formatTokenStatus } from '../utils/format'
 
 /** 面板只在应用管理员页面挂载，服务端仍独立验证角色。 */
 const props = defineProps<{ appId: string; canManage: boolean }>()
@@ -21,6 +23,12 @@ const listError = ref<string | null>(null)
 const name = ref('')
 /** 用户选择的合法有效期。 */
 const expiresInDays = ref<30 | 90 | 365>(90)
+/** Token 有效期选项列表。 */
+const expiryOptions = [
+  { value: 30, label: '30 天' },
+  { value: 90, label: '90 天' },
+  { value: 365, label: '365 天' },
+]
 /** 创建请求状态。 */
 const creating = ref(false)
 /** 创建错误和结果不确定提示。 */
@@ -188,7 +196,13 @@ async function revoke(tokenId: string) {
 }
 
 /** 展示服务端绝对时间，不改变到期判断。 */
-function displayTime(value: string) { return new Date(value).toLocaleString('zh-CN') }
+function displayTime(value: string) { return formatCalendarDateTime(value) }
+/** 根据 Token 状态返回对应语义徽章样式类。 */
+function tokenStatusClass(status: string): string {
+  if (status === 'ACTIVE') return 'badge-success'
+  if (status === 'EXPIRED') return 'badge-warning'
+  return ''
+}
 </script>
 
 <template>
@@ -196,8 +210,8 @@ function displayTime(value: string) { return new Date(value).toLocaleString('zh-
     <div class="panel-header form-panel-header"><div><h2>应用查询 Token</h2><p>供 MCP 和其他 Agent 查询当前应用；只读，完整值仅创建时展示。</p></div></div>
     <form class="query-token-create" @submit.prevent="create">
       <div class="field"><label for="query-token-name">名称</label><input id="query-token-name" v-model="name" maxlength="100" autocomplete="off" placeholder="例如：值班分析" :disabled="creating"></div>
-      <div class="field"><label for="query-token-expiry">有效期</label><select id="query-token-expiry" v-model.number="expiresInDays" :disabled="creating"><option :value="30">30 天</option><option :value="90">90 天</option><option :value="365">365 天</option></select></div>
-      <button class="button button-primary" type="submit" :disabled="creating">{{ creating ? '创建中…' : '创建 Token' }}</button>
+      <div class="field"><label for="query-token-expiry">有效期</label><AppSelect id="query-token-expiry" :model-value="expiresInDays" :options="expiryOptions" aria-label="有效期" :disabled="creating" @update:model-value="expiresInDays = Number($event) as 30 | 90 | 365" /></div>
+      <button class="button" type="submit" :disabled="creating">{{ creating ? '创建中…' : '创建 Token' }}</button>
     </form>
     <p v-if="createError" class="field-error query-token-message" role="alert">{{ createError }}</p>
     <div v-if="created" class="query-token-result" role="status">
@@ -211,7 +225,7 @@ function displayTime(value: string) { return new Date(value).toLocaleString('zh-
       <p v-if="loading">正在加载 Token…</p>
       <p v-if="listError" class="field-error" role="alert">{{ listError }}</p>
       <p v-if="!loading && !listError && items.length === 0">暂无查询 Token。</p>
-      <div v-if="items.length" class="table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>前缀</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody><tr v-for="item in items" :key="item.id"><td>{{ item.name }}</td><td><code>{{ item.displayPrefix }}…</code></td><td>{{ item.status }}</td><td>{{ displayTime(item.expiresAt) }}</td><td><button v-if="item.status === 'ACTIVE' && confirmId !== item.id" class="button" type="button" @click="confirmId = item.id">撤销</button><span v-else-if="confirmId === item.id" class="query-token-actions"><button class="button" type="button" :disabled="revokingId === item.id" @click="revoke(item.id)">确认撤销</button><button class="button" type="button" :disabled="revokingId === item.id" @click="confirmId = null">取消</button></span></td></tr></tbody></table></div>
+      <div v-if="items.length" class="table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>前缀</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody><tr v-for="item in items" :key="item.id"><td>{{ item.name }}</td><td><code>{{ item.displayPrefix }}…</code></td><td><span class="badge" :class="tokenStatusClass(item.status)">{{ formatTokenStatus(item.status) }}</span></td><td>{{ displayTime(item.expiresAt) }}</td><td><button v-if="item.status === 'ACTIVE' && confirmId !== item.id" class="button" type="button" @click="confirmId = item.id">撤销</button><span v-else-if="confirmId === item.id" class="query-token-actions"><button class="button" type="button" :disabled="revokingId === item.id" @click="revoke(item.id)">确认撤销</button><button class="button" type="button" :disabled="revokingId === item.id" @click="confirmId = null">取消</button></span></td></tr></tbody></table></div>
       <p v-if="revokeError" class="field-error" role="alert">{{ revokeError }}</p>
       <div v-if="totalPages > 1" class="query-token-pagination"><button class="button" type="button" :disabled="loading || page <= 0" @click="loadList(page - 1)">上一页</button><span>第 {{ page + 1 }} / {{ totalPages }} 页</span><button class="button" type="button" :disabled="loading || page + 1 >= totalPages" @click="loadList(page + 1)">下一页</button></div>
     </div>

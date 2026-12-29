@@ -5,6 +5,14 @@ import type { JankDimension, JankMetricFilterForm } from '../types/jank'
 import { toDateTimeLocal } from '../utils/format'
 import { normalizeJankMetricFilters } from '../utils/jankQuery'
 import AdvancedFilters from './AdvancedFilters.vue'
+import AppSelect from './AppSelect.vue'
+import TimeRangeBar from './TimeRangeBar.vue'
+
+/** 趋势粒度下拉选项。 */
+const intervalOptions = [
+  { value: 'hour', label: '按小时' },
+  { value: 'day', label: '按天（UTC）' },
+]
 
 /** 本页沿用原查询跨度及输入精度。 */
 const { readRange, rangeError } = useLocalRange()
@@ -29,6 +37,28 @@ watch(() => props.modelValue, (next) => {
   Object.assign(draft, next, { from: toDateTimeLocal(next.from), to: toDateTimeLocal(next.to) })
 }, { deep: true, immediate: true })
 
+/** 点击快捷时间预设后同步更新草稿并立即提交筛选。 */
+function selectQuickRange(payload: { from: string; to: string }) {
+  if (props.loading) return
+  rangeError.value = ''
+  draft.from = toDateTimeLocal(payload.from)
+  draft.to = toDateTimeLocal(payload.to)
+  emit('submit', normalizeJankMetricFilters({
+    from: payload.from,
+    to: payload.to,
+    metric: draft.metric,
+    interval: draft.interval,
+    dimension: draft.dimension,
+    appVersion: draft.appVersion.trim(),
+    channel: draft.channel.trim(),
+    environment: draft.environment.trim(),
+    osVersion: draft.osVersion.trim(),
+    deviceModel: draft.deviceModel.trim(),
+    scene: draft.scene.trim(),
+    algorithmVersion: draft.algorithmVersion.trim(),
+  }))
+}
+
 /** 校验本地时间后再提交领域筛选。 */
 function submit(event: Event) {
   /** 绝对时间范围。 */
@@ -50,8 +80,8 @@ function submit(event: Event) {
       <div class="field"><label for="metric-to">结束时间（本地，不含）</label><input id="metric-to" v-model="draft.to" type="datetime-local" required /></div>
       <div class="field"><label for="metric-version">应用版本</label><input id="metric-version" v-model="draft.appVersion" /></div>
       <div class="field"><label for="metric-device">设备型号</label><input id="metric-device" v-model="draft.deviceModel" /></div>
-      <div class="field"><label for="metric-interval">趋势粒度</label><select id="metric-interval" v-model="draft.interval" :disabled="modelValue.metric === 'suspension_rate'"><option value="hour">按小时</option><option value="day">按天（UTC）</option></select></div>
-      <div class="field"><label for="metric-dimension">多维分析</label><select id="metric-dimension" v-model="draft.dimension"><option v-for="item in availableDimensions" :key="item.value" :value="item.value">{{ item.label }}</option></select></div>
+      <div class="field"><label for="metric-interval">趋势粒度</label><AppSelect id="metric-interval" v-model="draft.interval" :options="intervalOptions" aria-label="趋势粒度" size="sm" :disabled="modelValue.metric === 'suspension_rate'" /></div>
+      <div class="field"><label for="metric-dimension">多维分析</label><AppSelect id="metric-dimension" v-model="draft.dimension" :options="availableDimensions" aria-label="多维分析" size="sm" /></div>
     </div>
     <AdvancedFilters :applied="{ 渠道: modelValue.channel, 环境: modelValue.environment, 系统: modelValue.osVersion, 场景: modelValue.scene, 算法: modelValue.algorithmVersion }">
       <div class="field"><label for="metric-channel">渠道</label><input id="metric-channel" v-model="draft.channel" /></div>
@@ -60,7 +90,7 @@ function submit(event: Event) {
       <div v-if="modelValue.metric === 'fps'" class="field"><label for="metric-scene">场景</label><input id="metric-scene" v-model="draft.scene" /></div>
       <div class="field"><label for="metric-algorithm">算法版本</label><input id="metric-algorithm" v-model="draft.algorithmVersion" /></div>
     </AdvancedFilters>
-    <div class="filter-actions"><span class="subtitle">{{ modelValue.metric === 'fps' ? 'FPS 分位数按从高到低口径解释' : '挂起率按 UTC 设备日聚合，分位数从低到高计算' }}</span><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button></div>
+    <div class="filter-actions"><TimeRangeBar :from="modelValue.from" :to="modelValue.to" :disabled="loading" @select="selectQuickRange" /><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? '查询中…' : '应用筛选' }}</button></div>
     <p v-if="rangeError" role="alert">{{ rangeError }}</p>
   </form>
 </template>

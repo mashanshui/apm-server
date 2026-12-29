@@ -142,7 +142,7 @@ describe('MemoryLeakReportDetailView', () => {
     const wrapper = render()
     await flushPromises()
     /** 用户可见的返回链接。 */
-    const back = wrapper.findAllComponents(RouterLinkStub).find((link) => link.text() === '返回内存报告列表')
+    const back = wrapper.findAllComponents(RouterLinkStub).find((link) => link.text() === '返回全部报告')
     expect(back?.props('to')).toEqual({ name: 'memory-leak-reports', params: { appId: 'app-1' },
       query: { signature: 'filter-signature', dumpReason: 'manual', page: '4', pageSize: '50' } })
   })
@@ -156,7 +156,7 @@ describe('MemoryLeakReportDetailView', () => {
     /** 面包屑及返回按钮均应回到原列表。 */
     const view = render()
     await flushPromises()
-    expect(view.text()).toContain('返回内存报告列表')
+    expect(view.text()).toContain('返回全部报告')
     expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).not.toContainEqual(
       expect.objectContaining({ params: { appId: 'app-1', signature: 'bitmap' } }))
   })

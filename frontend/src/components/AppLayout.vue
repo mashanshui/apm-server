@@ -10,6 +10,7 @@ import { useSessionStore } from '../stores/session'
 import type { CrashFilterForm } from '../types/crash'
 import { filtersToQuery } from '../utils/query'
 import { jankAppSwitchTarget } from '../utils/jankNavigation'
+import AppSelect from './AppSelect.vue'
 
 /** 应用壳层入参：进入具体应用工作区时由路由页面提供 appId。 */
 const props = defineProps<{ appId?: string; crashFilters?: CrashFilterForm }>()
@@ -24,6 +25,14 @@ const session = useSessionStore()
 
 /** 当前路由对应的应用元数据。 */
 const currentApp = computed(() => apps.apps.find((app) => app.appId === props.appId))
+/** 顶栏应用切换下拉选项列表。 */
+const appSwitchOptions = computed(() => {
+  const list = apps.apps.map((app) => ({ value: app.appId, label: app.name }))
+  if (props.appId && !currentApp.value) {
+    return [{ value: props.appId, label: props.appId }, ...list]
+  }
+  return list
+})
 /** Crash 模块及其深层页面激活态。 */
 const crashActive = computed(() => String(route.name ?? '').startsWith('crash-'))
 /** 同一应用内仅传递已提交的筛选。 */
@@ -96,9 +105,9 @@ onMounted(() => {
 })
 
 /** 切换应用时清除符号预填身份，卡顿保留可兼容查询上下文。 */
-function switchApp(event: Event) {
+function switchApp(value: string | number) {
   /** 下拉框选中的目标应用 ID。 */
-  const nextAppId = (event.target as HTMLSelectElement).value
+  const nextAppId = String(value)
   if (!nextAppId || nextAppId === props.appId) return
   prepareTarget()
   apps.clearCurrent()
@@ -142,6 +151,7 @@ async function logout() {
 
 <template>
   <div class="app-shell">
+    <a class="skip-link" href="#main-content">跳到主内容</a>
     <aside class="app-sidebar">
       <RouterLink class="brand" :to="{ name: 'apps' }">
         <div class="brand-mark" aria-hidden="true">
@@ -367,8 +377,7 @@ async function logout() {
       </nav>
 
       <div class="sidebar-footer">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span>服务运行正常</span>
+        <span class="sidebar-meta">Android APM · 桌面控制台</span>
       </div>
     </aside>
 
@@ -380,15 +389,15 @@ async function logout() {
           <span class="topbar-app-name">{{ props.appId ? (currentApp?.name || props.appId) : '应用工作区' }}</span>
         </div>
         <div class="topbar-actions">
-          <label v-if="props.appId" class="app-switcher">
-            <span class="sr-only">切换应用</span>
-            <select :value="props.appId" @change="switchApp">
-              <option v-if="!currentApp" :value="props.appId">{{ props.appId }}</option>
-              <option v-for="app in apps.apps" :key="app.appId" :value="app.appId">
-                {{ app.name }}
-              </option>
-            </select>
-          </label>
+          <div v-if="props.appId" class="app-switcher">
+            <AppSelect
+              :model-value="props.appId"
+              :options="appSwitchOptions"
+              aria-label="切换应用"
+              size="sm"
+              @change="switchApp"
+            />
+          </div>
           <details class="user-menu">
             <summary>
               <span class="user-avatar">{{ (session.user?.displayName || 'U').slice(0, 1).toUpperCase() }}</span>
@@ -407,7 +416,7 @@ async function logout() {
         </div>
       </header>
 
-      <div class="page-container">
+      <div id="main-content" class="page-container" tabindex="-1">
         <slot />
       </div>
     </main>
