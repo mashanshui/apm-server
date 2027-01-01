@@ -6,6 +6,7 @@ import com.shanshui.apmserver.anr.api.AnrEventSummary;
 import com.shanshui.apmserver.anr.api.AnrIssues;
 import com.shanshui.apmserver.anr.api.AnrJavaView;
 import com.shanshui.apmserver.anr.api.AnrOverviewResponse;
+import com.shanshui.apmserver.anr.api.AnrQueries;
 import com.shanshui.apmserver.anr.api.AnrTrend;
 import com.shanshui.apmserver.anr.internal.domain.AnrGroup;
 import com.shanshui.apmserver.anr.internal.domain.AnrQueryFilter;
@@ -31,7 +32,7 @@ import java.util.stream.Collectors;
 
 /** 规范化 ANR 查询，并将过滤、统计及分页交给存储。 */
 @Service
-public class AnrQueryService {
+public class AnrQueryService implements AnrQueries {
     /** 不包含诊断正文的查询日志。 */
     private static final Logger LOG = LoggerFactory.getLogger(AnrQueryService.class);
     /** 存储查询端口。 */
@@ -85,6 +86,7 @@ public class AnrQueryService {
     }
 
     /** 单独读取事件的原始身份和现场。 */
+    @Override
     public AnrEventDetailResponse event(UUID appId, String eventId) {
         if (eventId == null || eventId.isBlank() || eventId.length() > 128) {
             throw new QueryValidationException("INVALID_EVENT_ID", "事件标识无效", 400);

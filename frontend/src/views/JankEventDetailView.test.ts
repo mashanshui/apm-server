@@ -1,3 +1,7 @@
+/** 只检查面板收到的事件身份，避免访问网络。 */
+vi.mock('../components/EventAnalysisPanel.vue', () => ({ default: {
+  props: ['eventType', 'eventId'], template: '<div class="analysis-stub">{{ eventType }}/{{ eventId }}</div>',
+} }))
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -102,6 +106,8 @@ it('直达事件不在首屏也保留指定证据', async () => {
   vi.spyOn(jankApi, 'event').mockImplementation(async (_, id) => sample(id))
   const { wrapper } = await setup('/a/event/deep', [])
   expect(wrapper.text()).toContain('scene-deep')
+  await wrapper.get('[role=tablist] button:last-child').trigger('click')
+  expect(wrapper.get('.analysis-stub').text()).toBe('jank/deep')
   expect(wrapper.text()).toContain('当前窗口没有同组上报')
   expect(wrapper.text()).toContain('0%')
   wrapper.unmount()

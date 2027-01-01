@@ -133,9 +133,27 @@ class AnalysisMigrationPostgresTests {
                 VALUES (?,?,'保留凭据',sha256('test'::bytea),'test',?,now(),now()+interval '90 days')
                 """,tokenId,original,userId);
         migrate(null);
-        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report",Integer.class));
-        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report_repair",Integer.class));
-        assertNotNull(jdbc.queryForObject("SELECT to_regclass(?)",String.class,schema+".crash_analysis_report_repair"));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM analysis_report",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM analysis_report_repair",Integer.class));
+        assertNull(jdbc.queryForObject("SELECT to_regclass('crash_analysis_report_repair')",String.class));
+        assertNull(jdbc.queryForObject("SELECT to_regclass('crash_analysis_report')",String.class));
+        assertEquals(4, jdbc.queryForObject("""
+                SELECT count(*) FROM pg_indexes WHERE schemaname=? AND indexname IN
+                ('analysis_report_event_page_idx','analysis_report_expiry_idx',
+                 'analysis_report_repair_report_idx','analysis_report_repair_expiry_idx')
+                """, Integer.class, schema));
+        // 验证空指纹和事件类型一致性。
+        jdbc.update("""
+                INSERT INTO analysis_report(report_id,app_id,event_type,event_id,idempotency_key,evidence_id,
+                evidence_sha256,schema_version,conclusion,repair_status,verification_status,result,result_text,result_sha256)
+                SELECT gen_random_uuid(),?,'memory-leak','sample',gen_random_uuid(),gen_random_uuid(),
+                repeat('a',64),6,'INSUFFICIENT_EVIDENCE','NOT_REQUESTED','UNKNOWN',body::jsonb,body,repeat('b',64)
+                FROM (VALUES ('{"schemaVersion":6,"eventType":"memory-leak"}')) t(body)
+                """, original);
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbc.update("UPDATE analysis_report SET event_type='anr'"));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbc.update("UPDATE analysis_report SET schema_version=5"));
         assertEquals(original,jdbc.queryForObject("SELECT app_id FROM app_query_token WHERE id=?",UUID.class,tokenId));
         assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM apm_app WHERE app_id IN (?,?)",Integer.class,original,appId));
         for (String table : java.util.List.of("crash_analysis_task","crash_analysis_run","analysis_worker_credential")) {
@@ -151,6 +169,6 @@ class AnalysisMigrationPostgresTests {
         migrate("27");
         jdbc.update("UPDATE crash_analysis_run SET result_sha256=repeat('0',64)");
         migrate(null);
-        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM analysis_report",Integer.class));
     }
 }

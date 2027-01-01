@@ -160,15 +160,15 @@ class AuthenticationHttpPostgresTests {
         assertError(bearer(isolated, "GET", "/api/agent/v1/janks/issues?limit=abc", null, token), 400, "INVALID_PARAMETER");
         assertError(bearer(isolated, "POST", "/api/agent/v1/application", null, token), 405, "AGENT_READ_ONLY");
         // 同一应用凭据允许报告提交，查询入口仍拒绝 POST。
-        String reports = "/api/analysis/v1/crashes/events/event/reports";
+        String reports = "/api/analysis/v1/crash/events/event/reports";
         assertError(bearer(isolated, "POST", reports, "{}", token), 400, "VALIDATION_FAILED");
         HttpResponse<String> sensitive = bearer(isolated, "POST", reports, "{\"token\":\"SENSITIVE-lease\",", token);
         assertError(sensitive, 400, "INVALID_REQUEST_BODY");
         assertFalse(sensitive.body().contains("SENSITIVE-lease"));
         assertError(send(isolated, "GET", "/api/v1/apps/not-a-uuid", null, null), 401, "AUTH_REQUIRED");
         assertError(send(isolated, "GET", "/api/agent/v1/janks/issues?limit=abc", null, null), 401, "QUERY_TOKEN_INVALID");
-        assertError(send(isolated, "GET", "/api/analysis/v1/crashes/events/event/evidence", null, null), 401, "QUERY_TOKEN_INVALID");
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report", Integer.class));
+        assertError(send(isolated, "GET", "/api/analysis/v1/crash/events/event/evidence", null, null), 401, "QUERY_TOKEN_INVALID");
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM analysis_report", Integer.class));
     }
 
     /** JDBC 会话下经真实 HTTP 遍历 Jank，并核对网页与应用 Token 的完整统计。 */
@@ -199,7 +199,7 @@ class AuthenticationHttpPostgresTests {
         String eventId = events.path("events").get(0).path("eventId").asText();
         assertEquals(200,send(web,"GET",prefix+"/janks/events/"+eventId,null,null).statusCode());
         assertEquals(1,mapper.readTree(send(web,"GET",prefix+"/janks/issues/"+fingerprint+"/events?"+range+"&limit=1&cursor="+events.path("nextCursor").asText(),null,null).body()).path("events").size());
-        var path = new com.shanshui.apmserver.memory.internal.domain.MemoryLeakPath("A","root","reason",1,java.util.List.of(new com.shanshui.apmserver.memory.api.MemoryLeakPathNode("A","instance",null)),"");
+        var path = new com.shanshui.apmserver.memory.internal.domain.MemoryLeakPath("A","root","Activity Leak",1,java.util.List.of(new com.shanshui.apmserver.memory.api.MemoryLeakPathNode("A","instance",null)),"");
         for (int index=0;index<3;index++) memoryReports.append(new com.shanshui.apmserver.memory.internal.domain.MemoryLeakReport(app,UUID.randomUUID(),java.time.Instant.parse("2026-08-15T10:00:00Z"),java.time.Instant.now(),"synthetic","1",1,"d"+index,null,"p",null,null,null,null,null,null,null,null,null,mapper.readTree("{}"),java.util.List.of(path),"0".repeat(64),null,null,0));
         var reports = send(web,"GET",prefix+"/memory-leaks/issues?"+range+"&pageSize=1",null,null);
         assertEquals(3,mapper.readTree(reports.body()).path("totalOccurrences").asLong());

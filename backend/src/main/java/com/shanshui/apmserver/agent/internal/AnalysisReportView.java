@@ -5,10 +5,11 @@ import java.util.List;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
-/** 版本 5 报告过期后仅展示元数据，可挂接多条后续修复记录。 */
+/** 版本 6 报告过期后仅展示元数据，可挂接多条后续修复记录。 */
 public record AnalysisReportView(
         /** 唯一报告。 */ UUID reportId,
         /** 所属应用。 */ UUID appId,
+        /** 事件类型。 */ String eventType,
         /** 所属事件。 */ String eventId,
         /** 来源名称。 */ String tokenName,
         /** 原始提交时间。 */ Instant createdAt,
@@ -30,7 +31,7 @@ public record AnalysisReportView(
      * @return 带修复记录列表的报告视图
      */
     public AnalysisReportView withRepairs(List<AnalysisRepairView> attachedRepairs) {
-        return new AnalysisReportView(reportId, appId, eventId, tokenName, createdAt, schemaVersion,
+        return new AnalysisReportView(reportId, appId, eventType, eventId, tokenName, createdAt, schemaVersion,
                 evidenceId, evidenceSha256, resultSha256, conclusion, repairStatus, verificationStatus,
                 contentExpired, result, attachedRepairs == null ? List.of() : List.copyOf(attachedRepairs));
     }

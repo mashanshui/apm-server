@@ -9,6 +9,7 @@ public record AnalysisRepairView(
         /** 唯一修复记录标识。 */ UUID repairId,
         /** 所挂接的主报告标识。 */ UUID reportId,
         /** 所属应用标识。 */ UUID appId,
+        /** 事件类型。 */ String eventType,
         /** 所属事件标识。 */ String eventId,
         /** 提交来源 Token 名称。 */ String tokenName,
         /** 修复提交时间。 */ Instant createdAt,

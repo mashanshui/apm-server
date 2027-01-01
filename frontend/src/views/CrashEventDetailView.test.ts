@@ -36,7 +36,7 @@ vi.mock('../api/crashApi', async importOriginal => ({
 }))
 
 vi.mock('../components/CrashReports.vue', () => ({ default: { template: '<aside />' } }))
-vi.mock('../components/CrashAnalysisPanel.vue', () => ({ default: { props: ['appId', 'eventId'], template: '<section class="analysis-stub" :data-event="eventId" />' } }))
+vi.mock('../components/EventAnalysisPanel.vue', () => ({ default: { props: ['appId', 'eventId'], template: '<section class="analysis-stub" :data-event="eventId" />' } }))
 vi.mock('../components/StackTrace.vue', () => ({ default: { template: '<div class="raw-stack">原始堆栈</div>' } }))
 vi.mock('../components/EventIdentityFields.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../components/StatusMessage.vue', () => ({ default: { props: ['message'], template: '<div>{{ message }}</div>' } }))
@@ -196,7 +196,7 @@ describe('CrashEventDetailView', () => {
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.text()).toContain('Native 帧按实际符号来源独立处理')
     expect(wrapper.text()).not.toContain('上传此版本的 mapping')
-    expect(wrapper.find('.analysis-stub').exists()).toBe(false)
+    expect(wrapper.find('.analysis-stub').exists()).toBe(true)
     expect(wrapper.text().includes('上传此模块 SO')).toBe(['OWNER', 'ADMIN'].includes(role))
     wrapper.unmount()
   })
@@ -462,8 +462,20 @@ describe('CrashEventDetailView', () => {
     wrapper.unmount()
   })
 
-  /** Native 事件不提供AI分析分区，诊断分区仍可按按钮查看。 */
-  it('omits the analysis tab for native events', async () => {
+  /** 非致命事件不能进入分析面板。 */
+  it('隐藏非致命崩溃的分析入口', async () => {
+    mockedCrashApi.event.mockResolvedValue(eventResponse({ fatal: false }))
+    const wrapper = mount(CrashEventDetailView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, RouterLink: true,
+    } } })
+    await flushPromises()
+    expect(wrapper.find('#crash-detail-tab-analysis').exists()).toBe(false)
+    expect(wrapper.find('.analysis-stub').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  /** Native 致命事件提供AI分析分区，诊断分区仍可按按钮查看。 */
+  it('shows the analysis tab for fatal native events', async () => {
     mockedCrashApi.event.mockResolvedValue(eventResponse({
       crashKind: 'native', symbolicationStatus: 'pending', groupingKind: 'temporary',
       stack: { format: 'native_stack', content: { abi: 'arm64-v8a', systemTid: 7,
@@ -476,7 +488,7 @@ describe('CrashEventDetailView', () => {
       RouterLink: { template: '<a><slot /></a>' },
     } } })
     await flushPromises()
-    expect(wrapper.findAll('.detail-tabs button').map(tab => tab.text())).not.toContain('AI分析')
+    expect(wrapper.findAll('.detail-tabs button').map(tab => tab.text())).toContain('AI分析')
     await wrapper.findAll('.detail-tabs button')[1].trigger('click')
     expect((wrapper.find('[aria-label="线程快照"]').element as HTMLElement).style.display).toBe('')
     expect((wrapper.find('.detail-tab-panel').element as HTMLElement).style.display).toBe('none')

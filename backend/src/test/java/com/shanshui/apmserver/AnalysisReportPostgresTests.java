@@ -6,6 +6,8 @@ import com.shanshui.apmserver.agent.internal.AnalysisRepairResult;
 import com.shanshui.apmserver.agent.internal.AnalysisResult;
 import tools.jackson.databind.ObjectMapper;
 import com.shanshui.apmserver.crash.api.CrashAnalysisSnapshot;
+import com.shanshui.apmserver.crash.api.NativeStack;
+import com.shanshui.apmserver.crash.api.CrashThreadStack;
 import com.shanshui.apmserver.crash.api.CrashEventDetailResponse;
 import com.shanshui.apmserver.crash.api.CrashPayload;
 import com.shanshui.apmserver.crash.api.CrashQueries;
@@ -43,7 +45,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** PostgreSQL 负责真实授权、幂等及证据发布；只替换耗时 Crash 查询边界。 */
+/** PostgreSQL 负责真实授权、幂等及证据发布；只替换各事件详情查询边界。 */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate", "apm.agent.analysis.enabled=true","apm.agent.query.enabled=false"})
 @AutoConfigureMockMvc
@@ -64,6 +66,12 @@ class AnalysisReportPostgresTests {
     @Autowired private JdbcTemplate jdbc;
     /** 仅 mock 单事件原始查询与同次还原。 */
     @MockitoBean private CrashQueries crashes;
+    /** ANR 只读接口。 */
+    @MockitoBean private com.shanshui.apmserver.anr.internal.application.AnrQueryService anrs;
+    /** 卡顿只读接口。 */
+    @MockitoBean private com.shanshui.apmserver.jank.internal.application.JankQueryService janks;
+    /** 内存报告只读接口。 */
+    @MockitoBean private com.shanshui.apmserver.memory.api.MemoryLeakQueries memory;
     /** 每项独立的应用。 */
     private UUID appId;
     /** 测试用户标识。 */
@@ -102,7 +110,7 @@ class AnalysisReportPostgresTests {
     }
 
     /** 固定测试事件入口。 */
-    private static final String BASE="/api/analysis/v1/crashes/events/event/";
+    private static final String BASE="/api/analysis/v1/crash/events/event/";
 
     /** 真实鉴权、摘要、引用、重传、分页和到期清理。 */
     @Test
@@ -110,7 +118,7 @@ class AnalysisReportPostgresTests {
         // 当前应用身份。
         String auth=bearer();
         var response=mvc.perform(get(BASE+"evidence").header("Authorization",auth)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.schemaVersion").value(3)).andReturn().getResponse();
+                .andExpect(jsonPath("$.schemaVersion").value(4)).andReturn().getResponse();
         String text=response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertFalse(text.contains("sample-key") || text.contains("user@example.com") || text.contains("private-device"));
         assertEquals(AnalysisEvidence.digest(text),response.getHeader("X-Analysis-Evidence-Sha256"));
@@ -121,9 +129,9 @@ class AnalysisReportPostgresTests {
         submit(auth,key,id,text,report.replace("结论","其他"),409);
         submit(auth,UUID.randomUUID(),id,text,report.replace("Example.kt","../secret"),409);
         submit(auth,UUID.randomUUID(),id,text,report.replace("crash-stack","other"),409);
-        submit(auth,UUID.randomUUID(),id,text,report.replace("0.6.0","0.5.0"),400);
+        submit(auth,UUID.randomUUID(),id,text,report.replace("0.7.0","0.5.0"),400);
         submit(auth,UUID.randomUUID(),id,text,report.replace("结论","大".repeat(350000)),422);
-        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report WHERE app_id=?",Integer.class,appId));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM analysis_report WHERE app_id=?",Integer.class,appId));
         // HTTP 信封不能夹带 appId。
         var input=new com.shanshui.apmserver.agent.internal.AnalysisClientController.Submission(key,id,AnalysisEvidence.digest(text),report,AnalysisEvidence.digest(report));
         var extra=(tools.jackson.databind.node.ObjectNode)mapper.valueToTree(input);
@@ -131,24 +139,24 @@ class AnalysisReportPostgresTests {
         mvc.perform(post(BASE+"reports").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(extra))).andExpect(status().isBadRequest());
         // 只通过 Session 读取正文。
-        String url="/api/v1/apps/"+appId+"/crashes/events/event/analysis-reports";
+        String url="/api/v1/apps/"+appId+"/crash/events/event/analysis-reports";
         mvc.perform(get(url).with(authentication(owner))).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].result.summary").value("结论"));
         mvc.perform(get(url+"?page=1&size=1").with(authentication(owner))).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(url+"?size=101").with(authentication(owner))).andExpect(status().isBadRequest());
         // 插入超过一个批次的历史正文，验证清理上限。
         jdbc.update("""
-            INSERT INTO crash_analysis_report(report_id,app_id,event_id,fingerprint,idempotency_key,
+            INSERT INTO analysis_report(report_id,app_id,event_type,event_id,fingerprint,idempotency_key,
                 evidence_id,evidence_sha256,schema_version,conclusion,repair_status,verification_status,result,result_text,result_sha256,created_at)
-            SELECT gen_random_uuid(),?,'batch','sample',gen_random_uuid(),
+            SELECT gen_random_uuid(),?,event_type,'batch','sample',gen_random_uuid(),
                 evidence_id,evidence_sha256,schema_version,conclusion,repair_status,verification_status,result,result_text,result_sha256,now()-interval '32 days'
-            FROM crash_analysis_report CROSS JOIN generate_series(1,101) WHERE app_id=? AND event_id='event'
+            FROM analysis_report CROSS JOIN generate_series(1,101) WHERE app_id=? AND event_id='event'
             """,appId,appId);
         maintenance.sweep();
-        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report WHERE app_id=? AND event_id='batch' AND NOT content_expired",Integer.class,appId));
-        jdbc.update("UPDATE crash_analysis_report SET created_at=now()-interval '31 days' WHERE event_id='event' AND app_id=?",appId);
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM analysis_report WHERE app_id=? AND event_id='batch' AND NOT content_expired",Integer.class,appId));
+        jdbc.update("UPDATE analysis_report SET created_at=now()-interval '31 days' WHERE event_id='event' AND app_id=?",appId);
         maintenance.sweep();
-        assertTrue(jdbc.queryForObject("SELECT content_expired AND result IS NULL AND result_text IS NULL FROM crash_analysis_report WHERE event_id='event' AND app_id=?",Boolean.class,appId));
+        assertTrue(jdbc.queryForObject("SELECT content_expired AND result IS NULL AND result_text IS NULL FROM analysis_report WHERE event_id='event' AND app_id=?",Boolean.class,appId));
         mvc.perform(get(url).with(authentication(owner))).andExpect(jsonPath("$[0].contentExpired").value(true));
         submit(auth,key,id,text,report,200);
 
@@ -184,7 +192,7 @@ class AnalysisReportPostgresTests {
         assertNotEquals(first, second);
         submit(auth, UUID.randomUUID(), second, updated, result(second, "Example.kt", "crash-stack", "还原栈"), 200);
         // 两份报告应分别保留各自的原文摘要。
-        String query = "SELECT evidence_sha256 FROM crash_analysis_report WHERE app_id=? AND evidence_id=?";
+        String query = "SELECT evidence_sha256 FROM analysis_report WHERE app_id=? AND evidence_id=?";
         assertEquals(AnalysisEvidence.digest(raw), jdbc.queryForObject(query, String.class, appId, first));
         assertEquals(AnalysisEvidence.digest(updated), jdbc.queryForObject(query, String.class, appId, second));
     }
@@ -256,11 +264,11 @@ class AnalysisReportPostgresTests {
 
     /** 构造当前版本的自报结果。 */
     private String result(UUID evidenceId, String path, String fragment, String summary) {
-        return mapper.writeValueAsString(new AnalysisResult(5, evidenceId, "event", "ROOT_CAUSE_CANDIDATE", summary,
+        return mapper.writeValueAsString(new AnalysisResult(6, evidenceId, "crash", "event", "ROOT_CAUSE_CANDIDATE", summary,
                 List.of(new AnalysisResult.Candidate("test", "明确抛出异常", List.of(fragment))),
                 List.of(new AnalysisResult.SourceReference(path, 2, 2, "throw IllegalStateException()", AnalysisEvidence.digest("throw IllegalStateException()"), "HOST_REPORTED", "CURRENT_MATCH")),
                 List.of("仅合成测试"), List.of(), List.of("人工检查"), List.of("复现验证"),
-                new AnalysisResult.Execution(null, null, "HOST_AGENT", null, null, "0.6.0", "UNKNOWN"), new AnalysisResult.Usage(null, null, null, null, null),
+                new AnalysisResult.Execution(null, null, "HOST_AGENT", null, null, "0.7.0", "UNKNOWN"), new AnalysisResult.Usage(null, null, null, null, null),
                 new AnalysisResult.Repair("NOT_REQUESTED", List.of(), "仅分析", "HOST_REPORTED"),
                 new AnalysisResult.Verification("NOT_RUN", "HOST_REPORTED", List.of(), "未执行测试")));
     }
@@ -268,8 +276,8 @@ class AnalysisReportPostgresTests {
     /** 构造挂接到主报告下的追加修复记录正文。 */
     private String repairResult(UUID reportId, String eventId, String summary, String repairStatus,
             List<AnalysisResult.Edit> files, String verificationStatus, List<AnalysisResult.Command> commands) {
-        return mapper.writeValueAsString(new AnalysisRepairResult(5, reportId, eventId, summary,
-                new AnalysisResult.Execution(null, null, "HOST_AGENT", "Antigravity", null, "0.6.0", "HOST_REPORTED"),
+        return mapper.writeValueAsString(new AnalysisRepairResult(6, reportId, "crash", eventId, summary,
+                new AnalysisResult.Execution(null, null, "HOST_AGENT", "Antigravity", null, "0.7.0", "HOST_REPORTED"),
                 new AnalysisResult.Repair(repairStatus, files, "执行本地修改", "HOST_REPORTED"),
                 new AnalysisResult.Verification(verificationStatus, "HOST_REPORTED", commands, "执行验证命令")));
     }
@@ -278,7 +286,7 @@ class AnalysisReportPostgresTests {
     private String submitRepair(String auth, String eventId, UUID reportId, UUID key, String body, int expected) throws Exception {
         var input = new com.shanshui.apmserver.agent.internal.AnalysisClientController.RepairSubmission(
                 key, body, AnalysisEvidence.digest(body));
-        return mvc.perform(post("/api/analysis/v1/crashes/events/" + eventId + "/reports/" + reportId + "/repairs")
+        return mvc.perform(post("/api/analysis/v1/crash/events/" + eventId + "/reports/" + reportId + "/repairs")
                 .header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(input)))
                 .andExpect(status().is(expected))
@@ -304,6 +312,12 @@ class AnalysisReportPostgresTests {
         String failedRepair = repairResult(reportId, "event", "首次修复测试失败", "APPLIED",
                 List.of(new AnalysisResult.Edit("Example.kt", "初步判空")), "FAILED",
                 List.of(new AnalysisResult.Command("./gradlew test", 1, "1 failed")));
+        // 同一应用同一 ID 不允许跨类型挂接。
+        String wrongType = failedRepair.replace("\"crash\"", "\"anr\"");
+        var other = new com.shanshui.apmserver.agent.internal.AnalysisClientController.RepairSubmission(
+                UUID.randomUUID(), wrongType, AnalysisEvidence.digest(wrongType));
+        mvc.perform(post("/api/analysis/v1/anr/events/event/reports/"+reportId+"/repairs").header("Authorization", auth)
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(other))).andExpect(status().isNotFound());
         String firstReceipt = submitRepair(auth, "event", reportId, repairKey1, failedRepair, 200);
         String retryReceipt = submitRepair(auth, "event", reportId, repairKey1, failedRepair, 200);
         assertEquals(mapper.readTree(firstReceipt).path("repairId").asText(), mapper.readTree(retryReceipt).path("repairId").asText());
@@ -330,7 +344,7 @@ class AnalysisReportPostgresTests {
                 List.of(new AnalysisResult.Command("./gradlew test", 0, "all passed")));
         submitRepair(auth, "event", reportId, UUID.randomUUID(), passedRepair, 200);
 
-        String listUrl = "/api/v1/apps/" + appId + "/crashes/events/event/analysis-reports";
+        String listUrl = "/api/v1/apps/" + appId + "/crash/events/event/analysis-reports";
         mvc.perform(get(listUrl).with(authentication(owner)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
@@ -356,9 +370,9 @@ class AnalysisReportPostgresTests {
         assertEquals("ANALYSIS_REPAIR_LIMIT_REACHED", mapper.readTree(limitError).path("code").asText());
 
         // 超过 30 天的修复记录正文自动清理，原幂等重传仍返回 200。
-        jdbc.update("UPDATE crash_analysis_report_repair SET created_at=now()-interval '31 days' WHERE report_id=?", reportId);
+        jdbc.update("UPDATE analysis_report_repair SET created_at=now()-interval '31 days' WHERE report_id=?", reportId);
         maintenance.sweep();
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report_repair WHERE report_id=? AND NOT content_expired", Integer.class, reportId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM analysis_report_repair WHERE report_id=? AND NOT content_expired", Integer.class, reportId));
         mvc.perform(get(listUrl).with(authentication(owner)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].repairs[0].contentExpired").value(true))
@@ -366,7 +380,7 @@ class AnalysisReportPostgresTests {
         submitRepair(auth, "event", reportId, repairKey1, failedRepair, 200);
 
         // 主报告过期后禁止再追加新修复记录。
-        jdbc.update("UPDATE crash_analysis_report SET content_expired=true, result=NULL, result_text=NULL WHERE report_id=?", reportId);
+        jdbc.update("UPDATE analysis_report SET content_expired=true, result=NULL, result_text=NULL WHERE report_id=?", reportId);
         String expiredError = submitRepair(auth, "event", reportId, UUID.randomUUID(), passedRepair, 409);
         assertEquals("ANALYSIS_REPORT_EXPIRED", mapper.readTree(expiredError).path("code").asText());
     }
@@ -381,4 +395,97 @@ class AnalysisReportPostgresTests {
                         List.of(new StackFrame("Example", "crash", "Example.kt", 2, true)))))), null, null, "mapping_missing", kind, fatal, "temporary", null, null, null);
     }
 
+
+    /** 同一 ID 的四类现场分别取证、保存、重传，拒绝跨类型引用和挂接。 */
+    @Test
+    void multipleEvents() throws Exception {
+        String auth = bearer(); // 同应用凭据。
+        String id = UUID.randomUUID().toString(); // 故意复用标识。
+        var raw = new CrashThreadStack.Stack("raw_frames", List.of(new com.shanshui.apmserver.telemetry.api.StackFrame("A", "a", null, null, null)));
+        // 带未还原关联栈的 Native 现场。
+        var pending = new NativeStack.JavaStack("ok", null, false, 1L, "pending", "missing_mapping", raw, null, null, null, null);
+        var stack = new NativeStack("arm64-v8a", 1, null, true, null, null, List.of(),
+                new NativeStack.Backtrace("unavailable", "missing", false, 1L, List.of()), pending);
+        var nativeDetail = spy(detail(id, "x", "native", true)); // 同一版本物理栈。
+        doReturn(new com.shanshui.apmserver.crash.api.CrashStack("native_stack", stack)).when(nativeDetail).stack();
+        // 真实序列化线程对象，验证 Native 辅助栈独立于主证据。
+        doReturn(mapper.readValue("""
+                {"nativeThreads":{"status":"ok","threads":[{"systemTid":7,"name":"token=hidden","backtrace":["libtest.so"]}]}}
+                """, com.shanshui.apmserver.crash.api.CrashDiagnosticsResponse.class)).when(nativeDetail).diagnostics();
+        doReturn(new CrashAnalysisSnapshot(nativeDetail)).when(crashes).analysisSnapshot(appId, id);
+        when(anrs.event(appId, id)).thenReturn(mapper.readValue("""
+                {"metadata":{"schemaVersion":1,"appId":"%s","eventId":"%s","sessionId":"hidden"},
+                "anr":{"mainThreadStack":"main","dispatchTimeline":{"items":["token=hidden"]},"anrInfo":{"text":"reason"},"trace":{"text":"token=hidden"}}}
+                """.formatted(appId, id), com.shanshui.apmserver.anr.api.AnrEventDetailResponse.class));
+        when(janks.event(appId, id)).thenReturn(mapper.readValue("""
+                {"appId":"%s","eventId":"%s","anonymousDeviceId":"hidden","analysis":{"exactMessageDurationNs":1,"estimatedDurationNs":1,"estimatedUnattributedDurationNs":0,"coveredDurationNs":1,"uncoveredDurationNs":0,"expectedSampleCount":1,"parsedSampleCount":1,"missingSampleCount":0,"callTree":[],"stackDictionary":{},"sampleSlices":[{"startOffsetNs":0,"endOffsetNs":1,"stackId":"token=hidden","covered":true}]}}
+                """.formatted(appId, id), com.shanshui.apmserver.jank.api.JankEventDetailResponse.class));
+        when(memory.report(appId, id)).thenReturn(mapper.readValue("""
+                {"eventId":"%s","paths":[],"report":{"processId":"hidden","runningInfo":{"threadList":["main"],"token":"hidden"},"leakObjects":[{"token":"hidden"}],"classInfos":[{"token":"hidden"}],"extra":{"sessionId":"hidden"}}}
+                """.formatted(id), com.shanshui.apmserver.memory.api.MemoryLeakReportDetailResponse.class));
+        // 实际主片段包括两个可选片段。
+        var refs = java.util.Map.of("crash","native-java-stack","anr","anr-info","jank","jank-call-tree","memory-leak","memory-leak-paths");
+        for (var type : refs.keySet()) {
+            String base = "/api/analysis/v1/"+type+"/events/"+id+"/"; // 直连接口。
+            String text = mvc.perform(get(base+"evidence").header("Authorization",auth)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.eventType").value(type)).andReturn().getResponse().getContentAsString();
+            assertFalse(text.contains("hidden") || text.contains("sampleSlices") || text.contains("threadList"));
+            mvc.perform(get(base+"evidence?section=unknown").header("Authorization",auth)).andExpect(status().isBadRequest());
+            UUID evidence = UUID.fromString(mapper.readTree(text).path("evidenceId").asText()); // 冻结标识。
+            String body = result(evidence,"Example.kt",refs.get(type),"ok").replace("\"crash\"","\""+type+"\"").replace("\"event\"","\""+id+"\"");
+            var input = new com.shanshui.apmserver.agent.internal.AnalysisClientController.Submission(
+                    UUID.randomUUID(),evidence,AnalysisEvidence.digest(text),body,AnalysisEvidence.digest(body));
+            for (int retry=0; retry<2; retry++) {
+                mvc.perform(post(base+"reports").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(input))).andExpect(status().isOk()).andExpect(jsonPath("$.eventType").value(type));
+            }
+            mvc.perform(get("/api/v1/apps/"+appId+"/"+type+"/events/"+id+"/analysis-reports").with(authentication(owner)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].eventType").value(type));
+        }
+        // 各类型非空分区均应保留结构、过滤凭据，摘要与最终响应一致。
+        assertSection(auth, id, "crash", "aux-threads", "/threads/0/name", "token=[REDACTED]");
+        assertSection(auth, id, "anr", "dispatch-timeline", "/items/0", "token=[REDACTED]");
+        assertSection(auth, id, "jank", "sample-slices", "/0/stackId", "token=[REDACTED]");
+        assertSection(auth, id, "memory-leak", "running-info", "/token", "[REDACTED]");
+        assertSection(auth, id, "memory-leak", "leak-objects", "/0/token", "[REDACTED]");
+        assertSection(auth, id, "memory-leak", "class-infos", "/0/token", "[REDACTED]");
+        assertSection(auth, id, "memory-leak", "raw-report", "/classInfos/0/token", "[REDACTED]");
+        mvc.perform(get("/api/analysis/v1/memory-leak/events/"+id+"/evidence?section=threads").header("Authorization",auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0]").value("main"));
+        mvc.perform(get("/api/analysis/v1/anr/events/"+id+"/evidence?section=trace").header("Authorization",auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.trace.text").value("token=[REDACTED]"));
+    }
+
+    /** 核对分区身份、脱敏后的指定字段及实际响应摘要。 */
+    private void assertSection(String auth, String id, String type, String section, String pointer, String expected) throws Exception {
+        // 使用原始 UTF-8 响应校验摘要，避免 JSON 重新排序。
+        var response = mvc.perform(get("/api/analysis/v1/" + type + "/events/" + id + "/evidence")
+                        .param("section", section).header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.eventType").value(type))
+                .andExpect(jsonPath("$.eventId").value(id)).andExpect(jsonPath("$.section").value(section))
+                .andReturn().getResponse();
+        String body = response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8); // 脱敏响应正文。
+        assertFalse(body.contains("hidden"));
+        assertEquals(expected, mapper.readTree(body).path("content").at(pointer).asString());
+        assertEquals(AnalysisEvidence.digest(body), response.getHeader("X-Analysis-Evidence-Sha256"));
+    }
+
+    /** 空采样返回缺失，超限原文拒绝发布，仍允许读取内存主证据。 */
+    @Test
+    void missingAndOversizedSections() throws Exception {
+        String auth = bearer(); // 当前应用的分析凭据。
+        String id = UUID.randomUUID().toString(); // 仅本用例使用的事件。
+        when(janks.event(appId, id)).thenReturn(mapper.readValue("""
+                {"appId":"%s","eventId":"%s","anonymousDeviceId":"hidden","analysis":{"exactMessageDurationNs":1,"estimatedDurationNs":1,"estimatedUnattributedDurationNs":0,"coveredDurationNs":1,"uncoveredDurationNs":0,"expectedSampleCount":1,"parsedSampleCount":1,"missingSampleCount":0,"callTree":[],"stackDictionary":{},"sampleSlices":[]}}
+                """.formatted(appId, id), com.shanshui.apmserver.jank.api.JankEventDetailResponse.class));
+        mvc.perform(get("/api/analysis/v1/jank/events/" + id + "/evidence?section=sample-slices").header("Authorization", auth))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SECTION_UNAVAILABLE"));
+        when(memory.report(appId, id)).thenReturn(mapper.readValue("""
+                {"eventId":"%s","paths":[],"report":{"large":"%s"}}
+                """.formatted(id, "x".repeat(1048576)), com.shanshui.apmserver.memory.api.MemoryLeakReportDetailResponse.class));
+        String path = "/api/analysis/v1/memory-leak/events/" + id + "/evidence"; // 同一报告入口。
+        mvc.perform(get(path + "?section=raw-report").header("Authorization", auth))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.code").value("EVIDENCE_TOO_LARGE"));
+        mvc.perform(get(path).header("Authorization", auth)).andExpect(status().isOk());
+    }
 }

@@ -73,7 +73,7 @@
 | SDK 远程配置 | [客户端接入](../client-integration/sdk-remote-config.md)、[远程配置 API](../api/sdk-remote-config-api.md)、[跨端验收](../validation/sdk-remote-config.md) |
 | Android 符号表 | [符号表管理 API](../api/symbol-api.md)、[构建自动上传与网页管理](../client-integration/symbol-mapping.md) |
 | Agent 只读查询 | [查询 Token 管理 API](../api/query-token-api.md)、[Agent HTTP API](../api/agent-query-api.md)、[MCP API](../api/mcp-api.md)、[MCP 运行说明](../../mcp-server/README.md) |
-| 本地 Crash 分析 | [Worker 运行](../../agent-skills/apm-crash-analyze/worker/README.md)、[Skill 安装与调用](../../agent-skills/apm-crash-analyze/README.md)、[分阶段验收索引](../validation/analysis/README.md)、[当前代码正式规范](../../openspec/specs/current-code-crash-fix/spec.md) |
+| 单事件 AI 分析 | [Worker 运行](../../agent-skills/apm-analyze/worker/README.md)、[Skill 安装与调用](../../agent-skills/apm-analyze/README.md)、[分阶段验收索引](../validation/analysis/README.md)、[当前代码正式规范](../../openspec/specs/current-code-crash-fix/spec.md) |
 
 ## 推荐阅读路径
 

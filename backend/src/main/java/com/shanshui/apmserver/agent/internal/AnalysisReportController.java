@@ -17,9 +17,9 @@ public class AnalysisReportController {
     public AnalysisReportController(AnalysisReportService reports) { this.reports = reports; }
 
     /** 禁止浏览器和代理缓存包含源码的报告。 */
-    @GetMapping("/api/v1/apps/{appId}/crashes/events/{eventId}/analysis-reports")
-    public ResponseEntity<List<AnalysisReportView>> list(@PathVariable UUID appId, @PathVariable String eventId,
+    @GetMapping("/api/v1/apps/{appId}/{eventType}/events/{eventId}/analysis-reports")
+    public ResponseEntity<List<AnalysisReportView>> list(@PathVariable UUID appId, @PathVariable String eventType, @PathVariable String eventId,
             @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size, Authentication authentication) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reports.list(appId,eventId,authentication,page,size));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reports.list(appId,eventType,eventId,authentication,page,size));
     }
 }

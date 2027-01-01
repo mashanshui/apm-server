@@ -31,7 +31,7 @@
 ## 响应校验与页面消费
 
 - **Crash 与诊断协议校验**：`crashApi.ts` 严格校验 `pending`/`failed`/`symbolicated` 三态、归组（`temporary` 必须带 `buildId`）、单份 `stack` 与成功实际来源，拒绝旧双份字段或无来源成功响应并抛出 `PROTOCOL_INVALID`。`crashDiagnostics.ts` 校验诊断分区、Java 字符串 ID、Native 系统 TID、空帧与 `raw_frames`/`retrace_text`；Native 主栈仅接受 `native_stack` 并按模块引用、位宽、精确地址、逐帧状态与计数联合校验，未知或损坏结构报协议错误而不猜成空现场，合法零值保留。
-- **单事件分析协议与 Skill 下载**：`analysisApi.list` 仅请求只读分页接口（`cache: 'no-store'`），严格校验每条主报告及每条挂接修复记录均为版本 5、归属匹配当前 `appId`/`eventId`、未过期记录携带 `toolVersion='0.6.0'` 且不含旧 `runId` 字段、过期记录正文必须为空；任何旧格式或归属异常均抛出 `PROTOCOL_INVALID`（`status: 502`）。`analysisApi.downloadCrashAnalyzeSkill` 经 `requestBlob` 下载预填当前站点 `platformUrl` 的 Skill ZIP（缺省附件名兜底 `apm-crash-analyze.zip`）。完整交互与自报字段语义见[单事件本地分析](local-analysis.md)。
+- **单事件分析协议与 Skill 下载**：`analysisApi.list(appId, eventType, eventId, page, signal)` 仅请求只读分页接口（`/api/v1/apps/{appId}/{eventType}/events/{eventId}/analysis-reports`，`cache: 'no-store'`），严格校验每条主报告及每条挂接修复记录均为版本 6、`eventType` 与当前事件一致、归属匹配当前 `appId`/`eventId`、未过期记录携带 `toolVersion='0.7.0'` 且不含旧 `runId` 字段、过期记录正文必须为空；任何旧格式或归属异常均抛出 `PROTOCOL_INVALID`（`status: 502`）。`analysisApi.downloadAnalyzeSkill` 经 `requestBlob` 请求 `/api/v1/agent-skills/apm-analyze/download` 下载预填当前站点 `platformUrl` 的 Skill ZIP（缺省附件名兜底 `apm-analyze.zip`）。完整交互与自报字段语义见[单事件本地分析](local-analysis.md)。
 - **内存峰值与泄漏报告**：内存概述与运行峰值页独立请求 summary、trend 和 runs，字节换算为 MiB 并区分合法 0 与 `null`，不把趋势桶重新汇总为概览。`memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护参数白名单；`useMemoryLeakReports` 将问题与趋势独立加载、取消和重试。内存页面切换应用时，由 `AppLayout.vue` 直接回到目标应用对应入口（概述/运行峰值/泄漏问题/全部报告）并清除原事件与筛选参数，同时由 `router.afterEach` 清空 `memorySource` 会话映射（`jankNavigation.ts` 仅保留对卡顿页的兼容映射，内存分支已被 `AppLayout.vue` 优先分支覆盖）。
 - **符号表**：`symbolApi.ts` 提供版本分页（`listVersions`）、文件明细及旧无版本查询（`list`）、联合进度（`versionProgress`）、单文件替换/删除（携带 `expectedRevision`）和 SO 整批提交（不发送应用 `buildId`，完整确认含预期不存在项）。冲突响应元数据保存在 `ApiError.details`，供页面展示摘要并等待用户确认。
 - **SDK 远程配置**：已发布快照与本地编辑草稿分离，填入测试预设只修改本地草稿，保存发布（`PUT`）或恢复默认（`DELETE`）后以服务端返回版本刷新页面。
@@ -56,7 +56,7 @@
 | `src/types/symbol.ts` | mapping/SO 元数据（含 `uploadSource` 枚举 `'WEB' \| 'BUILD_PLUGIN'` 与可空 `uploadedBy`）、版本覆盖、游标分页、JVM/Native 联合进度及 SO 整批快照/确认/结果 |
 | `src/types/sdkConfig.ts` | 6 组 SDK 远程配置参数结构、已发布版本与更新响应 |
 | `src/types/queryToken.ts` | 应用 Agent Token 公开元数据、一次性创建响应与分页 |
-| `src/types/analysis.ts` | 版本 5 单事件分析报告（`AnalysisReport`/`AnalysisResult`）与挂接修复记录（`AnalysisRepairRecord`/`AnalysisRepairResult`） |
+| `src/types/analysis.ts` | 事件类型枚举（`AnalysisEventType`）、版本 6 单事件分析报告（`AnalysisReport`/`AnalysisResult`）与挂接修复记录（`AnalysisRepairRecord`/`AnalysisRepairResult`） |
 
 说明：Crash/ANR/Jank 事件详情的 `processId` 为可空字符串以兼容历史记录，前端不伪造替代值；应用总览与版本分析的响应接口局部定义于 `HealthOverviewView.vue` 与 `src/views/versionAnalysis.ts`。后端字段变更时需同步核对 API 文档、TypeScript 类型、消费逻辑、测试与知识库。
 

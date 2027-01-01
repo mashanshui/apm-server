@@ -1,3 +1,7 @@
+/** 只检查面板收到的事件身份，避免访问网络。 */
+vi.mock('../components/EventAnalysisPanel.vue', () => ({ default: {
+  props: ['eventType', 'eventId'], template: '<div class="analysis-stub">{{ eventType }}/{{ eventId }}</div>',
+} }))
 import { notApplicable, verifyTrackingReload } from './issueTrackingTestSupport'
 import { issueTrackingApi } from '../api/issueTrackingApi'
 import { useAppStore } from '../stores/apps'
@@ -182,13 +186,15 @@ describe('ANR 详情', () => {
     const wrapper = mount(AnrEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
     const tabs = wrapper.findAll('.detail-tabs button')
-    expect(tabs.map(tab => tab.text())).toEqual(['主线程 Java 栈', '消息调度时序图', '系统 trace', 'ANR_INFO', '日志', '内存快照', 'FD 信息', '进程信息'])
+    expect(tabs.map(tab => tab.text())).toEqual(['主线程 Java 栈', '消息调度时序图', '系统 trace', 'ANR_INFO', '日志', '内存快照', 'FD 信息', '进程信息', 'AI分析'])
     expect(tabs[0].attributes('aria-selected')).toBe('true')
     // jsdom 的计算样式存在缓存，v-show 显隐直接断言内联 display。
     const displayOf = (selector: string) => (wrapper.find(selector).element as HTMLElement).style.display
     const stackDisplay = (index: number) => (wrapper.findAll('.anr-stack')[index].element as HTMLElement).style.display
     expect(displayOf('.anr-stack')).toBe('')
     expect(stackDisplay(1)).toBe('none')
+    await tabs[8].trigger('click')
+    expect(wrapper.get('.analysis-stub').text()).toBe('anr/event-1')
     await tabs[2].trigger('click')
     expect(stackDisplay(0)).toBe('none')
     expect(stackDisplay(1)).toBe('')

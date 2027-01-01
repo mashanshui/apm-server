@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EventAnalysisPanel from './EventAnalysisPanel.vue'
 import AppBadge from './common/AppBadge.vue'
 import CopyableValue from './CopyableValue.vue'
 import TruncatedId from './TruncatedId.vue'
@@ -25,7 +26,8 @@ const initialPath = computed(() => props.report.paths.find(path => path.signatur
   ?? (props.embedded ? undefined : props.report.paths[0]))
 /** 共享证据分区。 */
 const tabs = [{ key: 'path', label: '疑似对象与引用链' }, { key: 'snapshot', label: '运行快照' },
-  { key: 'objects', label: '对象与类' }, { key: 'threads', label: '线程' }, { key: 'metadata', label: '事件信息' }, { key: 'raw', label: '原文' }]
+  { key: 'objects', label: '对象与类' }, { key: 'threads', label: '线程' }, { key: 'metadata', label: '事件信息' }, { key: 'raw', label: '原文' },
+  { key: 'analysis', label: 'AI分析' }]
 /** 路径入口只携带时间窗，原列表状态隔离保存。 */
 function issueTarget(signature: string) {
   return { name: 'memory-leak-issue-detail', params: { appId: props.appId, signature },
@@ -131,6 +133,10 @@ const metadata = computed(() => {
         <header class="section-summary"><span><strong>线程分组</strong><small>按名称前缀归组，保留完整线程名</small></span><AppBadge>{{ groups.length ? `${groups.reduce((total, group) => total + group.threads.length, 0)} 个线程` : '无数据' }}</AppBadge></header>
         <div class="threads-body"><StatusMessage v-if="!groups.length" kind="empty" message="没有线程列表数据" /><template v-else><details v-for="group in visibleGroups" :key="group.name" class="thread-group"><summary>{{ group.name }}-* ×{{ group.threads.length }}</summary><ul><li v-for="(thread, index) in group.threads" :key="index"><code>{{ thread }}</code></li></ul></details><button v-if="groups.length > 8" class="link-button" type="button" @click="showAllGroups = !showAllGroups">{{ showAllGroups ? '收起其他分组' : `展开其他 ${groups.length - 8} 组` }}</button></template></div>
       </section>
+    </div>
+    <div v-show="tab === 'analysis'" id="memory-panel-analysis" role="tabpanel"
+      aria-labelledby="memory-tab-analysis" tabindex="0">
+      <EventAnalysisPanel v-if="tab === 'analysis'" event-type="memory-leak" :app-id="appId" :event-id="report.eventId" />
     </div>
     <div v-show="tab === 'raw'" id="memory-panel-raw" role="tabpanel" aria-labelledby="memory-tab-raw">
       <section class="panel report-panel report-section" aria-label="原始报告">

@@ -36,7 +36,7 @@ class ArchitectureBaselineTests {
             Map.entry("anr", Set.of("identity", "telemetry", "crash", "symbol", "platform")),
             Map.entry("symbol", Set.of("identity", "platform", "crash", "telemetry")),
             Map.entry("agentquery", Set.of("identity", "crash", "jank", "memory", "platform")),
-            Map.entry("agent", Set.of("identity", "crash", "symbol", "telemetry", "platform")),
+            Map.entry("agent", Set.of("identity", "crash", "anr", "jank", "memory", "symbol", "telemetry", "platform")),
             Map.entry("useranalysis", Set.of("identity", "platform")),
             Map.entry("issuetracking", Set.of("identity", "platform")),
             Map.entry("health", Set.of("identity", "issuetracking", "platform")),

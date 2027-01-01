@@ -1,6 +1,6 @@
 # 应用 Agent Token 管理 API
 
-应用 Agent Token（前缀 `apm_qt_`）是供 MCP、Agent 查询客户端以及本地崩溃分析工具复用的单应用凭据：`/api/agent/v1/**` 入口固定严格 `GET` 只读（受 `apm.agent.query.enabled` 控制），`/api/analysis/v1/**` 本地分析入口由 `apm.agent.analysis.enabled` 独立控制，开启后已有与新建的有效 Token 均可读取本应用 JVM fatal 事件证据/诊断并提交分析报告或追加修复记录。管理接口使用网页 Session；`POST` 与 `DELETE` 仍需 `X-XSRF-TOKEN`。完整 Token 仅在创建成功的响应中出现。Android 上报的 `X-App-Key` 和网页 Session 均不能替代该凭据。Agent 查询与本地分析边界见[当前实现与验证边界](../knowledge-base/00-当前实现与验证边界.md)。
+应用 Agent Token（前缀 `apm_qt_`）是供 MCP、Agent 查询客户端以及本地单事件分析工具复用的单应用凭据：`/api/agent/v1/**` 入口固定严格 `GET` 只读（受 `apm.agent.query.enabled` 控制），`/api/analysis/v1/**` 本地分析入口由 `apm.agent.analysis.enabled` 独立控制，开启后已有与新建的有效 Token 均可读取本应用受支持单事件（`crash`、`anr`、`jank`、`memory-leak`）证据/按需诊断并提交分析报告或追加修复记录。管理接口使用网页 Session；`POST` 与 `DELETE` 仍需 `X-XSRF-TOKEN`。完整 Token 仅在创建成功的响应中出现。Android 上报的 `X-App-Key` 和网页 Session 均不能替代该凭据。Agent 查询与本地分析边界见[当前实现与验证边界](../knowledge-base/00-当前实现与验证边界.md)。
 
 ## 管理接口
 

@@ -10,6 +10,7 @@ RUNTIME_MODULES = ("__init__", "__main__", "cli", "config", "host", "analysis", 
                    "redaction", "source", "state")
 # 必需的说明、入口和锁定依赖，禁止通过宽泛递归包含秘密。
 PUBLIC_FILES = ("SKILL.md", "README.md", ".gitignore", "agents/openai.yaml", "scripts/apm_analysis.py",
+                "references/crash.md", "references/anr.md", "references/jank.md", "references/memory-leak.md",
                 "worker/README.md", "worker/.gitignore", "worker/pyproject.toml", "worker/uv.lock")
 
 
@@ -30,9 +31,9 @@ def package(skill: Path, output: Path) -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for relative in files:
-            archive.write(root / relative, f"apm-crash-analyze/{relative}")
+            archive.write(root / relative, f"apm-analyze/{relative}")
         # 固定生成空配置，不读取磁盘上的用户配置；链接或真实凭据也无法进入 ZIP。
-        configuration = zipfile.ZipInfo("apm-crash-analyze/config.local.json")
+        configuration = zipfile.ZipInfo("apm-analyze/config.local.json")
         configuration.create_system = 3
         configuration.external_attr = 0o100600 << 16
         archive.writestr(configuration, json.dumps({"platformUrl": "", "agentToken": ""}, indent=2) + "\n")
@@ -44,11 +45,11 @@ def main() -> None:
     # 目录位置来自脚本自身，不依赖当前工作目录。
     repository = Path(__file__).resolve().parents[1]
     # 可指定输出位置，发布包不自动提交到仓库。
-    parser = argparse.ArgumentParser(description="打包 apm-crash-analyze Skill 及 Python 运行时")
-    parser.add_argument("--output", type=Path, default=repository / "build/agent-skills/apm-crash-analyze.zip")
+    parser = argparse.ArgumentParser(description="打包 apm-analyze Skill 及 Python 运行时")
+    parser.add_argument("--output", type=Path, default=repository / "build/agent-skills/apm-analyze.zip")
     arguments = parser.parse_args()
     # 只报告公开包路径和文件数，不读取私有配置。
-    count = package(repository / "agent-skills/apm-crash-analyze", arguments.output)
+    count = package(repository / "agent-skills/apm-analyze", arguments.output)
     print(f"已生成 {arguments.output.resolve()}，包含 {count} 个公开文件。")
 
 

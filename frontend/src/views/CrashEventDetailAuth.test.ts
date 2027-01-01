@@ -13,7 +13,7 @@ vi.mock('../api/crashApi', async importOriginal => ({
   crashApi: { event: vi.fn() },
 }))
 vi.mock('../components/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
-vi.mock('../components/CrashAnalysisPanel.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('../components/EventAnalysisPanel.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../components/EventIdentityFields.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../components/StackTrace.vue', () => ({ default: { template: '<div />' } }))
 

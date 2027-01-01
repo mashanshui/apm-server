@@ -5,10 +5,11 @@ import jakarta.validation.constraints.*;
 import java.util.List;
 import java.util.UUID;
 
-/** 当前工作区报告，仅支持版本 5。 */
+/** 当前工作区报告，仅支持版本 6。 */
 public record AnalysisResult(
-        /** 当前唯一写入版本。 */ @Min(5) @Max(5) int schemaVersion,
+        /** 当前唯一写入版本。 */ @Min(6) @Max(6) int schemaVersion,
         /** 固定事件证据。 */ @NotNull UUID evidenceId,
+        /** 事件类型。 */ @NotBlank String eventType,
         /** 本次分析的事件。 */ @NotBlank @Size(max=128) String eventId,
         /** 候选不表示历史 APK 根因已证明。 */ @NotBlank @Pattern(regexp="ROOT_CAUSE_CANDIDATE|INSUFFICIENT_EVIDENCE") String conclusion,
         /** 当前材料下的分析概述。 */ @NotBlank @Size(max=4000) String summary,
@@ -42,7 +43,7 @@ public record AnalysisResult(
             /** 当前固定模式。 */ @NotBlank @Pattern(regexp="HOST_AGENT") String mode,
             /** 宿主自报名称。 */ @Size(max=100) String host,
             /** 宿主自报版本。 */ @Size(max=100) String hostVersion,
-            /** 当前 Python 工具版本。 */ @NotBlank @Pattern(regexp="0\\.6\\.0") String toolVersion,
+            /** 当前 Python 工具版本。 */ @NotBlank @Pattern(regexp="0\\.7\\.0") String toolVersion,
             /** 来源属性。 */ @NotBlank @Pattern(regexp="HOST_REPORTED|UNKNOWN") String metadataSource) {}
 
     /** 当前无可信用量和费用通道，不能把未知填写为零。 */

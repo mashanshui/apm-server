@@ -48,7 +48,7 @@
 | `src/utils/` | URL 查询往返、本地时间范围、图表主题与展示、诊断与符号格式化、卡顿证据与内存来源管理 |
 | `package.json`、`vite.config.ts`、`vitest.config.ts` | 依赖基线、本地 `/api` 代理、生产构建与 Vitest 配置 |
 
-本地单事件 AI分析核心代码位于 `src/api/analysisApi.ts`、`src/types/analysis.ts` 与 `src/components/CrashAnalysisPanel.vue`，应用 Agent Token 管理统一由 `src/components/QueryTokenPanel.vue` 承载，详见[单事件本地分析](local-analysis.md)。
+本地单事件 AI分析核心代码位于 `src/api/analysisApi.ts`、`src/types/analysis.ts` 与 `src/components/EventAnalysisPanel.vue`，应用 Agent Token 管理与 Skill 安装包下载统一由 `src/components/QueryTokenPanel.vue` 承载，详见[单事件本地分析](local-analysis.md)。
 
 ## 后端工程入口
 

@@ -9,7 +9,7 @@
 | 层次 | 事实与限制 |
 |---|---|
 | 自动化 | 后端 264 项：260 通过、既有 processor SHA 失败 1、条件跳过 3；构建登记/任务 PostgreSQL 25 项通过。Python 68 项、前端 120 项通过，前端类型检查与生产构建通过；MCP 15 项通过 |
-| 真实模型合成任务 | 正式 Python CLI、Docker/OpenCode/DeepSeek 官方模型完成三行独立合成 Git 源码分析和回传；见 [Worker 记录](../../../agent-skills/apm-crash-analyze/worker/validation.md)，不计入质量样本 |
+| 真实模型合成任务 | 正式 Python CLI、Docker/OpenCode/DeepSeek 官方模型完成三行独立合成 Git 源码分析和回传；见 [Worker 记录](../../../agent-skills/apm-analyze/worker/validation.md)（历史目录已迁移至 `apm-analyze`），不计入质量样本 |
 | Performance 构建 | 完整干净提交 d9ea6b51b39b1435c9c5d1aebad9ada8b9c10610；JBR 21 assembleRelease 成功，既有签名覆盖安装成功，拉取设备实际 base.apk 后 SHA-256 与本次产物相同，无源码/签名配置改动 |
 | 真机上报 | Android 10 设备触发现有崩溃按钮，重启后云端取得本次 buildId 的真实单事件；未保存设备序列号或安装标识到仓库 |
 | 本地重放 | 仅为开发验收按 buildId、近一小时、LIMIT 1 的有界云端查询取得事件，在临时本地应用重放同 eventId 和原始异常链；验收工具执行数据库查询，Worker 本身始终只调用授权 HTTP |

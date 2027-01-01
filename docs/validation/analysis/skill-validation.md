@@ -6,7 +6,7 @@
 
 ## 结构和运行条件
 
-- [Skill 入口](../../../agent-skills/apm-crash-analyze/SKILL.md)、[安装与使用](../../../agent-skills/apm-crash-analyze/README.md) 和 Codex 展示信息已交付。项目 `.agents/skills/apm-crash-analyze` 使用相对符号链接指向交付目录，无本机固定路径。
+- [Skill 入口](../../../agent-skills/apm-analyze/SKILL.md)、[安装与使用](../../../agent-skills/apm-analyze/README.md)（原 `apm-crash-analyze` 已迁移）和 Codex 展示信息已交付。当时项目 `.agents/skills/apm-crash-analyze` 使用相对符号链接指向交付目录，无本机固定路径。
 - skill-creator 官方 `quick_validate.py` 通过。其 PyYAML 6.0.3 仅安装在临时验证目录，没有修改 Worker 依赖或锁文件。
 - `.venv/bin/python -m pytest -q tests/test_cli.py tests/test_runner.py tests/test_state.py`：22 项通过。覆盖配置阻断零模型、诊断不输出秘密、回传响应丢失同摘要恢复、停止未知门禁及私有状态保护。
 - 本机 Codex CLI 版本 `0.159.2`，已有 ChatGPT 登录；真实本地后端和 Vite 健康入口分别返回 200。用户已明确允许独立宿主进程、受控失败场景和一次 READY 任务分析。

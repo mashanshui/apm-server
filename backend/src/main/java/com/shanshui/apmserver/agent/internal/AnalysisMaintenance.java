@@ -19,16 +19,16 @@ public class AnalysisMaintenance {
     public void sweep() {
         // 保留摘要和归属用于幂等重传。
         int reportCount = jdbc.update("""
-            UPDATE crash_analysis_report SET content_expired=true,result=NULL,result_text=NULL
-            WHERE report_id IN (SELECT report_id FROM crash_analysis_report
+            UPDATE analysis_report SET content_expired=true,result=NULL,result_text=NULL
+            WHERE report_id IN (SELECT report_id FROM analysis_report
                 WHERE NOT content_expired AND created_at < now()-interval '30 days'
                 ORDER BY created_at,report_id LIMIT 100 FOR UPDATE SKIP LOCKED)
             """);
         if (reportCount > 0) LoggerFactory.getLogger(getClass()).info("清理过期分析正文 {} 份", reportCount);
         // 同步清理超过 30 天的挂接修复记录正文，保留元数据与状态。
         int repairCount = jdbc.update("""
-            UPDATE crash_analysis_report_repair SET content_expired=true,result=NULL,result_text=NULL
-            WHERE repair_id IN (SELECT repair_id FROM crash_analysis_report_repair
+            UPDATE analysis_report_repair SET content_expired=true,result=NULL,result_text=NULL
+            WHERE repair_id IN (SELECT repair_id FROM analysis_report_repair
                 WHERE NOT content_expired AND created_at < now()-interval '30 days'
                 ORDER BY created_at,repair_id LIMIT 100 FOR UPDATE SKIP LOCKED)
             """);

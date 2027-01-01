@@ -6,7 +6,7 @@
 
 ## 当前实现与边界
 
-新任务使用 HOST_AGENT，当前宿主按 [apm-crash-analyze](../../../agent-skills/apm-crash-analyze/SKILL.md) 直接分析。Python 0.2.0 提供 prepare/read/search/submit/status/stop，负责固定提交材料、独立 Worker 身份、租约看护、真实读取范围、引用和结果幂等核验；当前 CLI 不启动 OpenCode、Docker 或 DeepSeek。旧执行器代码与测试保留为历史验证材料，不作为新任务入口。
+新任务使用 HOST_AGENT，当前宿主按 [apm-crash-analyze（现已演进为 apm-analyze）](../../../agent-skills/apm-analyze/SKILL.md) 直接分析。Python 0.2.0 提供 prepare/read/search/submit/status/stop，负责固定提交材料、独立 Worker 身份、租约看护、真实读取范围、引用和结果幂等核验；当前 CLI 不启动 OpenCode、Docker 或 DeepSeek。旧执行器代码与测试保留为历史验证材料，不作为新任务入口。
 
 工具与宿主停止分别记录。Python 可以关闭材料并报告 localToolsStopped=true，不能统一控制宿主所有模型请求、Token 或中止。报告成功可保持 hostStopState=UNKNOWN、stopConfirmed=false，继续阻止新尝试及原 Worker 新领取。管理员须实际核验本次宿主分析结束后另留审计；不要求关闭整个桌面应用，也不能只引用模型回答作为证明。
 
@@ -90,7 +90,7 @@ agent-worker/.venv/bin/pytest agent-worker/tests -q
 | API | [分析契约](../../api/analysis-api.md) |
 | 客户端 | [接入入口](../../client-integration/README.md)，仅补试点验收导航，事件契约无变化 |
 | 跨端 | [Agent 总体方案](../../../apm-agent-platform-design.md)、[验收入口](README.md)、本文及脱敏 JSON/截图 |
-| Worker/Skill | [Worker README](../../../agent-skills/apm-crash-analyze/worker/README.md)、[Skill](../../../agent-skills/apm-crash-analyze/SKILL.md)、[安装说明](../../../agent-skills/apm-crash-analyze/README.md) |
+| Worker/Skill | [Worker README](../../../agent-skills/apm-analyze/worker/README.md)、[Skill](../../../agent-skills/apm-analyze/SKILL.md)、[安装说明](../../../agent-skills/apm-analyze/README.md)（原 `apm-crash-analyze` 已迁移） |
 | OpenSpec | [提案](../../../openspec/changes/archive/2026-10-04-add-local-crash-analysis/proposal.md)、[设计](../../../openspec/changes/archive/2026-10-04-add-local-crash-analysis/design.md)、Worker/任务/前端 delta 规范和[任务清单](../../../openspec/changes/archive/2026-10-04-add-local-crash-analysis/tasks.md) |
 
 未归档、未提交、未部署云端修复或模型管理。实际宿主停止未知仍需真实管理员核验，质量和生产能力继续按上述边界记录。

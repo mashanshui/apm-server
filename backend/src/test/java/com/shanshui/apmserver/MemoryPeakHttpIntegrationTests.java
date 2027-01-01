@@ -288,7 +288,7 @@ class MemoryPeakHttpIntegrationTests {
                 chain.add(Map.of("referenceType", "instance", "reference", "com.shanshui.performance."
                         + (node == 8 ? "HomeActivity" : node == 4 && index % 2 == 1 ? "Observer" : "Listener" + node)));
             }
-            var paths = List.of(Map.of("signature", "secondary", "gcRoot", "Thread", "leakReason", "Retained",
+            var paths = List.of(Map.of("signature", "secondary", "gcRoot", "Thread", "leakReason", "Fragment Leak",
                             "path", chain.subList(0, 2), "instanceCount", 1),
                     Map.of("signature", "home", "gcRoot", "Thread", "leakReason", "Activity Leak",
                             "path", chain, "instanceCount", 1));

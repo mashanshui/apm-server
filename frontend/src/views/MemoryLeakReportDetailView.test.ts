@@ -1,3 +1,7 @@
+/** 只检查面板收到的事件身份，避免访问网络。 */
+vi.mock('../components/EventAnalysisPanel.vue', () => ({ default: {
+  props: ['eventType', 'eventId'], template: '<div class="analysis-stub">{{ eventType }}/{{ eventId }}</div>',
+} }))
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
@@ -46,6 +50,9 @@ describe('MemoryLeakReportDetailView', () => {
     /** 检查每条路径自己的提示和导航目标。 */
     const view = render()
     await flushPromises()
+    await view.get('#memory-tab-analysis').trigger('click')
+    expect(view.get('.analysis-stub').text()).toBe('memory-leak/' + value.eventId)
+    await view.get('#memory-tab-path').trigger('click')
     /** 折叠态同样显示不纳入统计的说明。 */
     const paths = view.findAll('.report-path')
     expect(paths).toHaveLength(3)

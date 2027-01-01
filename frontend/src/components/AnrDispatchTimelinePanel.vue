@@ -20,6 +20,8 @@ const selectedKey = ref('')
 const popoverKey = ref('')
 /** 避免多个面板的辅助说明标识发生冲突。 */
 const popoverId = useId()
+/** 关联时序图说明与悬停提示。 */
+const explanationId = useId()
 /** 悬浮信息在视口内的位置。 */
 const popoverStyle = ref<Record<string, string>>({})
 /** 悬浮信息位于卡片上方或下方。 */
@@ -239,7 +241,10 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', handleScroll, true)
 
     <template v-if="timeline && timeline.status !== 'unavailable' && hasRecords">
       <div class="dispatch-controls">
-        <span class="dispatch-explanation">时序图说明 <span title="卡片按采样前的调度顺序排列，Wall 为实际执行或间隔耗时。" aria-label="卡片按调度顺序排列，Wall 为实际执行或间隔耗时">ⓘ</span></span>
+        <span class="dispatch-explanation" tabindex="0" :aria-describedby="explanationId">
+          时序图说明 <span aria-hidden="true">ⓘ</span>
+          <span :id="explanationId" role="tooltip">卡片按采样前的调度顺序排列，Wall 为实际执行或间隔耗时。</span>
+        </span>
         <label class="dispatch-filter"><input v-model="longOnly" type="checkbox">仅显示长耗时消息</label>
       </div>
 
@@ -332,8 +337,15 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', handleScroll, true)
 .dispatch-heading { align-items: flex-start; }
 .dispatch-heading p { margin: var(--space-4) 0 0; }
 .dispatch-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); margin: var(--space-24) 0 var(--space-18); }
-.dispatch-explanation { color: var(--dispatch-label); font-size: var(--font-size-13); font-weight: 650; }
-.dispatch-explanation span { color: var(--dispatch-muted); cursor: help; }
+.dispatch-explanation { position: relative; cursor: help; color: var(--dispatch-label); font-size: var(--font-size-13); font-weight: 650; }
+.dispatch-explanation [aria-hidden] { color: var(--dispatch-muted); }
+.dispatch-explanation [role="tooltip"] {
+  display: none; position: absolute; z-index: 5; left: 0; bottom: 100%;
+  width: min(300px, 70vw); padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--dispatch-divider); border-radius: var(--radius-sm);
+  background: var(--surface); box-shadow: var(--shadow-dispatch); font-weight: 400; line-height: 1.6;
+}
+.dispatch-explanation:is(:hover, :focus-visible) [role="tooltip"] { display: block; }
 .dispatch-filter { display: flex; align-items: center; gap: var(--space-8); color: var(--dispatch-text); font-size: var(--font-size-13); white-space: nowrap; }
 .dispatch-filter input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); }
 .dispatch-navigation { display: flex; align-items: stretch; gap: var(--space-8); }

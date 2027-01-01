@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EventAnalysisPanel from '../components/EventAnalysisPanel.vue'
 import AppBadge from '../components/common/AppBadge.vue'
 import AppButton from '../components/common/AppButton.vue'
 import { parseVersionOrigin, versionOrigin } from '../utils/versionReturn'
@@ -79,6 +80,7 @@ const detailTabs = [
   { key: 'memory', label: '内存快照' },
   { key: 'openFiles', label: 'FD 信息' },
   { key: 'process', label: '进程信息' },
+  { key: 'analysis', label: 'AI分析' },
 ] as const
 // 更换事件后不沿用上一个事件的分区选择。
 watch(() => eventId.value, () => { activeTab.value = 'main' })
@@ -321,6 +323,10 @@ onBeforeUnmount(() => {
           <DiagnosticLogcat v-show="activeTab === 'logcat'" id="anr-detail-panel-logcat" role="tabpanel" aria-labelledby="anr-detail-tab-logcat" tabindex="0" :logcat="event.anr.diagnostics?.logcat ?? null" />
           <DiagnosticMemory v-show="activeTab === 'memory'" id="anr-detail-panel-memory" role="tabpanel" aria-labelledby="anr-detail-tab-memory" tabindex="0" :memory="event.anr.diagnostics?.memory ?? null" />
           <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="anr-detail-panel-openFiles" role="tabpanel" aria-labelledby="anr-detail-tab-openFiles" tabindex="0" :open-files="event.anr.diagnostics?.openFiles ?? null" />
+          <div v-show="activeTab === 'analysis'" id="anr-detail-panel-analysis" role="tabpanel"
+            aria-labelledby="anr-detail-tab-analysis" tabindex="0">
+            <EventAnalysisPanel v-if="activeTab === 'analysis'" event-type="anr" :app-id="appId" :event-id="event.metadata.eventId" />
+          </div>
           <DiagnosticProcess v-show="activeTab === 'process'" id="anr-detail-panel-process" role="tabpanel" aria-labelledby="anr-detail-tab-process" tabindex="0" :process="event.anr.diagnostics?.process ?? null" :device="event.anr.diagnostics?.device ?? null" />
         </template>
       </div>

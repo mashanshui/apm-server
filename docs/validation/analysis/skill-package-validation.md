@@ -32,7 +32,7 @@
 
 ## 文档归属
 
-同步 [Skill 安装](../../../agent-skills/apm-crash-analyze/README.md)、[交付入口](../../../agent-skills/README.md)、[Worker 说明](../../../agent-skills/apm-crash-analyze/worker/README.md)、平台知识库及后端/前端已有 Worker 导航。API、客户端事件和 MCP 契约没有变化。既有 [宿主分析验收](host-analysis-validation.md) 和历史质量结果保持原边界。
+同步 [Skill 安装](../../../agent-skills/apm-analyze/README.md)、[交付入口](../../../agent-skills/README.md)、[Worker 说明](../../../agent-skills/apm-analyze/worker/README.md)（原 `apm-crash-analyze` 已迁移）、平台知识库及后端/前端已有 Worker 导航。API、客户端事件和 MCP 契约没有变化。既有 [宿主分析验收](host-analysis-validation.md) 和历史质量结果保持原边界。
 
 ## 2026-10-03 本地配置交付增量
 

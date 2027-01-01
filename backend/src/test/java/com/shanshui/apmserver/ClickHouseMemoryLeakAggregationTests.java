@@ -23,7 +23,10 @@ class ClickHouseMemoryLeakAggregationTests {
             .withEnv("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT","1").withExposedPorts(8123);
     /** 固定应用和纳秒时间边界。 */
     private static final UUID APP = TestAppIds.id("memory-aggregation");
-    private static final Instant FROM=Instant.parse("2026-10-01T00:00:00Z"), TO=FROM.plusSeconds(86400);
+    /** 选用昨日 UTC，确保固定小时样本始终处于 90 天保留期内。 */
+    private static final java.time.LocalDate SAMPLE_DAY = java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(1);
+    /** 内存参考仓库与 ClickHouse 共享同一天的查询范围。 */
+    private static final Instant FROM = SAMPLE_DAY.atStartOfDay().toInstant(java.time.ZoneOffset.UTC), TO = FROM.plusSeconds(86400);
     /** 路径序列化与返回字段核对。 */
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -132,7 +135,7 @@ class ClickHouseMemoryLeakAggregationTests {
         // 至少一万份各三条路径的报告：输入由数据库生成，Java 仅接收一个问题页。
         client.execute("TRUNCATE TABLE apm_memory_report");
         String paths=mapper.writeValueAsString(List.of(path("A","a"),path("B","b"),path("C","c")));
-        client.execute("INSERT INTO apm_memory_report (app_id,event_id,event_time,received_time,package_name,app_version,version_code,anonymous_device_id,process_name,session_id,build_id,environment,channel,device_model,scene,manufacturer,sdk_int,dump_reason,report_json,gc_paths_json,payload_hash,attachment_bytes) SELECT '"+APP+"',toUUID(concat('00000000-0000-4000-8000-',leftPad(toString(number+1),12,'0'))),toDateTime64('2026-10-01 00:00:00',3,'UTC'),toDateTime64('2026-10-01 01:00:00',3,'UTC'),'synthetic',concat('v',toString(number%150)),1,concat('d',toString(number%100)),'p','','','production','official','Pixel','s','m',30,'test','invalid report body','"+escape(paths)+"',repeat('0',64),0 FROM numbers(10000)");
+        client.execute("INSERT INTO apm_memory_report (app_id,event_id,event_time,received_time,package_name,app_version,version_code,anonymous_device_id,process_name,session_id,build_id,environment,channel,device_model,scene,manufacturer,sdk_int,dump_reason,report_json,gc_paths_json,payload_hash,attachment_bytes) SELECT '"+APP+"',toUUID(concat('00000000-0000-4000-8000-',leftPad(toString(number+1),12,'0'))),toDateTime64('" + SAMPLE_DAY + " 00:00:00',3,'UTC'),toDateTime64('" + SAMPLE_DAY + " 01:00:00',3,'UTC'),'synthetic',concat('v',toString(number%150)),1,concat('d',toString(number%100)),'p','','','production','official','Pixel','s','m',30,'test','invalid report body','"+escape(paths)+"',repeat('0',64),0 FROM numbers(10000)");
         String plan=client.execute("EXPLAIN indexes=1 "+ClickHouseMemoryLeakQuerySql.issues(filter(null,null),1,1,"occurrences","desc").replace(" FORMAT JSONEachRow",""));
         for(int size:List.of(1,100)) {
             var page=query.issues(filter(null,null),1,size,"occurrences","desc"); assertEquals(30000,page.totalOccurrences()); assertEquals(150,page.items().getFirst().versions().size());
@@ -209,7 +212,7 @@ class ClickHouseMemoryLeakAggregationTests {
     }
     /** 直接写事实列并置无效 report_json，证明聚合不读取正文。 */
     private void appendRaw(ClickHouseHttpClient client,MemoryLeakReport report) {
-        client.execute("INSERT INTO apm_memory_report (app_id,event_id,event_time,received_time,package_name,app_version,version_code,anonymous_device_id,process_name,session_id,build_id,environment,channel,device_model,scene,manufacturer,sdk_int,dump_reason,report_json,gc_paths_json,payload_hash,attachment_bytes) VALUES ('"+report.appId()+"','"+report.eventId()+"','2026-10-01 00:00:00','2026-10-01 01:00:00','synthetic','"+report.appVersion()+"',1,'"+report.anonymousDeviceId()+"','p','','','production','official','Pixel','s','m',30,'test','invalid report','"+escape(mapper.writeValueAsString(report.paths()))+"',repeat('0',64),0)");
+        client.execute("INSERT INTO apm_memory_report (app_id,event_id,event_time,received_time,package_name,app_version,version_code,anonymous_device_id,process_name,session_id,build_id,environment,channel,device_model,scene,manufacturer,sdk_int,dump_reason,report_json,gc_paths_json,payload_hash,attachment_bytes) VALUES ('"+report.appId()+"','"+report.eventId()+"','" + SAMPLE_DAY + " 00:00:00','" + SAMPLE_DAY + " 01:00:00','synthetic','"+report.appVersion()+"',1,'"+report.anonymousDeviceId()+"','p','','','production','official','Pixel','s','m',30,'test','invalid report','"+escape(mapper.writeValueAsString(report.paths()))+"',repeat('0',64),0)");
     }
     /** 固定范围及路径条件。 */
     private MemoryLeakQueryFilter filter(String signature,String keyword) { return new MemoryLeakQueryFilter(APP,FROM,TO,null,null,null,null,null,null,null,null,signature,keyword); }

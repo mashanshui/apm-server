@@ -12,7 +12,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import CrashReports from '../components/CrashReports.vue'
 import FilterBar from '../components/FilterBar.vue'
 import { useRoute, useRouter } from 'vue-router'
-import CrashAnalysisPanel from '../components/CrashAnalysisPanel.vue'
+import EventAnalysisPanel from '../components/EventAnalysisPanel.vue'
 import DetailTabs from '../components/DetailTabs.vue'
 import DiagnosticLogcat from '../components/DiagnosticLogcat.vue'
 import DiagnosticMemory from '../components/DiagnosticMemory.vue'
@@ -142,7 +142,7 @@ const retraceLines = computed(() => {
     isApp: Boolean(pkg && text.includes(pkg)),
   }))
 })
-/** 详情分区按钮列表；AI分析仅 JVM fatal 事件提供。 */
+/** 详情分区按钮列表；AI分析仅 JVM 或 Native 致命崩溃提供。 */
 const detailTabs = computed(() => {
   /** 基础分区。 */
   const tabs = [
@@ -153,7 +153,7 @@ const detailTabs = computed(() => {
     { key: 'openFiles', label: 'FD 信息' },
     { key: 'process', label: '进程信息' },
   ]
-  if (event.value?.crashKind === 'jvm' && event.value.fatal) tabs.push({ key: 'analysis', label: 'AI分析' })
+  if (event.value?.fatal === true && ['jvm', 'native'].includes(event.value.crashKind)) tabs.push({ key: 'analysis', label: 'AI分析' })
   return tabs
 })
 /** 详情仅读取持久化状态，不触发还原。 */
@@ -377,7 +377,7 @@ onBeforeUnmount(() => {
             <DiagnosticMemory v-show="activeTab === 'memory'" id="crash-detail-panel-memory" role="tabpanel" aria-labelledby="crash-detail-tab-memory" tabindex="0" :memory="event.diagnostics?.memory ?? null" />
             <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="crash-detail-panel-openFiles" role="tabpanel" aria-labelledby="crash-detail-tab-openFiles" tabindex="0" :open-files="event.diagnostics?.openFiles ?? null" />
             <DiagnosticProcess v-show="activeTab === 'process'" id="crash-detail-panel-process" role="tabpanel" aria-labelledby="crash-detail-tab-process" tabindex="0" :process="event.diagnostics?.process ?? null" :device="event.diagnostics?.device ?? null" />
-            <CrashAnalysisPanel v-if="event.crashKind === 'jvm' && event.fatal" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" />
+            <EventAnalysisPanel event-type="crash" v-if="event.fatal === true && ['jvm', 'native'].includes(event.crashKind)" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" />
           </template>
           <StatusMessage v-else kind="empty" message="暂无选中的上报记录" />
         </article>

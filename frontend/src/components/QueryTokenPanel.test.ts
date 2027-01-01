@@ -11,7 +11,7 @@ vi.mock('../api/queryTokenApi', () => ({
 }))
 
 vi.mock('../api/analysisApi', () => ({
-  analysisApi: { list: vi.fn(), downloadCrashAnalyzeSkill: vi.fn() },
+  analysisApi: { list: vi.fn(), downloadAnalyzeSkill: vi.fn() },
 }))
 
 /** 管理列表只使用无完整秘密的元数据。 */
@@ -158,7 +158,7 @@ describe('QueryTokenPanel', () => {
   it('downloads crash analyze skill package with current platformUrl and handles error and reset', async () => {
     /** 受控异步下载响应，用于验证防重复点击。 */
     const pending = deferred<{ blob: Blob; fileName: string }>()
-    skillApi.downloadCrashAnalyzeSkill.mockReturnValueOnce(pending.promise)
+    skillApi.downloadAnalyzeSkill.mockReturnValueOnce(pending.promise)
     /** 模拟浏览器对象地址生成与回收。 */
     const createObjectURL = vi.fn().mockReturnValue('blob:skill-package')
     const revokeObjectURL = vi.fn()
@@ -172,30 +172,30 @@ describe('QueryTokenPanel', () => {
 
       /** 面板头部右侧的下载按钮。 */
       const downloadButton = wrapper.get('.query-token-header-actions button')
-      expect(downloadButton.text()).toBe('下载 Crash 分析 Skill')
+      expect(downloadButton.text()).toBe('下载 AI 分析 Skill')
       await downloadButton.trigger('click')
       await downloadButton.trigger('click')
 
-      expect(skillApi.downloadCrashAnalyzeSkill).toHaveBeenCalledTimes(1)
-      expect(skillApi.downloadCrashAnalyzeSkill).toHaveBeenCalledWith(window.location.origin, expect.any(AbortSignal))
+      expect(skillApi.downloadAnalyzeSkill).toHaveBeenCalledTimes(1)
+      expect(skillApi.downloadAnalyzeSkill).toHaveBeenCalledWith(window.location.origin, expect.any(AbortSignal))
       expect(downloadButton.text()).toBe('正在下载…')
 
-      pending.resolve({ blob: new Blob(['zip'], { type: 'application/zip' }), fileName: 'apm-crash-analyze-0.6.0.zip' })
+      pending.resolve({ blob: new Blob(['zip'], { type: 'application/zip' }), fileName: 'apm-analyze-0.7.0.zip' })
       await flushPromises()
 
       expect(createObjectURL).toHaveBeenCalledTimes(1)
       expect(anchorClick).toHaveBeenCalledTimes(1)
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:skill-package')
-      expect(wrapper.text()).toContain('已开始下载 apm-crash-analyze-0.6.0.zip')
+      expect(wrapper.text()).toContain('已开始下载 apm-analyze-0.7.0.zip')
       expect(wrapper.text()).toContain(window.location.origin)
 
       // 切换应用时清除下载提示并取消在途请求。
       await wrapper.setProps({ appId: 'app-b' })
       await flushPromises()
-      expect(wrapper.text()).not.toContain('已开始下载 apm-crash-analyze-0.6.0.zip')
+      expect(wrapper.text()).not.toContain('已开始下载 apm-analyze-0.7.0.zip')
 
       // 下载失败时在面板内展示错误信息。
-      skillApi.downloadCrashAnalyzeSkill.mockRejectedValueOnce(new ApiError({
+      skillApi.downloadAnalyzeSkill.mockRejectedValueOnce(new ApiError({
         status: 400,
         code: 'INVALID_PLATFORM_URL',
         message: 'platformUrl 主机与当前访问站点不一致',

@@ -18,6 +18,7 @@ vi.mock('../stores/apps', () => ({ useAppStore: () => ({ apps: [{ appId: 'app-1'
 /** 创建页面并用简单组件替代图表和应用壳层。 */
 function render() {
   return mount(MemoryLeakIssueDetailView, { global: { stubs: {
+    EventAnalysisPanel: { props: ['eventType', 'eventId'], template: '<div class="analysis-stub">{{ eventType }}/{{ eventId }}</div>' },
     AppLayout: { template: '<main><slot /></main>' }, MemoryLeakFilterBar: { template: '<div />' },
     MemoryLeakTrendChart: { template: '<div>趋势图</div>' }, MemoryLeakPathChain: { template: '<div>引用链节点</div>' }, RouterLink: RouterLinkStub,
   } } })
@@ -36,6 +37,17 @@ describe('MemoryLeakIssueDetailView', () => {
     api.trend.mockRejectedValue(new Error('趋势请求失败'))
     api.reports.mockResolvedValue({ total: 60, page: 2, pageSize: 20, items: [{ eventId: 'event-1', occurredAt: '2026-01-01T12:00:00Z',
       appVersion: '1.0', deviceModel: 'Pixel', manufacturer: 'Example', sdkInt: 34, scene: 'Home', dumpReason: 'manual', processName: 'main' }] })
+  })
+
+  /** 内嵌分析必须使用选中报告的事件标识，不能使用问题签名。 */
+  it('内嵌报告使用选中的事件读取分析', async () => {
+    const wrapper = render() // 模拟问题页初次加载。
+    await flushPromises()
+    await wrapper.get('.report-row').trigger('click')
+    await flushPromises()
+    await wrapper.get('#memory-tab-analysis').trigger('click')
+    expect(wrapper.get('.analysis-stub').text()).toBe('memory-leak/event-1')
+    wrapper.unmount()
   })
 
   it('不显示签名筛选后的占比，趋势失败时仍显示报告并恢复 URL 查询', async () => {

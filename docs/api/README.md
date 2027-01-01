@@ -18,7 +18,7 @@
 | SDK 远程配置 | [SDK 远程配置 API](sdk-remote-config-api.md) | 应用级读写、参数边界、App Key 拉取及 ETag 协商 |
 | 应用 Agent 凭据 | [应用 Agent Token 管理 API](query-token-api.md) | 应用 Agent Token（`apm_qt_`）创建、分页列表、撤销、期限、双开关放行及一次展示 |
 | Agent 查询 | [Agent 只读查询 HTTP API](agent-query-api.md) | Token 复用、19 个 GET 入口、配额和错误 |
-| 本地分析 | [单事件分析 API](analysis-api.md) | 免任务按 `eventId` 直连取证与按需诊断、幂等回传版本 5 报告、先分析后修复挂接记录与 30 天清理 |
+| 本地分析 | [单事件分析 API](analysis-api.md) | 覆盖 Crash（JVM/Native fatal）、ANR、Jank、Memory Leak 的直连取证（v4）与按需诊断、幂等回传主报告/追加修复（v6）、Skill 下载与 30 天清理 |
 | MCP | [APM 查询 MCP 工具 API](mcp-api.md) | 19 个只读工具、结构化证据、片段续读和结果边界 |
 | Crash | [Crash API 与统计公式](crash-api.md) | JVM/Native 批量上报、总览、趋势、Issue、事件详情和统计状态 |
 | Crash | [Crash 上报错误码](crash-error-codes.md) | 批次级/事件级错误、部分接受和重试语义 |

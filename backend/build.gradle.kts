@@ -98,21 +98,25 @@ tasks.register<JavaExec>("backfillJank") {
     mainClass.set("com.shanshui.apmserver.jank.internal.persistence.JankBackfill")
 }
 
-// 共享 Crash 分析 Skill 源码目录，仅按公开白名单声明输入，排除本地配置与虚拟环境。
-val crashAnalyzeSkillSourceDir = layout.projectDirectory.dir("../agent-skills/apm-crash-analyze")
+// 共享 AI 分析 Skill 源码目录，仅按公开白名单声明输入，排除本地配置与虚拟环境。
+val analyzeSkillSourceDir = layout.projectDirectory.dir("../agent-skills/apm-analyze")
 // 共享 Skill 打包脚本，保证网页下载产物与 CLI 打包脚本完全一致。
-val crashAnalyzeSkillPackageScript = layout.projectDirectory.file("../scripts/package-agent-skill.py")
+val analyzeSkillPackageScript = layout.projectDirectory.file("../scripts/package-agent-skill.py")
 // Gradle 生成的 Skill 类路径资源根目录。
 val generatedSkillResourcesDir = layout.buildDirectory.dir("generated/resources/agent-skills")
 
 // 在后端资源处理前调用共享打包脚本生成基础 Skill ZIP。
-val packageCrashAnalyzeSkill by tasks.registering(Exec::class) {
-    description = "使用共享打包脚本生成 Crash 分析 Skill 基础安装包"
-    inputs.file(crashAnalyzeSkillPackageScript)
+val packageAnalyzeSkill by tasks.registering(Exec::class) {
+    description = "使用共享打包脚本生成 AI 分析 Skill 基础安装包"
+    inputs.file(analyzeSkillPackageScript)
     inputs.files(
-        fileTree(crashAnalyzeSkillSourceDir) {
+        fileTree(analyzeSkillSourceDir) {
             include(
                 "SKILL.md",
+                "references/crash.md",
+                "references/anr.md",
+                "references/jank.md",
+                "references/memory-leak.md",
                 "README.md",
                 ".gitignore",
                 "agents/openai.yaml",
@@ -126,8 +130,8 @@ val packageCrashAnalyzeSkill by tasks.registering(Exec::class) {
         }
     )
     outputs.dir(generatedSkillResourcesDir)
-    // 目标 ZIP 位于类路径 agent-skills/apm-crash-analyze.zip。
-    val outputZip = generatedSkillResourcesDir.map { it.file("agent-skills/apm-crash-analyze.zip") }
+    // 目标 ZIP 位于类路径 agent-skills/apm-analyze.zip。
+    val outputZip = generatedSkillResourcesDir.map { it.file("agent-skills/apm-analyze.zip") }
     // 允许通过 APM_PYTHON 指定解释器，未配置时按系统默认选择 python3/python。
     val pythonCommand = providers.environmentVariable("APM_PYTHON").orElse(
         if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3"
@@ -137,12 +141,12 @@ val packageCrashAnalyzeSkill by tasks.registering(Exec::class) {
     }
     commandLine(
         pythonCommand.get(),
-        crashAnalyzeSkillPackageScript.asFile.absolutePath,
+        analyzeSkillPackageScript.asFile.absolutePath,
         "--output",
         outputZip.get().asFile.absolutePath,
     )
 }
 
 sourceSets.main {
-    resources.srcDir(packageCrashAnalyzeSkill)
+    resources.srcDir(packageAnalyzeSkill)
 }

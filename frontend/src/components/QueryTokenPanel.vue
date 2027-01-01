@@ -48,7 +48,7 @@ const confirmId = ref<string | null>(null)
 const revokingId = ref<string | null>(null)
 /** 撤销错误。 */
 const revokeError = ref<string | null>(null)
-/** Crash 分析 Skill 下载进行中状态。 */
+/** AI 分析 Skill 下载进行中状态。 */
 const downloadingSkill = ref(false)
 /** Skill 下载成功后的配置引导提示。 */
 const skillDownloadNotice = ref<string | null>(null)
@@ -242,7 +242,7 @@ function triggerBrowserDownload(blob: Blob, fileName: string): void {
 }
 
 /**
- * 从后端受鉴权接口下载自动预填当前平台地址的 Crash 分析 Skill 安装包。
+ * 从后端受鉴权接口下载自动预填当前平台地址的 AI 分析 Skill 安装包。
  */
 async function downloadSkill(): Promise<void> {
   if (!props.canManage || downloadingSkill.value) return
@@ -258,15 +258,15 @@ async function downloadSkill(): Promise<void> {
   const platformUrl = resolveCurrentPlatformUrl()
   try {
     /** 拉取预填当前站点地址的 Skill 压缩包。 */
-    const { blob, fileName } = await analysisApi.downloadCrashAnalyzeSkill(platformUrl, controller.signal)
+    const { blob, fileName } = await analysisApi.downloadAnalyzeSkill(platformUrl, controller.signal)
     if (currentGeneration !== generation || requestedAppId !== props.appId) return
     triggerBrowserDownload(blob, fileName)
-    skillDownloadNotice.value = `已开始下载 ${fileName}（已自动预填平台地址 ${platformUrl}）。解压到 AI Agent 技能目录后，请在 config.local.json 填入下方创建的 Agent Token，并将文件权限设为 600。`
-    console.info('[QueryTokenPanel] Crash 分析 Skill 下载成功', { appId: requestedAppId, fileName, platformUrl })
+    skillDownloadNotice.value = `已开始下载 ${fileName}（已自动预填平台地址 ${platformUrl}）。解压到 AI Agent 技能目录后，请在 apm-analyze/config.local.json 填入下方创建的 Agent Token，并将文件权限设为 600。`
+    console.info('[QueryTokenPanel] AI 分析 Skill 下载成功', { appId: requestedAppId, fileName })
   } catch (error) {
     if (currentGeneration !== generation || isAbortError(error)) return
     skillDownloadError.value = errorMessage(error)
-    console.warn('[QueryTokenPanel] Crash 分析 Skill 下载失败', { appId: requestedAppId, message: skillDownloadError.value })
+    console.warn('[QueryTokenPanel] AI 分析 Skill 下载失败', { appId: requestedAppId, message: skillDownloadError.value })
   } finally {
     controllers.delete(controller)
     if (currentGeneration === generation) downloadingSkill.value = false
@@ -286,13 +286,13 @@ function tokenStatusTone(status: string) {
 <template>
   <section v-if="canManage" class="panel query-token-panel" aria-label="应用 Agent Token">
     <div class="panel-header form-panel-header">
-      <div><h2>应用 Agent Token</h2><p>MCP 查询只读。开启 AI分析后，已有和新建的有效 Token 均可读取本应用的崩溃证据与诊断信息，并提交报告。完整值仅在创建时显示。</p></div>
+      <div><h2>应用 Agent Token</h2><p>MCP 查询只读。开启 AI分析后，已有和新建的有效 Token 均可读取本应用的崩溃、ANR、卡顿和内存泄漏证据与诊断信息，并提交报告。完整值仅在创建时显示。</p></div>
       <div class="query-token-header-actions">
         <AppButton type="button" class="query-token-skill-button" :disabled="downloadingSkill" @click="downloadSkill">
           <svg class="query-token-skill-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
             <path d="M8 2.5v7.2m0 0L5.2 6.9M8 9.7l2.8-2.8M2.8 11.8v1.2a.7.7 0 0 0 .7.7h9a.7.7 0 0 0 .7-.7v-1.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-          <span>{{ downloadingSkill ? '正在下载…' : '下载 Crash 分析 Skill' }}</span>
+          <span>{{ downloadingSkill ? '正在下载…' : '下载 AI 分析 Skill' }}</span>
         </AppButton>
       </div>
     </div>

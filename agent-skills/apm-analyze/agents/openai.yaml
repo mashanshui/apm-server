@@ -1,0 +1,4 @@
+interface:
+  display_name: "事件 AI分析"
+  short_description: "直接发送 事件详情页链接，分析当前项目并回传报告"
+  default_prompt: "使用 $apm-analyze 分析这个 事件详情页链接并回传报告，仅在我明确要求时修复。"

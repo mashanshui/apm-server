@@ -17,6 +17,19 @@ function timeline(): AnrDispatchTimeline {
 enableAutoUnmount(afterEach)
 
 describe('ANR 消息调度时序图', () => {
+  /** 文字和图标共用一个可聚焦的悬停区域。 */
+  it('时序图说明关联耗时提示并支持键盘聚焦', () => {
+    /** 包含调度记录的面板。 */
+    const wrapper = mount(AnrDispatchTimelinePanel, { props: { timeline: timeline(), active: true } })
+    /** 说明文字与图标的公共容器。 */
+    const help = wrapper.get('.dispatch-explanation')
+    /** 说明区域对应的提示。 */
+    const tooltip = help.get('[role="tooltip"]')
+    expect(help.attributes('tabindex')).toBe('0')
+    expect(help.attributes('aria-describedby')).toBe(tooltip.attributes('id'))
+    expect(tooltip.text()).toContain('Wall')
+  })
+
   /** 卡片与默认展开的真实时间刻度均定位到采样点，筛选保留原坐标且排除 200 ms 短消息。 */
   it('按顺序展示消息卡片并保留筛选前的时间坐标', async () => {
     const wrapper = mount(AnrDispatchTimelinePanel, { attachTo: document.body, props: { timeline: timeline(), active: false } })
@@ -46,7 +59,7 @@ describe('ANR 消息调度时序图', () => {
     expect(wrapper.findAll('.dispatch-card').map(card => card.get('.card-number').text())).toEqual(['4', 'ANR'])
     expect(wrapper.get('.dispatch-card.type-long_message').attributes('data-start')).toBe('-500000')
     await marker.trigger('focus')
-    expect(marker.attributes('aria-describedby')).toBe(wrapper.get('[role="tooltip"]').attributes('id'))
+    expect(marker.attributes('aria-describedby')).toBe(wrapper.get('.dispatch-popover[role="tooltip"]').attributes('id'))
   })
 
   /** 卡片在指针和键盘操作时展示安全的详细信息。 */
@@ -56,18 +69,18 @@ describe('ANR 消息调度时序图', () => {
     expect(wrapper.text()).toContain('已逾期 42 ms')
     const short = wrapper.get('.dispatch-card.type-short_group')
     await short.trigger('mouseenter')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain('消息 CPU 时间 (ms)0')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain('消息个数2')
-    expect(short.attributes('aria-describedby')).toBe(wrapper.get('[role="tooltip"]').attributes('id'))
+    expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('消息 CPU 时间 (ms)0')
+    expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('消息个数2')
+    expect(short.attributes('aria-describedby')).toBe(wrapper.get('.dispatch-popover[role="tooltip"]').attributes('id'))
     const long = wrapper.get('.dispatch-card.type-long_message')
     await long.trigger('focus')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain('<script>unsafe</script>')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain('example.Callback')
+    expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('<script>unsafe</script>')
+    expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('example.Callback')
     expect(wrapper.find('script').exists()).toBe(false)
     await wrapper.get('.dispatch-card.type-running').trigger('focus')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain('消息 CPU 时间 (ms)未采集')
+    expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('消息 CPU 时间 (ms)未采集')
     await wrapper.get('.dispatch-card.type-running').trigger('keydown.esc')
-    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    expect(wrapper.find('.dispatch-popover[role="tooltip"]').exists()).toBe(false)
     await wrapper.setProps({ messageWhenMillis: 42 })
     expect(wrapper.text()).toContain('距离计划时间 42 ms')
     await wrapper.setProps({ messageWhenMillis: null })
@@ -86,7 +99,7 @@ describe('ANR 消息调度时序图', () => {
       const card = wrapper.get('.dispatch-card.type-short_group')
       expect(card.text()).toContain('CPU未采集')
       await card.trigger('focus')
-      expect(wrapper.get('[role="tooltip"]').text()).toContain('消息 CPU 时间 (ms)未采集')
+      expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('消息 CPU 时间 (ms)未采集')
     },
   )
 
@@ -97,13 +110,13 @@ describe('ANR 消息调度时序图', () => {
       const wrapper = mount(AnrDispatchTimelinePanel, { attachTo: document.body, props: { timeline: timeline(), active: false } })
       await wrapper.get('.dispatch-card.type-long_message').trigger('mouseenter')
       await wrapper.get('.dispatch-card.type-long_message').trigger('mouseleave')
-      await wrapper.get('[role="tooltip"]').trigger('mouseenter')
+      await wrapper.get('.dispatch-popover[role="tooltip"]').trigger('mouseenter')
       vi.advanceTimersByTime(200)
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(true)
+      expect(wrapper.find('.dispatch-popover[role="tooltip"]').exists()).toBe(true)
       await wrapper.get('.popover-content').trigger('scroll')
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(true)
-      await wrapper.get('[role="tooltip"]').trigger('mouseleave')
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+      expect(wrapper.find('.dispatch-popover[role="tooltip"]').exists()).toBe(true)
+      await wrapper.get('.dispatch-popover[role="tooltip"]').trigger('mouseleave')
+      expect(wrapper.find('.dispatch-popover[role="tooltip"]').exists()).toBe(false)
     } finally {
       vi.useRealTimers()
     }
@@ -134,10 +147,10 @@ describe('ANR 消息调度时序图', () => {
     expect(wrapper.get('.dispatch-marker').attributes('style')).toContain('width: 14px')
     const card = wrapper.get('.dispatch-card')
     await card.trigger('focus')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain('0.001')
+    expect(wrapper.get('.dispatch-popover[role="tooltip"]').text()).toContain('0.001')
     expect(card.element.tagName).toBe('BUTTON')
     await wrapper.get('input[type="checkbox"]').setValue(true)
     expect(wrapper.text()).toContain('当前没有长耗时消息')
-    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    expect(wrapper.find('.dispatch-popover[role="tooltip"]').exists()).toBe(false)
   })
 })

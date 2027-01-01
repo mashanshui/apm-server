@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EventAnalysisPanel from '../components/EventAnalysisPanel.vue'
 import AppButton from '../components/common/AppButton.vue'
 import AnalysisReturn from '../components/AnalysisReturn.vue'
 import ReportListToggle from '../components/ReportListToggle.vue'
@@ -292,7 +293,7 @@ onBeforeUnmount(() => {
             <div class="panel-header">
               <div class="segmented-control" role="tablist">
                 <button
-                  v-for="name in ['调用树', '火焰图', '时间线', '采集信息']"
+                  v-for="name in ['调用树', '火焰图', '时间线', '采集信息', 'AI分析']"
                   :key="name"
                   role="tab"
                   :aria-selected="tab === name"
@@ -321,6 +322,7 @@ onBeforeUnmount(() => {
                 :stack-dictionary="event.analysis.stackDictionary"
                 :exact-message-duration-ns="event.analysis.exactMessageDurationNs"
               />
+              <EventAnalysisPanel v-else-if="tab === 'AI分析'" event-type="jank" :app-id="appId" :event-id="event.eventId" />
               <div v-else>
                 <p>
                   算法 {{ event.algorithmVersion }}　采样间隔

@@ -2,16 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analysisApi } from './analysisApi'
 import { parseContentDispositionFileName } from './http'
 
-describe('analysisApi.downloadCrashAnalyzeSkill', () => {
+describe('analysisApi.downloadAnalyzeSkill', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   it('parses filename from Content-Disposition header', () => {
-    expect(parseContentDispositionFileName('attachment; filename="apm-crash-analyze-0.6.0.zip"'))
-      .toBe('apm-crash-analyze-0.6.0.zip')
-    expect(parseContentDispositionFileName("attachment; filename*=UTF-8''apm-crash-analyze-0.6.0.zip"))
-      .toBe('apm-crash-analyze-0.6.0.zip')
+    expect(parseContentDispositionFileName('attachment; filename="apm-analyze-0.7.0.zip"'))
+      .toBe('apm-analyze-0.7.0.zip')
+    expect(parseContentDispositionFileName("attachment; filename*=UTF-8''apm-analyze-0.7.0.zip"))
+      .toBe('apm-analyze-0.7.0.zip')
     expect(parseContentDispositionFileName(null)).toBeNull()
   })
 
@@ -23,22 +23,22 @@ describe('analysisApi.downloadCrashAnalyzeSkill', () => {
         status: 200,
         headers: {
           'Content-Type': 'application/zip',
-          'Content-Disposition': 'attachment; filename="apm-crash-analyze-0.6.0.zip"',
+          'Content-Disposition': 'attachment; filename="apm-analyze-0.7.0.zip"',
         },
       }),
     )
 
-    const result = await analysisApi.downloadCrashAnalyzeSkill('http://127.0.0.1:8080/console')
+    const result = await analysisApi.downloadAnalyzeSkill('http://127.0.0.1:8080/console')
 
     expect(fetchSpy).toHaveBeenCalledWith(
-      '/api/v1/agent-skills/apm-crash-analyze/download?platformUrl=http%3A%2F%2F127.0.0.1%3A8080%2Fconsole',
+      '/api/v1/agent-skills/apm-analyze/download?platformUrl=http%3A%2F%2F127.0.0.1%3A8080%2Fconsole',
       expect.objectContaining({
         method: 'GET',
         credentials: 'include',
         cache: 'no-store',
       }),
     )
-    expect(result.fileName).toBe('apm-crash-analyze-0.6.0.zip')
+    expect(result.fileName).toBe('apm-analyze-0.7.0.zip')
     expect(result.blob.size).toBe(4)
   })
 
@@ -47,8 +47,8 @@ describe('analysisApi.downloadCrashAnalyzeSkill', () => {
       new Response(new Uint8Array([0x50, 0x4b]), { status: 200 }),
     )
 
-    const result = await analysisApi.downloadCrashAnalyzeSkill('')
-    expect(result.fileName).toBe('apm-crash-analyze.zip')
+    const result = await analysisApi.downloadAnalyzeSkill('')
+    expect(result.fileName).toBe('apm-analyze.zip')
   })
 
   it('dispatches auth-expired on 401 and surfaces backend error messages on 400', async () => {
@@ -60,14 +60,14 @@ describe('analysisApi.downloadCrashAnalyzeSkill', () => {
         .mockResolvedValueOnce(Response.json({ code: 'AUTH_REQUIRED', message: '请先登录' }, { status: 401 }))
         .mockResolvedValueOnce(Response.json({ code: 'INVALID_PLATFORM_URL', message: 'platformUrl 主机与当前访问站点不一致' }, { status: 400 }))
 
-      await expect(analysisApi.downloadCrashAnalyzeSkill('http://127.0.0.1:8080')).rejects.toMatchObject({
+      await expect(analysisApi.downloadAnalyzeSkill('http://127.0.0.1:8080')).rejects.toMatchObject({
         status: 401,
         code: 'AUTH_REQUIRED',
         message: '请先登录',
       })
       expect(expiredHandler).toHaveBeenCalledTimes(1)
 
-      await expect(analysisApi.downloadCrashAnalyzeSkill('https://evil.example.com')).rejects.toMatchObject({
+      await expect(analysisApi.downloadAnalyzeSkill('https://evil.example.com')).rejects.toMatchObject({
         status: 400,
         code: 'INVALID_PLATFORM_URL',
         message: 'platformUrl 主机与当前访问站点不一致',
