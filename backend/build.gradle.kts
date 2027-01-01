@@ -97,3 +97,52 @@ tasks.register<JavaExec>("backfillJank") {
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("com.shanshui.apmserver.jank.internal.persistence.JankBackfill")
 }
+
+// 共享 Crash 分析 Skill 源码目录，仅按公开白名单声明输入，排除本地配置与虚拟环境。
+val crashAnalyzeSkillSourceDir = layout.projectDirectory.dir("../agent-skills/apm-crash-analyze")
+// 共享 Skill 打包脚本，保证网页下载产物与 CLI 打包脚本完全一致。
+val crashAnalyzeSkillPackageScript = layout.projectDirectory.file("../scripts/package-agent-skill.py")
+// Gradle 生成的 Skill 类路径资源根目录。
+val generatedSkillResourcesDir = layout.buildDirectory.dir("generated/resources/agent-skills")
+
+// 在后端资源处理前调用共享打包脚本生成基础 Skill ZIP。
+val packageCrashAnalyzeSkill by tasks.registering(Exec::class) {
+    description = "使用共享打包脚本生成 Crash 分析 Skill 基础安装包"
+    inputs.file(crashAnalyzeSkillPackageScript)
+    inputs.files(
+        fileTree(crashAnalyzeSkillSourceDir) {
+            include(
+                "SKILL.md",
+                "README.md",
+                ".gitignore",
+                "agents/openai.yaml",
+                "scripts/apm_analysis.py",
+                "worker/README.md",
+                "worker/.gitignore",
+                "worker/pyproject.toml",
+                "worker/uv.lock",
+                "worker/src/apm_agent_worker/*.py",
+            )
+        }
+    )
+    outputs.dir(generatedSkillResourcesDir)
+    // 目标 ZIP 位于类路径 agent-skills/apm-crash-analyze.zip。
+    val outputZip = generatedSkillResourcesDir.map { it.file("agent-skills/apm-crash-analyze.zip") }
+    // 允许通过 APM_PYTHON 指定解释器，未配置时按系统默认选择 python3/python。
+    val pythonCommand = providers.environmentVariable("APM_PYTHON").orElse(
+        if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3"
+    )
+    doFirst {
+        outputZip.get().asFile.parentFile.mkdirs()
+    }
+    commandLine(
+        pythonCommand.get(),
+        crashAnalyzeSkillPackageScript.asFile.absolutePath,
+        "--output",
+        outputZip.get().asFile.absolutePath,
+    )
+}
+
+sourceSets.main {
+    resources.srcDir(packageCrashAnalyzeSkill)
+}

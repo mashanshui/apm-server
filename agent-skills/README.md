@@ -13,6 +13,8 @@ python3 scripts/package-agent-skill.py
 
 生成 `build/agent-skills/apm-crash-analyze.zip`，解压后将完整目录放到宿主实际 Skill 安装目录。打包脚本需要 Python 3.9+。ZIP 包含 Skill、统一启动脚本、生产源码、锁定依赖；另外固定生成空的 config.local.json 并收录 Git 忽略规则，不读取用户配置；不包含本地凭据、虚拟环境、开发测试、旧执行器或真实验收数据。
 
+后端构建（`processResources`）也会自动调用该脚本将模板包打入服务端 JAR，已登录用户可直接从 Web 控制台「应用设置 → 应用 Agent Token」面板下载已自动预填当前 `platformUrl`（`agentToken` 留空、`0600` 权限）的安装包。
+
 ## 开发位置
 
 Worker 唯一源码位于 `apm-crash-analyze/worker`。根 `agent-worker` 是指向该目录的相对链接，原本地开发命令仍可使用；项目发现位置 `.agents/skills/apm-crash-analyze` 指向本 Skill。ZIP 不含链接，独立安装不依赖这些开发入口。

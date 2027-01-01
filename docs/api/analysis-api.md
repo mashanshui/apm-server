@@ -92,6 +92,15 @@
 - 挂接修复记录字段：`repairId`、`reportId`、`appId`、`eventId`、`tokenName`、`createdAt`、`schemaVersion`（固定 `5`）、`resultSha256`、`repairStatus`、`verificationStatus`、`contentExpired`、`result`（过期为 `null`）。
 - 主报告与挂接修复记录均在 30 天后自动隐藏正文并由后台任务（`AnalysisMaintenance`，单批各最多 100 条、`FOR UPDATE SKIP LOCKED`）置空 `result`/`result_text` 并置 `content_expired=true`，保留元数据与摘要供幂等对账和网页过期展示。功能关闭后清理任务继续执行。
 
+## 网页端下载 Crash 分析 Skill 安装包
+
+`GET /api/v1/agent-skills/apm-crash-analyze/download`（可选单值查询参数 `platformUrl`；不接受未知参数或重复 `platformUrl`，否则返回 `400 INVALID_PARAMETER`）：
+
+- 要求已登录网页 Session（未登录返回 `401 AUTH_REQUIRED`），不受 `apm.agent.analysis.enabled` 关闭拦截，便于提前准备本地宿主环境。
+- 基于后端构建期内置的 `apm-crash-analyze` 模板 ZIP（由共享脚本打包、不含开发机私有凭据）在内存中重写 `apm-crash-analyze/config.local.json`，自动预填当前访问站点的 `platformUrl` 并固定将 `agentToken` 留空，同时保留该文件的 POSIX `0600` 权限与其余公开文件字节。
+- `platformUrl` 省略时由服务端按请求外部来源推导默认地址；显式传入时按与 Python 客户端一致的规则校验格式（HTTP/HTTPS、长度 ≤ 2048、无控制字符/空白/反斜杠、无用户信息 `@`、端口 `1～65535`、无查询串与片段、合法路径前缀），并强制校验协议、主机和有效端口（显式默认端口与省略端口等价）与当前访问站点一致，不一致或格式非法返回 `400 INVALID_PLATFORM_URL`（服务端拒绝日志不输出原始 URL）。
+- 响应返回 `Content-Type: application/zip`、`Content-Disposition: attachment; filename="apm-crash-analyze-<版本>.zip"`、`Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`。Nginx 访问日志对该路径仅记录请求方法与路径，避免误传查询参数进入访问日志。
+
 ## 错误码速查
 
 | 错误码 | HTTP | 说明 |
@@ -103,7 +112,8 @@
 | `EVENT_NOT_FOUND` / `REPORT_NOT_FOUND` | 404 | 目标事件或主报告不存在，或不属于当前 Token 对应应用 |
 | `SECTION_UNAVAILABLE` | 404 | 请求的诊断分区未采集或为空 |
 | `UNSUPPORTED_ANALYSIS_EVENT` | 400 | 事件不是 JVM fatal Crash 或缺少主栈 |
-| `INVALID_PARAMETER` | 400 | 分页越界、未知诊断分区或提交接口传入多余查询参数 |
+| `INVALID_PARAMETER` | 400 | 分页越界、未知诊断分区、提交接口传入多余查询参数，或 Skill 下载接口传入未知/重复查询参数 |
+| `INVALID_PLATFORM_URL` | 400 | Skill 下载接口的 `platformUrl` 格式非法，或协议、主机、端口与当前访问站点不一致 |
 | `INVALID_ANALYSIS_RESULT` | 400 | 报告/修复 JSON 语法、字段、编码、摘要或归属校验失败 |
 | `EVIDENCE_TOO_LARGE` / `RESULT_TOO_LARGE` / `INVALID_ANALYSIS_CONTENT` | 422 | 证据/诊断超过上限、主报告超过 1 MiB、追加修复超过 256 KiB 或包含数据库不支持字符 |
 | `ANALYSIS_IDEMPOTENCY_CONFLICT` | 409 | 相同 `idempotencyKey` 关联的事件、报告、证据或结果摘要不一致 |

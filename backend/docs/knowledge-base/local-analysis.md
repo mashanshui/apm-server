@@ -34,6 +34,12 @@
 - 源码引用、修改与验证均标记 `HOST_REPORTED`；`CURRENT_MATCH`/`CURRENT_DIFFERENT`/`UNAVAILABLE` 仅表示提交时位置核对，不证明历史 APK 一致或独立 CI 验证。
 - Android 合仓后，从 `android/` 启动工具仍定位平台 Git 根，源码引用使用 `android/...` 根相对路径，构建使用 `bash android/gradlew -p android ...`。配置与重传细节见[Worker 说明](../../../agent-skills/apm-crash-analyze/worker/README.md)。
 
+## 网页端 Skill 安装包分发
+
+- 后端 Gradle 构建通过 `packageCrashAnalyzeSkill` 任务在 `processResources` 阶段调用共享脚本 `scripts/package-agent-skill.py`，仅按公开白名单将 `apm-crash-analyze` 模板 ZIP 生成至类路径 `agent-skills/apm-crash-analyze.zip`（不纳入开发机本地 `config.local.json`、虚拟环境或测试）。
+- `CrashAnalyzeSkillController` 暴露 `GET /api/v1/agent-skills/apm-crash-analyze/download`（走既有网页 Session 安全链，未登录返回 `401 AUTH_REQUIRED`，不受 `apm.agent.analysis.enabled` 关闭拦截），`CrashAnalyzeSkillService` 启动时加载只读模板字节并从 `worker/pyproject.toml` 解析版本号组装附件名。
+- 下载时在内存中重写 `apm-crash-analyze/config.local.json`（保留 `0600` POSIX 权限、`agentToken` 固定留空，其余公开条目字节与权限原样复制）；`platformUrl` 缺省按经转发头还原的请求外部来源推导，显式传入时按 Python 端同口径校验格式并核对协议、主机与有效端口完全一致，拒绝日志不输出原始 URL。
+
 ## 内容保留与升级边界
 
 - `AnalysisMaintenance` 按定时任务（默认每 10 秒、启动延迟 60 秒）分别依据 `crash_analysis_report_expiry_idx` 与 `crash_analysis_report_repair_expiry_idx`，使用 `LIMIT 100 FOR UPDATE SKIP LOCKED` 分批置空超过 30 天的主报告与追加修复记录正文（`content_expired=true, result=NULL, result_text=NULL`），保留元数据与哈希供幂等对账和网页过期展示；功能关闭后清理仍持续运行。查询视图同时应用 30 天实时过期掩码，不等待清理批任务。

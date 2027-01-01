@@ -1,5 +1,13 @@
-import { ApiError, pathSegment, requestJson } from './http'
+import { ApiError, pathSegment, requestBlob, requestJson } from './http'
 import type { AnalysisRepairRecord, AnalysisReport } from '../types/analysis'
+
+/** Crash 分析 Skill 下载结果。 */
+export interface SkillDownloadResult {
+  /** 压缩包二进制内容。 */
+  blob: Blob
+  /** 最终保存的文件名。 */
+  fileName: string
+}
 
 /**
  * 校验单条挂接修复记录的协议版本、归属与过期正文边界。
@@ -39,5 +47,27 @@ export const analysisApi = {
         || result.evidenceId !== item.evidenceId || 'runId' in result || result.execution?.toolVersion !== '0.6.0'
     })) throw new ApiError({ status: 502, code: 'PROTOCOL_INVALID', message: '分析报告格式或归属不正确' })
     return items.map(item => ({ ...item, repairs: item.repairs ?? [] }))
+  },
+
+  /**
+   * 下载预填当前访问平台地址的 Crash 分析 Skill 安装包。
+   *
+   * @param platformUrl 当前浏览器站点根地址（含部署前缀，不含查询参数与片段）
+   * @param signal 可选请求取消信号
+   * @returns 压缩包 Blob 及建议保存文件名
+   */
+  async downloadCrashAnalyzeSkill(platformUrl: string, signal?: AbortSignal): Promise<SkillDownloadResult> {
+    /** 去除首尾空白后的平台地址。 */
+    const normalizedUrl = platformUrl.trim()
+    /** 带可选 platformUrl 参数的受鉴权下载路径。 */
+    const path = normalizedUrl
+      ? `/api/v1/agent-skills/apm-crash-analyze/download?platformUrl=${encodeURIComponent(normalizedUrl)}`
+      : '/api/v1/agent-skills/apm-crash-analyze/download'
+    /** 后端返回的二进制包及附件头文件名。 */
+    const { blob, fileName } = await requestBlob(path, { signal, cache: 'no-store' })
+    /** 未解析出附件名时兜底使用稳定默认包名。 */
+    const resolvedName = fileName || 'apm-crash-analyze.zip'
+    console.info('[analysisApi] Crash 分析 Skill 安装包拉取完成', { fileName: resolvedName, size: blob.size })
+    return { blob, fileName: resolvedName }
   },
 }

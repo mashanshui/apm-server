@@ -227,6 +227,29 @@
 .detail-actions { display: flex; justify-content: flex-end; margin-top: var(--space-12); }
 
 .query-token-panel { margin-top: var(--space-18); }
+.query-token-header-actions { flex-shrink: 0; }
+.query-token-skill-button {
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+}
+.query-token-skill-button:hover:not(:disabled) {
+  border-color: var(--primary-outline);
+  color: var(--primary-dark);
+  background: var(--primary-selected-hover);
+}
+.query-token-skill-icon { flex-shrink: 0; }
+.query-token-revoke-button {
+  border-color: var(--danger-border);
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.query-token-revoke-button:hover:not(:disabled) {
+  border-color: var(--danger-hover-border);
+  color: var(--danger-text);
+  background: var(--danger-hover);
+}
+.query-token-download-feedback { margin: var(--space-12) var(--space-20) 0; }
 .query-token-create { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-14); padding: var(--space-18) var(--space-20); }
 .query-token-create .field { min-width: 190px; flex: 1; }
 .query-token-create .button { margin-bottom: 0; }

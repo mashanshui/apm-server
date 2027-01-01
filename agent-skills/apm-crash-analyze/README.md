@@ -1,6 +1,6 @@
 # Crash AI分析
 
-在 macOS、Linux 或 WSL 安装 Git、Python 3 和 uv。解压完整的 apm-crash-analyze 目录到所用 AI Agent 的技能目录，重新加载技能。首次运行由 uv 准备锁定的 Python 3.12 环境。
+在 macOS、Linux 或 WSL 安装 Git、Python 3 和 uv。可从 Web 控制台「应用设置 → 应用 Agent Token」面板直接下载已自动预填当前平台地址的 Skill 压缩包（或通过仓库打包脚本生成），解压完整的 apm-crash-analyze 目录到所用 AI Agent 的技能目录，重新加载技能。首次运行由 uv 准备锁定的 Python 3.12 环境。
 
 在应用设置创建应用 Agent Token。平台需要开启分析入口，MCP 只读查询开关独立。开启分析后，已有有效 Token 也能读取本应用证据、诊断并提交报告及修复记录。请按使用者单独创建，离职或泄漏时撤销。
 
