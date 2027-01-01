@@ -129,7 +129,7 @@ class AuthenticationHttpPostgresTests {
 
     /** 三条真实安全链的框架失败仍返回统一 JSON，不经 /error 改写。 */
     @Test
-    void preservesFrameworkErrorsAcrossWebAgentAndWorkerHttpChains() throws Exception {
+    void preservesFrameworkErrorsAcrossWebAgentAndAnalysisHttpChains() throws Exception {
         // 正式登录与创建入口建立本测试的独立身份。
         CookieManager browser = cookies();
         HttpClient web = client(browser);
@@ -141,11 +141,8 @@ class AuthenticationHttpPostgresTests {
         assertEquals(201, created.statusCode());
         String appId = mapper.readTree(created.body()).path("appId").asText();
         String prefix = "/api/v1/apps/" + appId;
-        int workers = jdbc.queryForObject("SELECT count(*) FROM analysis_worker_credential", Integer.class);
         assertError(send(web, "GET", "/api/v1/apps/bad-id", null, null), 400, "INVALID_PARAMETER");
         assertError(send(web, "GET", prefix + "/janks/issues?limit=abc", null, null), 400, "INVALID_PARAMETER");
-        assertError(send(web, "POST", prefix + "/analysis-workers", "{}", csrf), 400, "VALIDATION_FAILED");
-        assertEquals(workers, jdbc.queryForObject("SELECT count(*) FROM analysis_worker_credential", Integer.class));
         assertError(send(web, "POST", "/api/v1/apps", "", csrf), 400, "INVALID_REQUEST_BODY");
         HttpResponse<String> method = send(web, "DELETE", "/api/v1/session", null, csrf);
         assertError(method, 405, "METHOD_NOT_ALLOWED");
@@ -154,29 +151,24 @@ class AuthenticationHttpPostgresTests {
                 .header("X-XSRF-TOKEN", csrf).header("Content-Type", "text/plain")
                 .POST(HttpRequest.BodyPublishers.ofString("invalid")).build();
         assertError(web.send(unsupported, HttpResponse.BodyHandlers.ofString()), 415, "UNSUPPORTED_MEDIA_TYPE");
-        // 真实创建的查询 Token 与 Worker 身份不使用 Cookie 替代。
+        // 真实创建的查询 Token 与 分析身份不使用 Cookie 替代。
         HttpResponse<String> queryToken = send(web, "POST", prefix + "/query-tokens",
                 "{\"name\":\"HTTP 受控测试\",\"expiresInDays\":30}", csrf);
         assertEquals(201, queryToken.statusCode());
         String token = mapper.readTree(queryToken.body()).path("token").asText();
-        HttpResponse<String> worker = send(web, "POST", prefix + "/analysis-workers", "{\"name\":\"HTTP 受控测试\"}", csrf);
-        assertEquals(200, worker.statusCode());
-        String credential = mapper.readTree(worker.body()).path("credential").asText();
         HttpClient isolated = client(cookies());
         assertError(bearer(isolated, "GET", "/api/agent/v1/janks/issues?limit=abc", null, token), 400, "INVALID_PARAMETER");
         assertError(bearer(isolated, "POST", "/api/agent/v1/application", null, token), 405, "AGENT_READ_ONLY");
-        assertError(bearer(isolated, "GET", "/api/worker/v1/tasks/not-a-uuid", null, credential), 400, "INVALID_PARAMETER");
-        String run = UUID.randomUUID().toString();
-        assertError(bearer(isolated, "GET", "/api/worker/v1/tasks/runs/" + run + "/evidence", null, credential), 400, "INVALID_PARAMETER");
-        assertError(bearer(isolated, "POST", "/api/worker/v1/tasks/" + run + "/claim", "{}", credential), 400, "VALIDATION_FAILED");
-        HttpResponse<String> sensitive = bearer(isolated, "POST", "/api/worker/v1/tasks/runs/" + run + "/heartbeat",
-                "{\"token\":\"SENSITIVE-lease\",", credential);
+        // 同一应用凭据允许报告提交，查询入口仍拒绝 POST。
+        String reports = "/api/analysis/v1/crashes/events/event/reports";
+        assertError(bearer(isolated, "POST", reports, "{}", token), 400, "VALIDATION_FAILED");
+        HttpResponse<String> sensitive = bearer(isolated, "POST", reports, "{\"token\":\"SENSITIVE-lease\",", token);
         assertError(sensitive, 400, "INVALID_REQUEST_BODY");
         assertFalse(sensitive.body().contains("SENSITIVE-lease"));
         assertError(send(isolated, "GET", "/api/v1/apps/not-a-uuid", null, null), 401, "AUTH_REQUIRED");
         assertError(send(isolated, "GET", "/api/agent/v1/janks/issues?limit=abc", null, null), 401, "QUERY_TOKEN_INVALID");
-        assertError(send(isolated, "GET", "/api/worker/v1/tasks/not-a-uuid", null, null), 401, "WORKER_CREDENTIAL_INVALID");
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crash_analysis_run", Integer.class));
+        assertError(send(isolated, "GET", "/api/analysis/v1/crashes/events/event/evidence", null, null), 401, "QUERY_TOKEN_INVALID");
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report", Integer.class));
     }
 
     /** JDBC 会话下经真实 HTTP 遍历 Jank，并核对网页与应用 Token 的完整统计。 */

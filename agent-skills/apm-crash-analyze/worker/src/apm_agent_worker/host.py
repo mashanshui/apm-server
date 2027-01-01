@@ -1,264 +1,195 @@
-"""宿主直接读取/编辑代码；Python 只维护单任务、冻结证据和回传。"""
+"""单事件取证、补充诊断、主报告提交与挂接修复记录幂等回传，源码编辑由宿主负责。"""
 
 import hashlib
 import json
-import os
-import subprocess
-import sys
-import time
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from apm_agent_worker.analysis import ModelAnalysis, validated, public_text, require_current_evidence
-from apm_agent_worker.lease import LeaseGuard
-from apm_agent_worker.platform import PlatformClient, WorkerError, base_url
+from apm_agent_worker.analysis import validated, validated_repair, public_text, require_current_evidence
+from apm_agent_worker.platform import PlatformClient, WorkerError, SubmissionRejected
 from apm_agent_worker.source import project_root
-from apm_agent_worker.state import RunState
+from apm_agent_worker.state import EventState
 
-# 新本地流程标识，不能把旧快照任务静默升级为宿主直接访问。
-PROTOCOL = 'HOST_DIRECT_E3_R4'
-HostAnalysis = ModelAnalysis  # 宿主只填语义，不填来源、摘要或可核验事实。
-
-
-def active(platform: PlatformClient, state: RunState, watch: bool = True, guard: LeaseGuard | None = None) -> dict:
-    """本任务证据和回传动作重新核验租约，不控制宿主源码工具。"""
-    if state.data.get("protocol") != PROTOCOL:
-        raise WorkerError("LOCAL_PROTOCOL_MISMATCH")
-    if state.data.get("phase") != "HOST_RUNNING" or not state.data.get("lease"):
-        raise WorkerError("ANALYSIS_NOT_READY")
-    # 前台材料动作不能代替已失联的后台看护继续运行。
-    if watch:
-        try:
-            # 双时钟分歧防止系统暂停后继续使用原材料身份。
-            elapsed = time.monotonic() - state.data["guardianSeen"]
-            wall_elapsed = time.time() - state.data["guardianWall"]
-            if not state.data.get("guardianStarted") or elapsed < 0 or elapsed > 45 or abs(wall_elapsed - elapsed) > 5:
-                raise ProcessLookupError()
-            os.kill(state.data["guardianPid"], 0)
-        except (OSError, KeyError):
-            raise WorkerError("LEASE_EXPIRED") from None
-    # 请求开始时刻用于扣除网络延迟。
-    sent = time.monotonic()
-    # 每次续租都由服务端给出状态与数据库时间。
-    run = platform.heartbeat(state.data["runId"], state.data["lease"])
-    # 保守校验取消、到期以及本次请求耗时。
-    guard = guard if guard is not None else LeaseGuard()
-    guard.update(run, sent)
-    if run.get("runId") != state.data.get("runId") or run.get("taskId") != state.data.get("taskId"):
-        raise WorkerError("REFERENCE_INVALID")
-    state.save(lastRun=run)
-    return run
+# 单条追加修复记录正文字节上限（256 KiB）。
+MAX_REPAIR_RESULT_BYTES = 262144
 
 
-def close_tools(state: RunState) -> None:
-    """关闭本任务证据/回传工具；不声称可以阻断宿主源码或模型工具。"""
-    state.save(localToolsStopped=True)
+def _build_execution(host_name: str | None) -> dict:
+    """构造宿主自报执行来源信息，不伪造平台独立验证。"""
+    if host_name is not None and (not host_name.strip() or len(host_name) > 100):
+        raise WorkerError("FORMAT_INVALID")
+    return {
+        "mode": "HOST_AGENT",
+        "host": public_text(host_name) if host_name else None,
+        "hostVersion": None,
+        "toolVersion": "0.6.0",
+        "providerId": None,
+        "modelId": None,
+        "metadataSource": "HOST_REPORTED" if host_name else "UNKNOWN",
+    }
 
 
-def upload(platform: PlatformClient, state: RunState) -> dict:
-    """使用原结果原摘要对账，绝不要求宿主再次分析。"""
-    # 恢复时仍先关闭本任务工具，不把网络未知当成成功。
-    close_tools(state)
-    # 最多两次传输尝试，不创建新的 Run。
-    for _ in range(2):
-        try:
-            # 模型停止未知，Worker 无权限自行确认。
-            run = platform.request("POST", f'/api/worker/v1/tasks/runs/{state.data["runId"]}/complete', body={
-                "lease": state.data["lease"], "resultJson": state.data["resultJson"],
-                "resultSha256": state.data["resultSha256"], "stopConfirmed": False, "localToolsStopped": True}, limit=65536)
-            state.save(phase="HOST_DONE", lease=None, resultJson=None, lastRun=run)
-            return {"status": "succeeded", "taskId": state.data["taskId"], "runId": run["runId"],
-                    "conclusion": state.data["conclusion"], "usage": state.data["usage"],
-                    "repair": state.data.get("repairFacts"), "verification": state.data.get("verificationFacts"),
-                    "localToolsStopped": True, "hostStopState": run["hostStopState"], "stopConfirmed": run["stopConfirmed"]}
-        except WorkerError as failure:
-            if str(failure) != "NETWORK_ERROR":
-                # 明确拒绝不是未知完成，失败恢复仍不新推理。
-                try:
-                    stop(platform, state, "LEASE_EXPIRED" if str(failure) in {"LEASE_EXPIRED", "ANALYSIS_LEASE_INVALID"} else "EXECUTOR_FAILED")
-                except Exception:
-                    pass
-                raise
-    raise WorkerError("RESULT_PENDING")
+def fetch(platform: PlatformClient, state: EventState, event: str, app: str | None,
+          project: Path | None, repair: bool, identity: str) -> dict:
+    """先核对平台响应，再定位项目；每次成功获取主证据开启一次独立分析。"""
+    if state.data.get("phase") == "RESULT_PENDING":
+        raise WorkerError("RESULT_PENDING")
+    if state.data.get("repairPhase") == "REPAIR_PENDING":
+        raise WorkerError("REPAIR_PENDING")
+    # 仅保存已校验的证据及身份。
+    raw = platform.evidence(event)
+    evidence = json.loads(raw)
+    require_current_evidence(evidence)
+    facts = evidence["event"]
+    if facts.get("eventId") != event or not facts.get("appId") or (app and facts["appId"] != app):
+        raise WorkerError("EVENT_IDENTITY_MISMATCH")
+    if str(UUID(evidence["evidenceId"])) != evidence["evidenceId"]:
+        raise WorkerError("EVIDENCE_FORMAT_UNSUPPORTED")
+    # 根目录是宿主授权的唯一项目。
+    result = dict(eventId=event, evidence=evidence, projectRoot=str(project_root(project)),
+                  sourceMode="HOST_DIRECT", repairAuthorized=repair)
+    state.data = {}
+    state.save(**result, identity=identity, phase="READY", appId=facts["appId"], sections=[],
+               idempotencyKey=str(uuid4()), evidenceId=evidence["evidenceId"], evidenceSha256=hashlib.sha256(raw).hexdigest())
+    return result
 
 
-def submit(platform: PlatformClient, state: RunState, text: str, host: str | None = None) -> dict:
-    """引用仅提交时核对，修改和验证均宿主报告，不生成补丁日志。"""
-    if state.data.get('protocol') != PROTOCOL:
-        raise WorkerError('LOCAL_PROTOCOL_MISMATCH')
-    if state.data.get('phase') == 'HOST_RESULT_PENDING':
+def section(platform: PlatformClient, state: EventState, name: str, app: str | None) -> dict:
+    """分区只成功获取一次；鉴权或归属失败后禁止继续本次分析。"""
+    # 不保存分区原文。
+    data = state.data
+    if data.get("phase") != "READY" or name in data["sections"]:
+        raise WorkerError("SECTION_NOT_AVAILABLE")
+    try:
+        if app and app != data["appId"]:
+            raise WorkerError("EVENT_IDENTITY_MISMATCH")
+        part = json.loads(platform.evidence(data["eventId"], name))
+        if not isinstance(part, dict) or part.get("section") != name or any(part.get(k) != data[k] for k in ("appId", "eventId")):
+            raise WorkerError("EVENT_IDENTITY_MISMATCH")
+    except WorkerError as failure:
+        if str(failure) in {"SECTION_UNAVAILABLE", "EVIDENCE_TOO_LARGE", "PLATFORM_RESPONSE_TOO_LARGE"}:
+            return {"section": name, "limitation": str(failure)}
+        state.save(phase="BLOCKED")
+        raise
+    state.save(sections=data["sections"] + [name])
+    return part
+
+
+def upload(platform: PlatformClient, state: EventState) -> dict:
+    """使用已保存的原文重传主报告，收到匹配的回执后清除正文。"""
+    # 请求信封不含本地路径和凭据。
+    data = state.data
+    body = {key: data[key] for key in ("idempotencyKey", "evidenceId", "evidenceSha256", "resultJson", "resultSha256")}
+    if hashlib.sha256(body["resultJson"].encode()).hexdigest() != body["resultSha256"]:
+        raise WorkerError("STATE_INVALID")
+    try:
+        receipt = platform.submit(data["eventId"], body)
+    except SubmissionRejected:
+        # 明确拒绝的原文不再自动重传，新一轮取证可以替换它。
+        state.save(phase="REJECTED", resultJson=None)
+        raise
+    if not isinstance(receipt, dict) or not receipt.get("reportId") or any(
+            receipt.get(key) != data[key] for key in ("appId", "eventId", "resultSha256", "evidenceId", "evidenceSha256")):
+        raise WorkerError("REPORT_RECEIPT_INVALID")
+    state.save(phase="DONE", resultJson=None, evidence=None, reportId=receipt["reportId"])
+    return {"status": "succeeded", "reportId": receipt["reportId"], "eventId": data["eventId"]}
+
+
+def submit(platform: PlatformClient, state: EventState, text: str | None, host: str | None = None) -> dict:
+    """首次提交主报告核验引用和修复授权，重传不重复读取或执行。"""
+    if state.data.get("phase") == "RESULT_PENDING" and text is None:
         return upload(platform, state)
-    active(platform, state)
-    if len(text.encode()) > 1024 * 1024 or (host is not None and (not host.strip() or len(host) > 100)):
-        raise WorkerError('FORMAT_INVALID')
-    output = validated(text, state.data['evidence'], Path(state.data['projectRoot']), state.data['runId'], state.data['repairAuthorized'])
-    output['execution'] = {'mode': 'HOST_AGENT', 'host': public_text(host) if host else None, 'hostVersion': None, 'toolVersion': '0.5.0',
-                           'providerId': None, 'modelId': None, 'metadataSource': 'HOST_REPORTED' if host else 'UNKNOWN'}
-    output['usage'] = dict.fromkeys(('inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cost'))
-    active(platform, state)
-    raw = json.dumps(output, ensure_ascii=False, separators=(',', ':'))  # 先保存原字节，再请求平台确认。
-    if len(raw.encode()) > 1024 * 1024:
-        raise WorkerError('FORMAT_INVALID')
-    state.save(phase='HOST_RESULT_PENDING', resultJson=raw, resultSha256=hashlib.sha256(raw.encode()).hexdigest(),
-               conclusion=output['conclusion'], usage=output['usage'], repairFacts=output['repair'], verificationFacts=output['verification'])
-    close_tools(state)
+    if state.data.get("phase") != "READY" or not text:
+        raise WorkerError("ANALYSIS_NOT_READY")
+    if len(text.encode()) > 1048576:
+        raise WorkerError("FORMAT_INVALID")
+    execution = _build_execution(host)
+    output = validated(text, state.data["evidence"], Path(state.data["projectRoot"]), state.data["eventId"], state.data["repairAuthorized"])
+    output["execution"] = execution
+    output["usage"] = dict.fromkeys(("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cost"))
+    raw = json.dumps(output, ensure_ascii=False, separators=(",", ":"))  # 先保存原字节，再请求平台确认。
+    if len(raw.encode()) > 1048576:
+        raise WorkerError("FORMAT_INVALID")
+    # 原文替换证据缓存，避免恢复文件同时保存两份大正文。
+    state.save(phase="RESULT_PENDING", evidence=None, resultJson=raw, resultSha256=hashlib.sha256(raw.encode()).hexdigest())
     return upload(platform, state)
 
 
-def stop(platform: PlatformClient, state: RunState, code: str = "CANCELLED") -> dict:
-    """关闭本地材料并报告宿主未知，不能解锁重试门禁。"""
-    if not state.data.get("runId"):
-        raise WorkerError("ANALYSIS_NOT_READY")
-    if state.data.get("protocol") != PROTOCOL:
-        raise WorkerError("LOCAL_PROTOCOL_MISMATCH")
-    if state.data.get("phase") == "HOST_DONE":
-        return {"status": "succeeded", "run": platform.status(state.data["runId"])}
-    # 先落盘阻止材料继续交付，再尝试失败回执。
-    state.save(phase="HOST_STOP_PENDING", failureCode=code)
-    close_tools(state)
-    if not state.data.get("lease"):
-        # 初次领取回执丢失且服务端已结束时无法补造原租约。
-        raise WorkerError("STOP_UNCONFIRMED")
-    # 到期仍可以用原身份确认本地工具停止；整体仍未知。
-    run = platform.request("POST", f'/api/worker/v1/tasks/runs/{state.data["runId"]}/stopped',
-                           body={"lease": state.data["lease"], "errorCode": code}, limit=65536)
-    state.save(phase="HOST_STOPPED", lastRun=run)
-    return {"status": "failed", "code": code, "taskId": state.data["taskId"], "runId": run["runId"],
-            "localToolsStopped": True, "hostStopState": run["hostStopState"], "stopConfirmed": run["stopConfirmed"]}
-
-
-def prepared(state: RunState, task_id: str) -> dict:
-    """返回当前项目和冻结事件，不包含源码快照或全量文件清单。"""
-    return {'status': 'prepared', 'taskId': task_id, 'runId': state.data['runId'],
-            'evidence': state.data['evidence'], 'projectRoot': state.data['projectRoot'],
-            'sourceMode': 'HOST_DIRECT', 'repairAuthorized': state.data['repairAuthorized']}
-
-
-def prepare(platform: PlatformClient, state: RunState, task_id: str, project: Path | None = None, repair: bool = False) -> dict:
-    """只定位项目并领取证据，重复准备保持原 Run；不读取源码文件。"""
-    phase = state.data.get('phase')  # 原恢复记录不能按新语义重新分析。
-    if phase is not None and state.data.get('protocol') != PROTOCOL:
-        raise WorkerError('LOCAL_PROTOCOL_MISMATCH')
-    if phase == 'HOST_DONE':
-        state.save(lastRun=platform.status(state.data['runId']))
-        return {'status': 'succeeded', 'taskId': task_id, 'runId': state.data['runId'], 'conclusion': state.data['conclusion'],
-                'usage': state.data['usage'], 'recovered': True, 'hostStopState': state.data['lastRun']['hostStopState']}
-    if phase is not None and (repair != state.data.get('repairAuthorized', False) or (project is not None and str(project_root(project)) != state.data.get('projectRoot'))):
-        raise WorkerError('CONFIG_MISMATCH')
-    if phase == 'HOST_RESULT_PENDING':
-        return upload(platform, state)
-    if phase == 'HOST_RUNNING':
-        active(platform, state)
-        return prepared(state, task_id)
-    if phase not in {None, 'HOST_CLAIM_REQUEST'}:
-        raise WorkerError('STOP_UNCONFIRMED')
-    inspection = platform.inspect(task_id)  # 获取应用/事件绑定元数据，不猜测项目位置。
-    if phase is None and inspection['task']['state'] != 'READY':
-        raise WorkerError('ANALYSIS_NOT_READY')
-    if inspection['task'].get('evidenceSchemaVersion') != 3:
-        raise WorkerError('EVIDENCE_FORMAT_UNSUPPORTED')
-    if phase is None:
-        repo = project_root(project)  # 只执行 Git 根定位，无清单/提交/远端读取。
-        state.save(protocol=PROTOCOL, phase='HOST_CLAIM_REQUEST', taskId=task_id, requestId=str(uuid4()),
-                   projectRoot=str(repo), repairAuthorized=repair)
-    claimed = platform.claim(task_id, state.data['requestId'])  # 未知回执复用同一请求 ID。
-    if claimed['run']['taskId'] != task_id:
-        state.save(phase='HOST_STOP_PENDING')
-        close_tools(state)
-        raise WorkerError('REFERENCE_INVALID')
-    if not claimed.get('leaseToken'):
-        state.save(phase='HOST_STOP_PENDING', runId=claimed['run']['runId'], lease=None, lastRun=claimed['run'])
-        close_tools(state)
-        raise WorkerError('STOP_UNCONFIRMED')
-    state.save(runId=claimed['run']['runId'], lease={'generation': claimed['run']['leaseGeneration'], 'token': claimed['leaseToken']}, phase='HOST_RUNNING')
+def upload_repair(platform: PlatformClient, state: EventState) -> dict:
+    """使用已保存的原字节重传追加修复记录，收到匹配回执后清除正文缓存。"""
+    data = state.data
+    body = {
+        "idempotencyKey": data["repairIdempotencyKey"],
+        "resultJson": data["repairResultJson"],
+        "resultSha256": data["repairResultSha256"],
+    }
+    if hashlib.sha256(body["resultJson"].encode()).hexdigest() != body["resultSha256"]:
+        raise WorkerError("STATE_INVALID")
     try:
-        active(platform, state, watch=False)
-        raw = platform.evidence(state.data['runId'], state.data['lease'])  # 原字节独立校验服务端摘要。
-        if hashlib.sha256(raw).hexdigest() != inspection['task']['evidenceSha256']:
-            raise WorkerError('REFERENCE_INVALID')
-        evidence = json.loads(raw)  # 正文仍受平台响应大小限制。
-        require_current_evidence(evidence)
-        if evidence['evidenceId'] != inspection['task']['evidenceId'] or evidence['event']['eventId'] != inspection['task']['eventId'] or evidence['event']['appId'] != inspection['task']['appId']:
-            raise WorkerError('REFERENCE_INVALID')
-        state.save(evidence=evidence)
-        active(platform, state, watch=False)
-        return prepared(state, task_id)
-    except Exception as failure:
-        try:
-            stop(platform, state, str(failure) if str(failure) in {'REFERENCE_INVALID', 'LEASE_EXPIRED', 'CANCELLED'} else 'EXECUTOR_FAILED')
-        except Exception:
-            pass
+        receipt = platform.submit_repair(data["repairEventId"], data["repairReportId"], body)
+    except SubmissionRejected:
+        # 明确拒绝的修复记录释放待传锁，允许修正后重新提交。
+        state.save(repairPhase="REJECTED", repairResultJson=None)
         raise
+    if (not isinstance(receipt, dict) or not receipt.get("repairId")
+            or receipt.get("reportId") != data["repairReportId"]
+            or receipt.get("eventId") != data["repairEventId"]
+            or receipt.get("resultSha256") != data["repairResultSha256"]):
+        raise WorkerError("REPORT_RECEIPT_INVALID")
+    state.save(repairPhase="DONE", repairResultJson=None, lastRepairId=receipt["repairId"])
+    return {
+        "status": "succeeded",
+        "repairId": receipt["repairId"],
+        "reportId": receipt["reportId"],
+        "eventId": data["repairEventId"],
+    }
 
 
-def start_guardian(state: RunState, url: str, task_id: str, credential: str | None = None) -> None:
-    """仅启动受信 Python 模块；不给看护 DeepSeek 或其他无关秘密。"""
-    if state.data.get("guardianStarted") or state.data.get("phase") != "HOST_RUNNING":
-        return
-    # 环境白名单避免把宿主全部凭据复制给后台进程。
-    environment = {key: value for key, value in os.environ.items() if key in {"PATH", "TMPDIR", "LANG"}}
-    environment["APM_ANALYSIS_URL"] = url
-    # 使用前台已解析的一组配置，后台不重新读取可能被编辑的文件。
-    environment["APM_WORKER_CREDENTIAL"] = credential if credential is not None else os.environ.get("APM_WORKER_CREDENTIAL", "")
-    # 参数只有任务 UUID 和私有目录，不包含 Token 或租约。
-    process = subprocess.Popen([sys.executable, "-m", "apm_agent_worker.host", task_id, str(state.path.parent)],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               start_new_session=True, env=environment)
-    state.save(guardianStarted=True, guardianPid=process.pid, guardianSeen=time.monotonic(), guardianWall=time.time())
-
-
-def guardian(task_id: str, directory: Path) -> None:
-    """有限寿命看护，独立于宿主工具调用维护取消和期限。"""
-    # 地址和凭据只从受信启动环境接收。
-    url = base_url(os.environ["APM_ANALYSIS_URL"])
-    platform = PlatformClient(url, os.environ.get("APM_WORKER_CREDENTIAL", ""))
-    # 无论配置或状态如何，进程总寿命都受限。
-    deadline = time.monotonic() + 660
-    # 正常心跳间隔二十秒，终态每两秒内观察到并退出。
-    next_heartbeat = 0.0
-    # 保留同一双时钟锚点，系统暂停不能通过新回执复活旧看护。
-    lease_guard = LeaseGuard()
-    try:
-        while time.monotonic() < deadline:
-            try:
-                # 只短暂锁状态；遇到前台命令持锁不启动第二任务。
-                state = RunState(directory, url, task_id)
-            except WorkerError as failure:
-                if str(failure) != "LOCAL_TASK_BUSY":
-                    return
-                time.sleep(1)
-                continue
-            try:
-                if state.data.get("phase") != "HOST_RUNNING":
-                    return
-                if time.monotonic() >= next_heartbeat:
-                    try:
-                        active(platform, state, watch=False, guard=lease_guard)
-                        state.save(guardianSeen=time.monotonic(), guardianWall=time.time())
-                        next_heartbeat = time.monotonic() + 20
-                    except Exception as failure:
-                        try:
-                            stop(platform, state, str(failure) if str(failure) in {"LEASE_EXPIRED", "CANCELLED", "TIME_LIMIT"} else "NETWORK_ERROR")
-                        except Exception:
-                            pass
-                        return
-            finally:
-                state.close()
-            time.sleep(2)
-        # 看护达到自己的硬期限时仍尝试关闭材料，不能静默留下活动视图。
+def submit_repair(platform: PlatformClient, state: EventState, text: str | None, event_id: str,
+                  identity: str, report_id: str | None = None, host: str | None = None) -> dict:
+    """向既有主报告幂等追加修复与验证记录；无正文时按原幂等键恢复待传记录。"""
+    if state.data.get("repairPhase") == "REPAIR_PENDING":
+        if text is not None:
+            raise WorkerError("REPAIR_PENDING")
+        # 重传绑定原修复身份、事件和报告，不能改投其他目标。
+        if (state.data.get("repairIdentity") != identity
+                or state.data.get("repairEventId") != event_id
+                or (report_id is not None and report_id.lower() != state.data.get("repairReportId"))):
+            raise WorkerError("ANALYSIS_CONTEXT_MISMATCH")
+        return upload_repair(platform, state)
+    if not text:
+        raise WorkerError("REPAIR_NOT_READY")
+    if len(text.encode()) > MAX_REPAIR_RESULT_BYTES:
+        raise WorkerError("FORMAT_INVALID")
+    # 优先使用显式 --report，否则复用本事件最近已确认的主报告标识。
+    if report_id is not None:
         try:
-            state = RunState(directory, url, task_id)
-        except WorkerError:
-            # 前台持锁时，由每次材料动作的服务端到期校验继续阻断访问。
-            return
-        try:
-            if state.data.get("phase") == "HOST_RUNNING":
-                stop(platform, state, "TIME_LIMIT")
-        finally:
-            state.close()
-    finally:
-        platform.close()
-
-
-if __name__ == "__main__":
-    guardian(sys.argv[1], Path(sys.argv[2]))
+            normalized_report_id = str(UUID(report_id))
+        except ValueError:
+            raise WorkerError("FORMAT_INVALID") from None
+        if normalized_report_id != report_id.lower():
+            raise WorkerError("FORMAT_INVALID")
+        target_report_id = normalized_report_id
+    else:
+        if state.data.get("identity") != identity or state.data.get("eventId") != event_id:
+            raise WorkerError("ANALYSIS_CONTEXT_MISMATCH")
+        target_report_id = state.data.get("reportId")
+        if not target_report_id:
+            raise WorkerError("REPORT_ID_REQUIRED")
+    execution = _build_execution(host)
+    output = validated_repair(text, target_report_id, event_id)
+    output["execution"] = execution
+    raw = json.dumps(output, ensure_ascii=False, separators=(",", ":"))
+    if len(raw.encode()) > MAX_REPAIR_RESULT_BYTES:
+        raise WorkerError("FORMAT_INVALID")
+    # 显式目标可能来自另一应用，修复成功或失败都不能改写主报告上下文。
+    state.save(
+        repairIdentity=identity,
+        repairEventId=event_id,
+        repairPhase="REPAIR_PENDING",
+        repairReportId=target_report_id,
+        repairIdempotencyKey=str(uuid4()),
+        repairResultJson=raw,
+        repairResultSha256=hashlib.sha256(raw.encode()).hexdigest(),
+    )
+    return upload_repair(platform, state)

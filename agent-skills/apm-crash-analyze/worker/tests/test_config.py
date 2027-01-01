@@ -1,16 +1,15 @@
-"""验证配置提示先于任务、秘密隔离、权限及后台身份一致性。"""
+"""验证配置提示先于取证、秘密隔离、权限及环境覆盖。"""
 
 import json
 import os
-from types import SimpleNamespace
 
 import pytest
 from apm_agent_worker import cli, config, host
 from apm_agent_worker.config import ConfigurationError, load_configuration
 
 # 合成标识和凭据，测试不接触真实应用或设备。
-TASK = "11111111-1111-4111-8111-111111111111"
-CREDENTIAL = "apm_aw_" + "C" * 43
+EVENT = "11111111-1111-4111-8111-111111111111"
+CREDENTIAL = "apm_qt_" + "C" * 43
 
 
 @pytest.fixture
@@ -22,30 +21,30 @@ def local_config(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_PATH", path)
     monkeypatch.setattr(cli, "CONFIG_PATH", path)
     monkeypatch.delenv("APM_ANALYSIS_URL", raising=False)
-    monkeypatch.delenv("APM_WORKER_CREDENTIAL", raising=False)
+    monkeypatch.delenv("APM_AGENT_TOKEN", raising=False)
     return path
 
 
 def write_config(path, **changes):
     """写入只有当前用户可访问的合成配置。"""
     # 默认有效字段可按单个失败场景覆盖。
-    value = {"platformUrl": "http://127.0.0.1:8080", "workerCredential": CREDENTIAL, **changes}
+    value = {"platformUrl": "http://127.0.0.1:8080", "agentToken": CREDENTIAL, **changes}
     path.write_text(json.dumps(value))
     path.chmod(0o600)
 
 
-@pytest.mark.parametrize("content", [None, '{}', '{"platformUrl":"","workerCredential":""}'])
+@pytest.mark.parametrize("content", [None, '{}', '{"platformUrl":"","agentToken":""}'])
 def test_missing_configuration_prevents_all_task_side_effects(local_config, monkeypatch, capsys, content):
-    """空配置必须先提示，不能连接、领取、创建状态或采集材料。"""
+    """空配置必须先提示，不能连接、联网、创建状态或采集材料。"""
     if content is not None:
         local_config.write_text(content)
     monkeypatch.setattr(cli, "PlatformClient", lambda *a: pytest.fail("unexpected network"))
-    monkeypatch.setattr(cli, "RunState", lambda *a: pytest.fail("unexpected state"))
-    monkeypatch.setattr(host, "prepare", lambda *a: pytest.fail("unexpected source"))
-    assert cli.main(["prepare", TASK]) == 1
+    monkeypatch.setattr(cli, "EventState", lambda *a: pytest.fail("unexpected state"))
+    monkeypatch.setattr(host, "fetch", lambda *a: pytest.fail("unexpected source"))
+    assert cli.main(["fetch", EVENT]) == 1
     result = json.loads(capsys.readouterr().out)
     assert result['code'] == 'CONFIG_MISSING'
-    assert result['missingFields'] == ['platformUrl', 'workerCredential']
+    assert result['missingFields'] == ['platformUrl', 'agentToken']
     assert result['configPath'] == str(local_config)
 
 
@@ -60,8 +59,8 @@ def test_file_configuration_is_private_and_diagnostic_is_redacted(local_config, 
     assert CREDENTIAL not in output and json.loads(output)['configSource'] == 'file'
 
 
-@pytest.mark.parametrize('content', ['', '[1]', '{"platformUrl":null}', '{"workerCredential":42}',
-                                     '{"workerCredential":"SYNTHETIC_PRIVATE",}',
+@pytest.mark.parametrize('content', ['', '[1]', '{"platformUrl":null}', '{"agentToken":42}',
+                                     '{"agentToken":"SYNTHETIC_PRIVATE",}',
                                      '{"platformUrl":"x","platformUrl":"y"}',
                                      '{"command":"SYNTHETIC_PRIVATE"}', 'x' * 8193])
 def test_invalid_json_is_bounded_and_never_echoed(local_config, capsys, content):
@@ -83,14 +82,14 @@ def test_secret_permissions_require_current_user_only(local_config, capsys):
     assert load_configuration().credential == CREDENTIAL
 
 
-@pytest.mark.parametrize('credential', ['apm_qt_synthetic', '<应用 Worker 凭据>', 'apm_aw_short'])
+@pytest.mark.parametrize('credential', ['apm_qt_synthetic', '<应用 Agent Token>', 'apm_qt_short'])
 def test_wrong_credential_format_never_connects(local_config, monkeypatch, capsys, credential):
-    """查询身份、占位符及残缺 Worker 值在网络前拒绝，不回显输入。"""
-    write_config(local_config, workerCredential=credential)
+    """占位符及残缺 Token在网络前拒绝，不回显输入。"""
+    write_config(local_config, agentToken=credential)
     monkeypatch.setattr(cli, 'PlatformClient', lambda *a: pytest.fail('unexpected network'))
-    assert cli.main(['prepare', TASK]) == 1
+    assert cli.main(['fetch', EVENT]) == 1
     output = capsys.readouterr().out
-    assert json.loads(output)['code'] == 'WORKER_CREDENTIAL_MISSING'
+    assert json.loads(output)['code'] == 'AGENT_TOKEN_INVALID'
     assert credential not in output
 
 
@@ -111,12 +110,12 @@ def test_complete_environment_overrides_file_as_pair(local_config, monkeypatch):
     """保留已有可信环境入口，成对覆盖无需读取文件秘密。"""
     local_config.write_text('invalid configuration')
     monkeypatch.setenv('APM_ANALYSIS_URL', 'http://localhost:8081')
-    monkeypatch.setenv('APM_WORKER_CREDENTIAL', 'apm_aw_' + 'D' * 43)
+    monkeypatch.setenv('APM_AGENT_TOKEN', 'apm_qt_' + 'D' * 43)
     current = load_configuration()
     assert current.source == 'environment' and current.url == 'http://localhost:8081'
 
 
-@pytest.mark.parametrize('key', ['APM_ANALYSIS_URL', 'APM_WORKER_CREDENTIAL'])
+@pytest.mark.parametrize('key', ['APM_ANALYSIS_URL', 'APM_AGENT_TOKEN'])
 def test_partial_environment_cannot_mix_with_file(local_config, monkeypatch, key):
     """旧环境地址不能把文件中的凭据发送到不同服务。"""
     write_config(local_config)
@@ -128,7 +127,7 @@ def test_partial_environment_cannot_mix_with_file(local_config, monkeypatch, key
 
 
 @pytest.mark.parametrize('value', ['file:///tmp/private', 'http://user:password@localhost',
-                                  'http://localhost/path', 'http://localhost:invalid',
+                                  'http://localhost/../path', 'http://localhost:invalid',
                                   'http://localhost?secret=hidden', 'http://localhost\n'])
 def test_invalid_platform_address_is_rejected_before_network(local_config, value):
     """地址不能含认证信息或额外路由；尾部编辑换行被正常清除。"""
@@ -139,24 +138,3 @@ def test_invalid_platform_address_is_rejected_before_network(local_config, value
         with pytest.raises(ConfigurationError) as failure:
             load_configuration()
         assert failure.value.diagnostic['code'] == 'PLATFORM_URL_INVALID'
-
-
-def test_guardian_receives_resolved_identity_not_ambient_credential(local_config, monkeypatch):
-    """后台心跳使用本次配置，参数、公开状态不带凭据。"""
-    write_config(local_config)
-    current = load_configuration()
-    monkeypatch.setenv('APM_WORKER_CREDENTIAL', 'unrelated-ambient-secret')
-    observed = {}  # 捕获 Popen 入参，替代后台进程。
-    state = SimpleNamespace(data={'phase': 'HOST_RUNNING'}, path=local_config.parent/'state'/'task.json',
-                            save=lambda **values: observed.update(state=values))
-
-    def popen(command, **options):
-        """仅记录传递，不启动看护或连接服务。"""
-        observed.update(command=command, options=options)
-        return SimpleNamespace(pid=12345)
-
-    monkeypatch.setattr(host.subprocess, 'Popen', popen)
-    host.start_guardian(state, current.url, TASK, current.credential)
-    assert observed['options']['env']['APM_WORKER_CREDENTIAL'] == CREDENTIAL
-    assert observed['options']['env']['APM_ANALYSIS_URL'] == current.url
-    assert CREDENTIAL not in str(observed['command']) and CREDENTIAL not in str(observed['state'])

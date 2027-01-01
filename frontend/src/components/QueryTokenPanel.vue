@@ -208,8 +208,8 @@ function tokenStatusTone(status: string) {
 </script>
 
 <template>
-  <section v-if="canManage" class="panel query-token-panel" aria-label="应用查询 Token">
-    <div class="panel-header form-panel-header"><div><h2>应用查询 Token</h2><p>供 MCP 和其他 Agent 查询当前应用；只读，完整值仅创建时展示。</p></div></div>
+  <section v-if="canManage" class="panel query-token-panel" aria-label="应用 Agent Token">
+    <div class="panel-header form-panel-header"><div><h2>应用 Agent Token</h2><p>MCP 查询只读。开启 AI分析后，已有和新建的有效 Token 均可读取本应用的崩溃证据与诊断信息，并提交报告。完整值仅在创建时显示。</p></div></div>
     <form class="query-token-create" @submit.prevent="create">
       <div class="field"><label for="query-token-name">名称</label><input id="query-token-name" v-model="name" maxlength="100" autocomplete="off" placeholder="例如：值班分析" :disabled="creating"></div>
       <div class="field"><label for="query-token-expiry">有效期</label><AppSelect id="query-token-expiry" :model-value="expiresInDays" :options="expiryOptions" aria-label="有效期" :disabled="creating" @update:model-value="expiresInDays = Number($event) as 30 | 90 | 365" /></div>
@@ -226,7 +226,7 @@ function tokenStatusTone(status: string) {
       <div class="query-token-list-header"><h3>已创建的 Token</h3><AppButton type="button" :disabled="loading" @click="loadList(page)">刷新列表</AppButton></div>
       <p v-if="loading">正在加载 Token…</p>
       <p v-if="listError" class="field-error" role="alert">{{ listError }}</p>
-      <p v-if="!loading && !listError && items.length === 0">暂无查询 Token。</p>
+      <p v-if="!loading && !listError && items.length === 0">暂无 Agent Token。</p>
       <div v-if="items.length" class="table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>前缀</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody><tr v-for="item in items" :key="item.id"><td>{{ item.name }}</td><td><code>{{ item.displayPrefix }}…</code></td><td><AppBadge :tone="tokenStatusTone(item.status)">{{ formatTokenStatus(item.status) }}</AppBadge></td><td>{{ displayTime(item.expiresAt) }}</td><td><AppButton v-if="item.status === 'ACTIVE' && confirmId !== item.id" type="button" @click="confirmId = item.id">撤销</AppButton><span v-else-if="confirmId === item.id" class="query-token-actions"><AppButton type="button" :disabled="revokingId === item.id" @click="revoke(item.id)">确认撤销</AppButton><AppButton type="button" :disabled="revokingId === item.id" @click="confirmId = null">取消</AppButton></span></td></tr></tbody></table></div>
       <p v-if="revokeError" class="field-error" role="alert">{{ revokeError }}</p>
       <div v-if="totalPages > 1" class="query-token-pagination"><AppButton type="button" :disabled="loading || page <= 0" @click="loadList(page - 1)">上一页</AppButton><span>第 {{ page + 1 }} / {{ totalPages }} 页</span><AppButton type="button" :disabled="loading || page + 1 >= totalPages" @click="loadList(page + 1)">下一页</AppButton></div>

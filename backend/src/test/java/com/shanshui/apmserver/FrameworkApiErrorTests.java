@@ -44,14 +44,13 @@ class FrameworkApiErrorTests {
     void mapsRealRouteInputFailuresWithoutBusinessEffects() throws Exception {
         // 独立登录会话只用于本测试请求。
         MockHttpSession session = login();
-        // Worker 请求应在进入业务前因请求体无效被拒绝。
+        // 报告列表应在业务调用前拒绝非法分页。
         String app = UUID.randomUUID().toString();
         expect(mvc.perform(get("/api/v1/apps/not-a-uuid").session(session)), 400, "INVALID_PARAMETER");
-        expect(write(session, "/api/v1/apps/" + app + "/analysis-workers", "{}"), 400, "VALIDATION_FAILED")
-                .andExpect(jsonPath("$.errors[0].field").value("name"));
+        expect(mvc.perform(get("/api/v1/apps/" + app + "/crashes/events/event/analysis-reports")
+                .param("page","invalid").session(session)),400,"INVALID_PARAMETER");
         expect(write(session, "/api/v1/apps", "{bad-json"), 400, "INVALID_REQUEST_BODY");
         expect(write(session, "/api/v1/apps", ""), 400, "INVALID_REQUEST_BODY");
-        expect(write(session, "/api/v1/apps/" + app + "/analysis-workers", "{\"name\":null}"), 400, "VALIDATION_FAILED");
     }
 
     /** 卡顿问题查询先检查应用可见性，再处理绑定错误。测试应用随事务回滚。 */

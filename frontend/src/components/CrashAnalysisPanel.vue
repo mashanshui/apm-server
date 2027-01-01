@@ -1,240 +1,1616 @@
 <script setup lang="ts">
-import AppButton from './common/AppButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import AppBadge from './common/AppBadge.vue'
+import AppButton from './common/AppButton.vue'
 import CopyableValue from './CopyableValue.vue'
-import TruncatedId from './TruncatedId.vue'
-import { analysisApi, requireCurrentTasks, requireCurrentRuns } from '../api/analysisApi'
-import { ApiError, errorMessage, isAbortError } from '../api/http'
-import type { AnalysisRunDetail, AnalysisTask } from '../types/analysis'
+import StatusMessage from './StatusMessage.vue'
+import { analysisApi } from '../api/analysisApi'
+import { errorMessage, isAbortError } from '../api/http'
+import { formatDateTime, formatNumber, repairStates, verificationStates } from '../utils/format'
+import type { AnalysisRepairRecord, AnalysisReport, AnalysisResult } from '../types/analysis'
 
-/** 面板只解释传入的单次事件，角色与当前应用已由父页面核对。 */
-const props = defineProps<{ appId: string; eventId: string; canCreate: boolean; canManage: boolean; userId: string | null }>()
-/** 当前事件任务页。 */
-const tasks = ref<AnalysisTask[]>([])
-/** 任务页码。 */
+/** 语义徽章配色档位，与 AppBadge 保持一致。 */
+type BadgeTone = 'primary' | 'success' | 'warning' | 'danger'
+
+/** 源码单行展示结构。 */
+interface SourceCodeLine {
+  /** 对应源码文件中的实际行号。 */
+  lineNumber: number
+  /** 剥离公共前导缩进后的纯文本行内容。 */
+  text: string
+}
+
+/** 建议或风险分组卡片结构。 */
+interface AdvisoryGroup {
+  /** 分组稳定标识。 */
+  key: 'fixSuggestions' | 'validationSuggestions' | 'risks' | 'unknowns'
+  /** 分组中文标题。 */
+  label: string
+  /** 分组视觉语义：行动建议或风险缺口。 */
+  kind: 'action' | 'caution'
+  /** 纯文本条目列表。 */
+  items: string[]
+}
+
+/** 只接收当前事件身份。 */
+const props = defineProps<{ appId: string; eventId: string }>()
+/** 使用路由自身的部署前缀和编码。 */
+const router = useRouter()
+/** 不复制当前页面的筛选参数或片段。 */
+const link = computed(() => new URL(router.resolve({
+  name: 'crash-event-detail', params: { appId: props.appId, eventId: props.eventId },
+}).href, window.location.origin).href)
+/** 当前页报告。 */
+const reports = ref<AnalysisReport[]>([])
+/** 从零开始的页码。 */
 const page = ref(0)
-/** 选中的分析任务 ID。 */
-const selectedId = ref<string | null>(null)
-/** 当前任务每次尝试。 */
-const runs = ref<AnalysisRunDetail[]>([])
-/** 执行历史页码。 */
-const runPage = ref(0)
-/** 当前列表及写入状态。 */
+/** 当前请求状态。 */
 const loading = ref(false)
-/** 执行历史在途时不提前开放重试。 */
-const runsLoading = ref(false)
-/** 同时最多一个写操作。 */
-const writing = ref(false)
-/** 面向人的错误，不含 Worker 密钥。 */
-const error = ref<string | null>(null)
-/** 创建响应未知时复用相同幂等键。 */
-let createKey: string | null = null
-/** 应用或事件切换使旧读写失效。 */
-let generation = 0
-/** 当前列表请求代次。 */
-let listSequence = 0
-/** 当前执行历史请求代次。 */
-let runSequence = 0
-/** 所有当前请求可随切换取消。 */
-const controllers = new Set<AbortController>()
-/** 活动任务五秒轮询，终态停止。 */
-let timer: ReturnType<typeof setTimeout> | null = null
-/** 管理员实际环境核验依据。 */
-const stopBasis = ref('')
-/** 当前选中任务以最新元数据展示。 */
-const selected = computed(() => tasks.value.find(task => task.taskId === selectedId.value) ?? null)
-/** 未包含任何凭据的手动命令，不宣称网页已启动本地进程。 */
-const command = computed(() => selected.value ? `使用 apm-crash-analyze 分析任务 ${selected.value.taskId}` : '')
-/** 用户明确要求修复的示例，不从网页自动启动宿主。 */
-const repairCommand = computed(() => selected.value ? `使用 apm-crash-analyze 分析并修复任务 ${selected.value.taskId}，使用当前项目代码` : '')
-/** 修改、保存报告与测试结果分别展示。 */
-const repairStates: Record<string, string> = { NOT_REQUESTED: '未请求修复', NOT_APPLICABLE: '未执行修改', APPLIED: '已修改代码', PARTIAL: '部分修改完成', CONFLICT: '工作区冲突', FAILED: '修改失败或已撤回' }
-/** 自报测试结果不能冒充平台独立验证。 */
-const verificationStates: Record<string, string> = { PASSED: '宿主验证通过', FAILED: '验证失败', NOT_RUN: '尚未验证' }
-/** 任务状态中文展示。 */
-const states: Record<string, string> = { BLOCKED: '证据准备未完成', READY: '等待本地手动执行', RUNNING: '分析中', CANCELLING: '等待停止确认', SUCCEEDED: '报告已保存', FAILED: '执行失败', CANCELLED: '已取消' }
-/** 前提与稳定执行错误的说明。 */
-const reasons: Record<string, string> = {
-  EVIDENCE_PREPARING: '正在准备单事件证据',
-  EVIDENCE_TOO_LARGE: '完整证据超过上限，未截断或调用模型', PREPARATION_FAILED: '证据准备失败，请检查后重新检查',
-  EVENT_IDENTITY_CHANGED: '事件输入发生变化，请管理员核对', LEASE_EXPIRED: '租约到期，环境停止仍须确认',
-  TIME_LIMIT: '达到运行时间上限', CONFIG_MISMATCH: '任务执行策略不匹配', SOURCE_MISSING: '本地项目或源码材料不可用',
-  EXECUTOR_FAILED: '执行器失败', INPUT_LIMIT: '达到材料交付上限', REQUEST_LIMIT: '达到模型请求上限',
-  FORMAT_INVALID: '模型回答未通过结构校验', REFERENCE_INVALID: '模型引用未通过核验', NETWORK_ERROR: '平台网络请求失败',
-  WORKER_CREDENTIAL_INVALID: 'Worker 凭据已撤销或到期，停止尚未确认', CANCELLED: '已取消执行',
+/** 可重试的失败信息。 */
+const error = ref('')
+/** 已展开详情的报告标识集合，默认仅展开当前页首条有效报告。 */
+const expandedIds = ref<Set<string>>(new Set())
+/** 已展开历史修复尝试列表的报告标识集合。 */
+const expandedRepairHistoryIds = ref<Set<string>>(new Set())
+/** 已开启自动换行的源码片段键集合。 */
+const wrappedSources = ref<Set<string>>(new Set())
+/** 通过请求身份丢弃迟到的旧响应。 */
+let pending: AbortController | undefined
+
+/** 当前页所有支持展开详情的有效报告标识。 */
+const expandableIds = computed(() => reports.value.filter(isExpandableReport).map(item => item.reportId))
+/** 当前页是否已全部展开有效报告。 */
+const allExpanded = computed(() => expandableIds.value.length > 0 && expandableIds.value.every(id => expandedIds.value.has(id)))
+
+/**
+ * 获取单份报告按时间倒序排列的挂接修复记录列表。
+ *
+ * @param item 单条分析报告
+ * @returns 挂接修复记录数组
+ */
+function appendedRepairs(item: AnalysisReport): AnalysisRepairRecord[] {
+  return item.repairs ?? []
 }
 
-/** 清空当前事件数据并拦截迟到响应，不在浏览器保存秘密。 */
-function reset() {
-  generation += 1
-  listSequence += 1
-  runSequence += 1
-  controllers.forEach(controller => controller.abort())
-  controllers.clear()
-  if (timer) clearTimeout(timer)
-  timer = null
-  tasks.value = []; runs.value = []; page.value = 0; runPage.value = 0; selectedId.value = null
-  loading.value = false; runsLoading.value = false; writing.value = false; error.value = null; createKey = null; stopBasis.value = ''
+/**
+ * 获取单份报告最新一条挂接修复记录。
+ *
+ * @param item 单条分析报告
+ * @returns 最新修复记录，无挂接记录时返回 null
+ */
+function latestRepair(item: AnalysisReport): AnalysisRepairRecord | null {
+  return appendedRepairs(item)[0] ?? null
 }
 
-/** 有活动任务或停止未知时继续对账，结果过期不会伪装为空成功。 */
-function schedule() {
-  if (timer) clearTimeout(timer)
-  const active = tasks.value.some(task => ['READY', 'RUNNING', 'CANCELLING'].includes(task.state) || task.blockReason === 'EVIDENCE_PREPARING')
-  if (active || runs.value.some(item => !item.run.stopConfirmed)) timer = setTimeout(() => { void load(page.value) }, 5000)
+/**
+ * 获取报告更早的追加修复记录（不含最新一条）。
+ *
+ * @param item 单条分析报告
+ * @returns 历史修复尝试数组
+ */
+function earlierRepairs(item: AnalysisReport): AnalysisRepairRecord[] {
+  return appendedRepairs(item).slice(1)
 }
 
-/** 获取有界事件历史，列表响应代次防止上一页覆盖当前页。 */
-async function load(targetPage: number) {
-  const current = generation
-  const sequence = ++listSequence
-  const controller = new AbortController()
-  controllers.add(controller)
-  loading.value = true
-  try {
-    const result = await analysisApi.list(props.appId, props.eventId, targetPage, controller.signal)
-    if (current !== generation || sequence !== listSequence) return
-    tasks.value = requireCurrentTasks(result); page.value = targetPage
-    if (!result.some(task => task.taskId === selectedId.value)) { selectedId.value = result[0]?.taskId ?? null; runPage.value = 0 }
-    await loadRuns(runPage.value)
-  } catch (failure) {
-    if (current === generation && sequence === listSequence && !isAbortError(failure)) error.value = errorMessage(failure)
-  } finally {
-    controllers.delete(controller)
-    if (current === generation && sequence === listSequence) { loading.value = false; schedule() }
+/**
+ * 获取报告卡头应展示的有效修改状态：优先取最新挂接修复状态，否则取主报告自身状态。
+ *
+ * @param item 单条分析报告
+ * @returns 修改状态枚举，缺失时返回 undefined
+ */
+function effectiveRepairStatus(item: AnalysisReport): NonNullable<AnalysisResult['repair']>['status'] | undefined {
+  return latestRepair(item)?.repairStatus ?? item.result?.repair?.status
+}
+
+/**
+ * 获取报告卡头应展示的有效验证状态：优先取最新挂接修复验证状态，否则取主报告自身状态。
+ *
+ * @param item 单条分析报告
+ * @returns 验证状态枚举，缺失时返回 undefined
+ */
+function effectiveVerificationStatus(item: AnalysisReport): NonNullable<AnalysisResult['verification']>['status'] | undefined {
+  return latestRepair(item)?.verificationStatus ?? item.result?.verification?.status
+}
+
+/**
+ * 判断报告是否具备可展开的正文或挂接修复记录。
+ *
+ * @param item 单条分析报告
+ * @returns 未过期正文或存在挂接修复记录时返回 true
+ */
+function isExpandableReport(item: AnalysisReport): boolean {
+  return (!item.contentExpired && Boolean(item.result)) || appendedRepairs(item).length > 0
+}
+
+/**
+ * 判断指定报告当前是否处于展开状态。
+ *
+ * @param reportId 报告唯一标识
+ * @returns 已展开时返回 true
+ */
+function isReportExpanded(reportId: string): boolean {
+  return expandedIds.value.has(reportId)
+}
+
+/**
+ * 切换单条报告详情的展开与收起状态。
+ *
+ * @param reportId 报告唯一标识
+ */
+function toggleReport(reportId: string): void {
+  /** 复制集合以触发响应式更新。 */
+  const next = new Set(expandedIds.value)
+  if (next.has(reportId)) {
+    next.delete(reportId)
+  } else {
+    next.add(reportId)
+  }
+  expandedIds.value = next
+  console.debug('[AI分析] 切换报告展开状态', { reportId, expanded: next.has(reportId) })
+}
+
+/**
+ * 判断指定报告的更早修复历史是否处于展开状态。
+ *
+ * @param reportId 报告唯一标识
+ * @returns 已展开时返回 true
+ */
+function isRepairHistoryExpanded(reportId: string): boolean {
+  return expandedRepairHistoryIds.value.has(reportId)
+}
+
+/**
+ * 切换指定报告更早修复尝试列表的展开状态。
+ *
+ * @param reportId 报告唯一标识
+ */
+function toggleRepairHistory(reportId: string): void {
+  /** 复制集合以触发响应式更新。 */
+  const next = new Set(expandedRepairHistoryIds.value)
+  if (next.has(reportId)) {
+    next.delete(reportId)
+  } else {
+    next.add(reportId)
+  }
+  expandedRepairHistoryIds.value = next
+  console.debug('[AI分析] 切换历史修复记录展开状态', { reportId, expanded: next.has(reportId) })
+}
+
+/**
+ * 在多条报告场景下批量展开或收起当前页全部有效报告。
+ */
+function toggleAllReports(): void {
+  /** 目标展开状态与当前状态相反。 */
+  const shouldExpand = !allExpanded.value
+  expandedIds.value = shouldExpand ? new Set(expandableIds.value) : new Set()
+  console.debug('[AI分析] 批量切换报告展开状态', { expanded: shouldExpand, count: expandableIds.value.length })
+}
+
+/**
+ * 生成单个源码引用块的唯一界面键。
+ *
+ * @param reportId 报告唯一标识
+ * @param index 源码引用序号
+ * @returns 唯一键字符串
+ */
+function sourceBlockKey(reportId: string, index: number): string {
+  return `${reportId}:${index}`
+}
+
+/**
+ * 判断指定源码片段是否启用了自动换行。
+ *
+ * @param reportId 报告唯一标识
+ * @param index 源码引用序号
+ * @returns 已启用自动换行时返回 true
+ */
+function isSourceWrapped(reportId: string, index: number): boolean {
+  return wrappedSources.value.has(sourceBlockKey(reportId, index))
+}
+
+/**
+ * 切换指定源码片段的自动换行状态。
+ *
+ * @param reportId 报告唯一标识
+ * @param index 源码引用序号
+ */
+function toggleSourceWrap(reportId: string, index: number): void {
+  /** 当前源码块唯一键。 */
+  const key = sourceBlockKey(reportId, index)
+  /** 复制集合以触发响应式更新。 */
+  const next = new Set(wrappedSources.value)
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+  wrappedSources.value = next
+  console.debug('[AI分析] 切换源码片段自动换行', { key, wrapped: next.has(key) })
+}
+
+/**
+ * 将源码片段规范化为带真实行号的纯文本行，并剥离所有非空行的公共前导缩进。
+ *
+ * @param snippet 宿主回传的原始源码文本
+ * @param startLine 片段在原文件中的起始行号
+ * @returns 带行号的纯文本行列表
+ */
+function formatSourceLines(snippet: string, startLine: number): SourceCodeLine[] {
+  /** 统一换行符并去掉末尾单个换行，避免多出无效空行。 */
+  const normalized = snippet.replace(/\r\n?/g, '\n').replace(/\n$/, '')
+  /** 原始拆分行。 */
+  const rawLines = normalized ? normalized.split('\n') : ['']
+  /** 提取所有非空行的前导空白字符序列。 */
+  const indents = rawLines
+    .filter(line => /\S/.test(line))
+    .map(line => /^[ \t]*/.exec(line)?.[0] ?? '')
+  /** 所有非空行共享的精确前导空白前缀，兼容空格与制表符。 */
+  let commonIndent = indents[0] ?? ''
+  for (let i = 1; i < indents.length && commonIndent.length > 0; i += 1) {
+    /** 当前行前导空白。 */
+    const current = indents[i]
+    /** 逐字符缩小公共前缀长度。 */
+    let shared = 0
+    while (shared < commonIndent.length && shared < current.length && commonIndent[shared] === current[shared]) {
+      shared += 1
+    }
+    commonIndent = commonIndent.slice(0, shared)
+  }
+  /** 起始行号兜底为 1。 */
+  const baseLine = Number.isFinite(startLine) && startLine > 0 ? startLine : 1
+  return rawLines.map((line, index) => ({
+    lineNumber: baseLine + index,
+    text: commonIndent && line.startsWith(commonIndent) ? line.slice(commonIndent.length) : line.trimEnd() ? line : '',
+  }))
+}
+
+/**
+ * 返回报告结论对应的中文文案与语义色调。
+ *
+ * @param conclusion 结论枚举值
+ * @returns 中文标签和徽章色调
+ */
+function conclusionMeta(conclusion: AnalysisResult['conclusion'] | undefined): { label: string; tone: BadgeTone } {
+  if (conclusion === 'INSUFFICIENT_EVIDENCE') {
+    return { label: '证据不足', tone: 'warning' }
+  }
+  return { label: '根因候选', tone: 'primary' }
+}
+
+/**
+ * 将修复状态映射为对应的语义徽章色调。
+ *
+ * @param status 修复状态枚举
+ * @returns 徽章色调；中性状态返回 undefined
+ */
+function repairBadgeTone(status: NonNullable<AnalysisResult['repair']>['status']): BadgeTone | undefined {
+  switch (status) {
+    case 'APPLIED':
+      return 'success'
+    case 'PARTIAL':
+    case 'CONFLICT':
+      return 'warning'
+    case 'FAILED':
+      return 'danger'
+    default:
+      return undefined
   }
 }
 
-/** 指定任务执行历史，快速切换任务不会混入旧结果。 */
-async function loadRuns(targetPage: number) {
-  const current = generation
-  const sequence = ++runSequence
-  const id = selectedId.value
-  if (!id) { runs.value = []; return }
-  const controller = new AbortController()
-  controllers.add(controller)
-  runsLoading.value = true
-  try {
-    const result = await analysisApi.runs(props.appId, id, targetPage, controller.signal)
-    if (current !== generation || sequence !== runSequence || id !== selectedId.value) return
-    runs.value = requireCurrentRuns(result); runPage.value = targetPage
-  } catch (failure) {
-    if (current === generation && sequence === runSequence && !isAbortError(failure)) error.value = errorMessage(failure)
-  } finally { controllers.delete(controller); if (current === generation && sequence === runSequence) runsLoading.value = false }
+/**
+ * 将验证状态映射为对应的语义徽章色调。
+ *
+ * @param status 验证状态枚举
+ * @returns 徽章色调；未运行返回 undefined
+ */
+function verificationBadgeTone(status: NonNullable<AnalysisResult['verification']>['status']): BadgeTone | undefined {
+  switch (status) {
+    case 'PASSED':
+      return 'success'
+    case 'FAILED':
+      return 'danger'
+    default:
+      return undefined
+  }
 }
 
-/** 用户主动选择另一任务时清除旧结果及旧分页。 */
-function select(id: string) { selectedId.value = id; runs.value = []; runPage.value = 0; stopBasis.value = ''; void loadRuns(0) }
-
-/** 单次创建不自动重试，用户重试时沿用稳定 UUID。 */
-async function create() {
-  if (!props.canCreate || writing.value) return
-  const current = generation
-  const controller = new AbortController()
-  controllers.add(controller); writing.value = true; error.value = null
-  createKey ??= crypto.randomUUID()
-  try {
-    const result = await analysisApi.create(props.appId, props.eventId, createKey, controller.signal)
-    if (current !== generation) return
-    createKey = null; selectedId.value = result.taskId; runPage.value = 0
-    await load(0)
-  } catch (failure) {
-    if (current === generation && !isAbortError(failure)) error.value = failure instanceof ApiError && failure.status === 0
-      ? '创建响应不确定。请刷新历史或使用同一按钮重试，将复用原幂等键。' : errorMessage(failure)
-  } finally { controllers.delete(controller); if (current === generation) writing.value = false }
+/**
+ * 返回源码提交时核对结果的文案与语义色调。
+ *
+ * @param currentCheck 提交时核对枚举
+ * @returns 中文标签和徽章色调
+ */
+function sourceCheckMeta(currentCheck: AnalysisResult['sourceRefs'][number]['currentCheck']): { label: string; tone?: BadgeTone } {
+  if (currentCheck === 'CURRENT_MATCH') {
+    return { label: '提交时核对 · 与当前代码相符', tone: 'success' }
+  }
+  if (currentCheck === 'CURRENT_DIFFERENT') {
+    return { label: '提交时核对 · 与当前代码不同', tone: 'warning' }
+  }
+  return { label: '提交时核对 · 无法核验' }
 }
 
-/** 创建者或管理员取消；重检和重试要求创建权限，后端仍作最终裁决。 */
-async function action(value: 'recheck' | 'retry' | 'cancel') {
-  const task = selected.value
-  if (!task || writing.value || !props.canCreate
-      || (value === 'cancel' && !props.canManage && task.createdBy !== props.userId)) return
-  const current = generation
-  const controller = new AbortController()
-  controllers.add(controller); writing.value = true; error.value = null
-  try {
-    await analysisApi.action(props.appId, task.taskId, value, controller.signal)
-    if (current === generation) await load(page.value)
-  } catch (failure) {
-    if (current === generation && !isAbortError(failure)) error.value = errorMessage(failure)
-  } finally { controllers.delete(controller); if (current === generation) writing.value = false }
+/**
+ * 判断详情区是否需要渲染主报告自带的「本地修改」区块；未请求修复且无文件变动时省略空块。
+ *
+ * @param repair 宿主自报修改信息
+ * @returns 需要展开详情区块时返回 true
+ */
+function shouldShowRepairDetail(repair: AnalysisResult['repair']): boolean {
+  if (!repair) return false
+  return repair.status !== 'NOT_REQUESTED' || Boolean(repair.files?.length)
 }
 
-/** 管理员先实际核验对应环境停止，再留下审计，模型回答不能代替核验。 */
-async function confirmStop(runId: string) {
-  if (!props.canManage || !stopBasis.value.trim() || writing.value) return
-  const current = generation
-  const controller = new AbortController()
-  controllers.add(controller); writing.value = true; error.value = null
-  try {
-    await analysisApi.confirmStopped(props.appId, runId, stopBasis.value.trim(), controller.signal)
-    if (current === generation) { stopBasis.value = ''; await load(page.value) }
-  } catch (failure) {
-    if (current === generation && !isAbortError(failure)) error.value = errorMessage(failure)
-  } finally { controllers.delete(controller); if (current === generation) writing.value = false }
+/**
+ * 判断详情区是否需要渲染主报告自带的「验证结果」区块；尚未验证且无执行命令时省略空块。
+ *
+ * @param verification 宿主自报验证信息
+ * @returns 需要展开详情区块时返回 true
+ */
+function shouldShowVerificationDetail(verification: AnalysisResult['verification']): boolean {
+  if (!verification) return false
+  return verification.status !== 'NOT_RUN' || Boolean(verification.commands?.length)
 }
 
-watch(() => [props.appId, props.eventId] as const, () => { reset(); void load(0) }, { immediate: true })
-/** 会话到期时终止轮询并清空旧应用分析数据。 */
-function expired() { reset() }
-window.addEventListener('apm:auth-expired', expired)
-onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', expired); reset() })
+/**
+ * 组装非空的建议与风险分组列表，供双栏卡片网格渲染。
+ *
+ * @param result 分析报告正文
+ * @returns 含条目的分组数组
+ */
+function advisoryGroups(result: AnalysisResult): AdvisoryGroup[] {
+  /** 固定顺序的候选分组。 */
+  const groups: AdvisoryGroup[] = [
+    { key: 'fixSuggestions', label: '修复建议', kind: 'action', items: result.fixSuggestions ?? [] },
+    { key: 'validationSuggestions', label: '验证建议', kind: 'action', items: result.validationSuggestions ?? [] },
+    { key: 'risks', label: '风险', kind: 'caution', items: result.risks ?? [] },
+    { key: 'unknowns', label: '未知项', kind: 'caution', items: result.unknowns ?? [] },
+  ]
+  return groups.filter(group => group.items.length > 0)
+}
+
+/**
+ * 汇总宿主自报的执行环境与用量元数据，用于底部轻量脚注展示。
+ *
+ * @param result 分析报告正文
+ * @returns 非空元数据文案列表
+ */
+function executionFooterItems(result: AnalysisResult): string[] {
+  /** 收集有效元信息项。 */
+  const items: string[] = []
+  /** 执行来源信息。 */
+  const execution = result.execution
+  if (execution?.modelId) {
+    /** 避免 provider 与 model 重复前缀。 */
+    const modelLabel = execution.providerId && !execution.modelId.startsWith(`${execution.providerId}/`)
+      ? `${execution.providerId}/${execution.modelId}`
+      : execution.modelId
+    items.push(`模型 ${modelLabel}`)
+  }
+  if (execution?.hostVersion) {
+    items.push(`宿主 ${execution.hostVersion}`)
+  }
+  if (execution?.toolVersion) {
+    items.push(`工具 v${execution.toolVersion}`)
+  }
+  /** 仅在存在非空 token 计数时补充用量摘要。 */
+  const usage = result.usage
+  if (usage && (usage.inputTokens !== null || usage.outputTokens !== null)) {
+    /** 输入与输出计数分段。 */
+    const parts: string[] = []
+    if (usage.inputTokens !== null) parts.push(`输入 ${formatNumber(usage.inputTokens)}`)
+    if (usage.outputTokens !== null) parts.push(`输出 ${formatNumber(usage.outputTokens)}`)
+    items.push(`Token ${parts.join(' / ')}`)
+  }
+  return items
+}
+
+/**
+ * 判断报告卡片左侧语义色条样式类。
+ *
+ * @param item 单条分析报告
+ * @returns 语义状态类名
+ */
+function reportToneClass(item: AnalysisReport): string {
+  if (item.contentExpired || !item.result) return 'is-neutral'
+  return item.result.conclusion === 'INSUFFICIENT_EVIDENCE' ? 'is-warning' : 'is-primary'
+}
+
+/**
+ * 切换事件或失权时立即释放旧正文与交互状态。
+ */
+function reset(): void {
+  pending?.abort()
+  reports.value = []
+  expandedIds.value = new Set()
+  expandedRepairHistoryIds.value = new Set()
+  wrappedSources.value = new Set()
+  loading.value = false
+  error.value = ''
+}
+
+/**
+ * 手动刷新或切换历史页，加载完成后默认仅展开当前页第一条有效报告。
+ *
+ * @param target 从零开始的目标页码
+ */
+async function load(target: number): Promise<void> {
+  reset()
+  page.value = target
+  /** 本次请求的独立取消信号。 */
+  const current = pending = new AbortController()
+  loading.value = true
+  try {
+    /** 后端按事件倒序返回本页。 */
+    const items = await analysisApi.list(props.appId, props.eventId, target, current.signal)
+    if (!current.signal.aborted) {
+      reports.value = items
+      /** 默认展开当前页第一条可展开的报告。 */
+      const firstExpandable = items.find(isExpandableReport)
+      expandedIds.value = firstExpandable ? new Set([firstExpandable.reportId]) : new Set()
+      console.debug('[AI分析] 已加载报告', { page: target, count: items.length, defaultExpanded: firstExpandable?.reportId ?? null })
+    }
+  } catch (failure) {
+    if (!current.signal.aborted && !isAbortError(failure)) {
+      error.value = errorMessage(failure)
+      console.warn('[AI分析] 报告读取失败', { page: target, message: error.value })
+    }
+  } finally {
+    if (!current.signal.aborted) loading.value = false
+  }
+}
+
+watch(() => [props.appId, props.eventId], () => load(0), { immediate: true })
+window.addEventListener('apm:auth-expired', reset)
+onBeforeUnmount(() => { window.removeEventListener('apm:auth-expired', reset); reset() })
 </script>
 
 <template>
-  <section class="panel detail-card analysis-panel" aria-label="单事件本地分析">
-    <div class="panel-header"><div><h2>单事件本地分析</h2><p>针对当前 eventId 和宿主当前项目代码分析。当前工作区可包含未提交修改，与历史 APK 可能不同；明确要求修复后才修改本地源码，网页创建不会启动本地进程。</p></div>
-      <AppButton v-if="canCreate" variant="primary" data-testid="create-analysis" :disabled="writing" @click="create">{{ writing ? '处理中…' : '创建分析任务' }}</AppButton>
-    </div>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <p v-if="!loading && !tasks.length">暂无此事件的分析任务。</p>
-    <div class="analysis-actions"><AppButton :disabled="loading || writing" @click="load(page)">刷新历史</AppButton><AppButton :disabled="page === 0 || loading" @click="load(page - 1)">上一页</AppButton><span>任务第 {{ page + 1 }} 页</span><AppButton :disabled="tasks.length < 20 || page >= 1000 || loading" @click="load(page + 1)">下一页</AppButton></div>
-    <div class="analysis-task-list"><AppButton v-for="task in tasks" :key="task.taskId" :variant="task.taskId === selectedId ? 'primary' : undefined" @click="select(task.taskId)">{{ states[task.state] }} · {{ new Date(task.createdAt).toLocaleString('zh-CN') }}</AppButton></div>
-    <template v-if="selected">
-      <dl class="meta-grid analysis-meta"><div class="meta-item"><dt>状态</dt><dd>{{ states[selected.state] }}</dd></div><div class="meta-item"><dt>分析任务</dt><dd class="id-inline-row"><TruncatedId :value="selected.taskId" /><CopyableValue button-only label="分析任务 ID" :value="selected.taskId" /></dd></div><div class="meta-item"><dt>源码来源</dt><dd>宿主当前工作区</dd></div><div class="meta-item"><dt>模型</dt><dd>沿用宿主设置，实际标识可能未知</dd></div></dl>
-      <p v-if="selected.blockReason" class="notice">{{ reasons[selected.blockReason] ?? selected.blockReason }}</p>
-      <p v-if="selected.contentExpired" class="notice">分析内容已过期，保留任务及摘要。</p>
-      <template v-if="selected.state === 'READY' && selected.evidenceSchemaVersion === 3"><p>在当前项目中使用已安装 Skill、已配置平台地址和 Worker 凭据的宿主输入：</p><h4>仅分析</h4><pre class="analysis-code">{{ command }}</pre><h4>明确请求本地修复</h4><pre class="analysis-code">{{ repairCommand }}</pre><p class="muted">无需登记 APK 提交或仓库映射。当前代码无法证明历史版本根因；宿主自行读取当前代码，明确修复时自行修改和验证；Python 管理证据、租约和回传。修改与测试是宿主报告，源码片段仅在提交时核对当前位置。</p></template>
-      <div class="analysis-actions">
-        <AppButton v-if="canCreate && selected.state === 'BLOCKED' && !selected.evidenceId" :disabled="writing" @click="action('recheck')">重新检查前提</AppButton>
-        <AppButton v-if="canCreate && ['FAILED', 'CANCELLED'].includes(selected.state) && selected.evidenceSchemaVersion === 3 && selected.evidenceId && !selected.contentExpired" :disabled="writing || runsLoading || runs.some(item => !item.run.stopConfirmed)" @click="action('retry')">显式重试</AppButton>
-        <AppButton v-if="['BLOCKED', 'READY', 'RUNNING', 'CANCELLING'].includes(selected.state) && canCreate && (canManage || selected.createdBy === userId)" :disabled="writing" @click="action('cancel')">取消任务</AppButton>
+  <section class="panel detail-card analysis-panel" aria-label="AI分析">
+    <!-- 顶部引导与快捷指令栏 -->
+    <div class="analysis-guide">
+      <div class="analysis-guide-main">
+        <div class="analysis-guide-copy">
+          <h2>AI分析</h2>
+          <p>在当前项目中打开已配置 apm-crash-analyze 的 AI Agent，发送详情页链接即可分析并回传报告。明确要求修复时才会修改源码。</p>
+        </div>
+        <div class="analysis-guide-actions">
+          <CopyableValue show-label button-only variant="primary" label="分析指令" button-text="复制分析指令" :value="'分析这个崩溃 ' + link" />
+          <CopyableValue show-label button-only label="修复指令" button-text="复制分析并修复指令" :value="'分析并修复这个崩溃 ' + link" />
+        </div>
       </div>
-      <article v-for="item in runs" :key="item.run.runId" class="analysis-run">
-        <h3>第 {{ item.run.attempt }} 次尝试 · {{ item.run.state }}</h3>
-        <p v-if="!item.run.stopConfirmed" class="notice notice-warning">本次执行停止尚未确认，不能重试；材料工具关闭不能证明宿主模型已停止。</p>
-        <p v-if="item.run.hostStopState === 'UNKNOWN'" class="muted">本地材料工具：{{ item.run.localToolsStopped ? '已关闭' : '尚未确认关闭' }} · 宿主停止：未知</p>
-        <p v-if="item.run.errorCode" class="field-error">{{ reasons[item.run.errorCode] ?? item.run.errorCode }}</p>
-        <form v-if="canManage && !item.run.stopConfirmed && (['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(item.run.state) || selected.state === 'CANCELLING')" @submit.prevent="confirmStop(item.run.runId)"><label>实际核验本次分析结束的依据<input v-model="stopBasis" maxlength="2000" required placeholder="记录本地工具关闭及本次宿主分析结束的实际依据"></label><AppButton type="submit" :disabled="writing || !stopBasis.trim()">已核验环境停止</AppButton></form>
-        <p v-if="item.contentExpired" class="notice">此结果内容已过期。</p>
-        <template v-else-if="item.result">
-          <h3>{{ item.result.conclusion === 'INSUFFICIENT_EVIDENCE' ? '证据不足' : '根因候选' }}</h3><p class="analysis-text">{{ item.result.summary }}</p>
-          <p>宿主 {{ item.result.execution.host ?? '未知' }}（{{ item.result.execution.metadataSource === 'HOST_REPORTED' ? '自报信息' : '来源未知' }}） · 模型 {{ item.result.execution.modelId ?? '未知' }} · Python {{ item.result.execution.toolVersion }}</p>
-          <p>输入 {{ item.result.usage.inputTokens ?? '未知' }} · 输出 {{ item.result.usage.outputTokens ?? '未知' }} · 缓存读取 {{ item.result.usage.cacheReadTokens ?? '未知' }} · 费用未知</p>
-          <template v-if="item.result.schemaVersion === 4"><p>宿主直接分析 · 当前代码与历史 APK 可能不一致</p><section v-if="item.result.repair" class="analysis-outcome"><h4>本地修改：{{ repairStates[item.result.repair.status] }}</h4><p>来源：宿主报告，Python 不执行或独立验证修改。</p><p>{{ item.result.repair.reason }}</p><ul v-if="item.result.repair.files.length"><li v-for="file in item.result.repair.files" :key="file.path"><code>{{ file.path }}</code><p>{{ file.summary }}</p></li></ul></section><section v-if="item.result.verification" class="analysis-outcome"><h4>验证：{{ verificationStates[item.result.verification.status] }}</h4><p>来源：宿主报告；未独立核验测试或验证后工作区一致性。</p><p>{{ item.result.verification.reason }}</p><div v-for="(check, index) in item.result.verification.commands" :key="index"><pre class="analysis-code">{{ check.command }}</pre><p>退出码 {{ check.exitCode }}</p><p class="analysis-text">{{ check.summary }}</p></div></section><p class="muted">报告保存成功、代码修改完成和验证通过分别判断。</p></template>
-          <div v-for="(candidate, index) in item.result.candidates" :key="index"><h4>{{ candidate.title }}</h4><p class="analysis-text">{{ candidate.reason }}</p><small>证据：{{ candidate.evidenceRefs.join('、') }}</small></div>
-          <div v-for="(source, index) in item.result.sourceRefs" :key="index"><h4>{{ source.path }}:{{ source.startLine }}–{{ source.endLine }}</h4><p class="muted">片段来源：宿主报告；不证明宿主此前实际读取，明确凭据值已脱敏，行号保留。</p><p v-if="item.result.schemaVersion === 4">提交时当前位置核对：{{ source.currentCheck === 'CURRENT_MATCH' ? '与当前代码相符' : source.currentCheck === 'CURRENT_DIFFERENT' ? '与当前代码不同（可能已修改）' : '无法核验' }}</p><pre class="analysis-code">{{ source.snippet }}</pre></div>
-          <template v-for="(entries, label) in { '未知项': item.result.unknowns, '风险': item.result.risks, '修复建议（未执行）': item.result.fixSuggestions, '验证建议（未执行）': item.result.validationSuggestions }" :key="label"><h4 v-if="entries.length">{{ label }}</h4><ul v-if="entries.length"><li v-for="(entry, index) in entries" :key="index" class="analysis-text">{{ entry }}</li></ul></template>
-        </template>
+      <p class="analysis-workspace-hint">
+        <svg class="analysis-hint-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3" />
+          <path d="M8 7.2V11.2M8 4.8H8.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <span>分析使用当前工作区，可能包含未提交改动，与历史 APK 存在差异。</span>
+      </p>
+    </div>
+
+    <!-- 历史报告工具栏 -->
+    <div class="analysis-toolbar">
+      <div class="analysis-toolbar-title">
+        <h3>历史报告</h3>
+        <AppBadge v-if="!loading && !error && reports.length" single-line>本页 {{ reports.length }} 条</AppBadge>
+      </div>
+      <div class="analysis-toolbar-actions">
+        <AppButton v-if="expandableIds.length > 1" size="sm" @click="toggleAllReports">
+          {{ allExpanded ? '全部收起' : '全部展开' }}
+        </AppButton>
+        <AppButton size="sm" :disabled="loading" @click="load(0)">{{ loading ? '刷新中…' : '刷新历史' }}</AppButton>
+      </div>
+    </div>
+
+    <StatusMessage v-if="loading" kind="loading" message="正在加载报告" />
+    <StatusMessage v-else-if="error" kind="error" :message="error" @retry="load(page)" />
+    <StatusMessage v-else-if="!reports.length" kind="empty" :message="page ? '已到最后一页' : '暂无分析报告，回传后请刷新历史'" />
+
+    <!-- 历史报告卡片列表 -->
+    <div v-else class="analysis-report-list">
+      <article
+        v-for="(item, position) in reports"
+        :key="item.reportId"
+        class="analysis-report-card"
+        :class="[reportToneClass(item), { 'is-expanded': isReportExpanded(item.reportId) }]"
+      >
+        <!-- 报告摘要卡头 -->
+        <header class="report-card-header">
+          <div class="report-header-row">
+            <div class="report-badges">
+              <AppBadge v-if="item.contentExpired" single-line>正文已过期</AppBadge>
+              <AppBadge v-else-if="item.result" :tone="conclusionMeta(item.result.conclusion).tone" single-line>
+                {{ conclusionMeta(item.result.conclusion).label }}
+              </AppBadge>
+              <AppBadge v-else tone="warning" single-line>格式不支持</AppBadge>
+
+              <AppBadge v-if="page === 0 && position === 0" tone="primary" single-line>最新</AppBadge>
+
+              <template v-if="(!item.contentExpired && item.result) || appendedRepairs(item).length">
+                <span class="report-host-tag">{{ item.result?.execution?.host ?? latestRepair(item)?.result?.execution?.host ?? '宿主' }} 自报</span>
+                <AppBadge
+                  v-if="effectiveRepairStatus(item)"
+                  :tone="repairBadgeTone(effectiveRepairStatus(item)!)"
+                  single-line
+                >
+                  {{ repairStates[effectiveRepairStatus(item)!] ?? effectiveRepairStatus(item) }}
+                </AppBadge>
+                <AppBadge
+                  v-if="effectiveVerificationStatus(item)"
+                  :tone="verificationBadgeTone(effectiveVerificationStatus(item)!)"
+                  single-line
+                >
+                  {{ verificationStates[effectiveVerificationStatus(item)!] ?? effectiveVerificationStatus(item) }}
+                </AppBadge>
+                <AppBadge v-if="appendedRepairs(item).length > 1" single-line>
+                  {{ appendedRepairs(item).length }} 次修复记录
+                </AppBadge>
+              </template>
+            </div>
+
+            <div class="report-header-right">
+              <span class="report-meta">
+                <time>{{ formatDateTime(item.createdAt) }}</time>
+                <span class="report-meta-sep" aria-hidden="true">·</span>
+                <span class="report-token-name">{{ item.tokenName ?? '来源 Token 不可用' }}</span>
+                <span class="report-meta-sep" aria-hidden="true">·</span>
+                <span>版本 {{ item.schemaVersion }}</span>
+              </span>
+              <button
+                v-if="isExpandableReport(item)"
+                type="button"
+                class="report-toggle-button"
+                :aria-expanded="isReportExpanded(item.reportId)"
+                :aria-controls="`analysis-report-body-${item.reportId}`"
+                @click="toggleReport(item.reportId)"
+              >
+                <span>{{ isReportExpanded(item.reportId) ? '收起详情' : '展开详情' }}</span>
+                <svg
+                  class="report-toggle-chevron"
+                  :class="{ 'is-open': isReportExpanded(item.reportId) }"
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path d="M4.2 6.2L8 10L11.8 6.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <p v-if="item.contentExpired" class="report-expired-note">报告正文已过期，当前仅保留提交元数据。</p>
+          <p v-else-if="item.result" class="report-summary analysis-text">{{ item.result.summary }}</p>
+          <p v-else class="report-expired-note">该报告格式暂不支持展示</p>
+        </header>
+
+        <!-- 报告结构化详情区 -->
+        <div
+          v-if="isExpandableReport(item) && isReportExpanded(item.reportId)"
+          :id="`analysis-report-body-${item.reportId}`"
+          class="report-card-body"
+        >
+          <template v-if="!item.contentExpired && item.result">
+            <!-- 1. 根因候选 -->
+            <section v-if="item.result.candidates?.length" class="report-section">
+              <div class="report-section-head">
+                <h4>根因候选</h4>
+                <span class="report-section-count">{{ item.result.candidates.length }} 项</span>
+              </div>
+              <div class="candidate-list">
+                <div v-for="(candidate, index) in item.result.candidates" :key="index" class="candidate-card">
+                  <div class="candidate-title-row">
+                    <span class="candidate-index">#{{ index + 1 }}</span>
+                    <h5>{{ candidate.title }}</h5>
+                  </div>
+                  <p class="candidate-reason analysis-text">{{ candidate.reason }}</p>
+                  <div v-if="candidate.evidenceRefs?.length" class="evidence-ref-list" aria-label="证据引用">
+                    <span class="evidence-ref-label">证据引用</span>
+                    <code v-for="(refItem, refIndex) in candidate.evidenceRefs" :key="refIndex" class="evidence-ref-chip">{{ refItem }}</code>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 2. 源码引用 -->
+            <section v-if="item.result.sourceRefs?.length" class="report-section">
+              <div class="report-section-head">
+                <h4>源码引用</h4>
+                <span class="report-section-count">{{ item.result.sourceRefs.length }} 处</span>
+              </div>
+              <div class="source-ref-list">
+                <div v-for="(source, index) in item.result.sourceRefs" :key="index" class="source-card">
+                  <div class="source-card-header">
+                    <div class="source-location">
+                      <code class="source-path">{{ source.path }}:{{ source.startLine }}–{{ source.endLine }}</code>
+                      <CopyableValue button-only label="源码位置" :value="`${source.path}:${source.startLine}-${source.endLine}`" />
+                    </div>
+                    <div class="source-header-meta">
+                      <AppBadge :tone="sourceCheckMeta(source.currentCheck).tone" single-line>
+                        {{ sourceCheckMeta(source.currentCheck).label }}
+                      </AppBadge>
+                      <button
+                        type="button"
+                        class="source-wrap-toggle"
+                        :aria-pressed="isSourceWrapped(item.reportId, index) ? 'true' : 'false'"
+                        @click="toggleSourceWrap(item.reportId, index)"
+                      >
+                        {{ isSourceWrapped(item.reportId, index) ? '关闭换行' : '自动换行' }}
+                      </button>
+                    </div>
+                  </div>
+                  <div class="source-code-block" :class="{ 'is-wrapped': isSourceWrapped(item.reportId, index) }">
+                    <div
+                      v-for="line in formatSourceLines(source.snippet, source.startLine)"
+                      :key="line.lineNumber"
+                      class="source-code-line"
+                    >
+                      <span class="source-line-no" aria-hidden="true">{{ line.lineNumber }}</span>
+                      <code class="source-line-text">{{ line.text || ' ' }}</code>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </template>
+
+          <!-- 3. 挂接的后续修复与验证记录（先分析后修复合并展示） -->
+          <section v-if="latestRepair(item)" class="report-section">
+            <div class="report-section-head">
+              <h4>本地修改与验证</h4>
+              <AppBadge :tone="repairBadgeTone(latestRepair(item)!.repairStatus)" single-line>
+                {{ repairStates[latestRepair(item)!.repairStatus] ?? latestRepair(item)!.repairStatus }}
+              </AppBadge>
+              <AppBadge :tone="verificationBadgeTone(latestRepair(item)!.verificationStatus)" single-line>
+                {{ verificationStates[latestRepair(item)!.verificationStatus] ?? latestRepair(item)!.verificationStatus }}
+              </AppBadge>
+              <span class="repair-record-meta">
+                {{ formatDateTime(latestRepair(item)!.createdAt) }}
+                · {{ latestRepair(item)!.result?.execution?.host ?? '宿主' }} 自报
+                <template v-if="latestRepair(item)!.tokenName"> · {{ latestRepair(item)!.tokenName }}</template>
+              </span>
+            </div>
+            <div class="outcome-card">
+              <p v-if="latestRepair(item)!.contentExpired" class="report-expired-note">修复记录正文已过期，当前仅保留提交元数据。</p>
+              <template v-else-if="latestRepair(item)!.result">
+                <p class="repair-record-summary analysis-text">{{ latestRepair(item)!.result!.summary }}</p>
+                <p v-if="latestRepair(item)!.result!.repair.reason" class="outcome-reason analysis-text">{{ latestRepair(item)!.result!.repair.reason }}</p>
+                <ul v-if="latestRepair(item)!.result!.repair.files?.length" class="repair-file-list">
+                  <li v-for="file in latestRepair(item)!.result!.repair.files" :key="file.path" class="repair-file-item">
+                    <code class="repair-file-path">{{ file.path }}</code>
+                    <span v-if="file.summary" class="repair-file-summary analysis-text">{{ file.summary }}</span>
+                  </li>
+                </ul>
+                <div v-if="shouldShowVerificationDetail(latestRepair(item)!.result!.verification)" class="repair-verification-group">
+                  <p v-if="latestRepair(item)!.result!.verification.reason" class="outcome-reason analysis-text">{{ latestRepair(item)!.result!.verification.reason }}</p>
+                  <div v-if="latestRepair(item)!.result!.verification.commands?.length" class="command-list">
+                    <div v-for="(check, index) in latestRepair(item)!.result!.verification.commands" :key="index" class="command-card">
+                      <div class="command-card-header">
+                        <div class="command-line-wrap">
+                          <span class="command-prompt" aria-hidden="true">$</span>
+                          <code class="command-text">{{ check.command }}</code>
+                        </div>
+                        <div class="command-header-actions">
+                          <CopyableValue button-only label="验证命令" :value="check.command" />
+                          <AppBadge :tone="check.exitCode === 0 ? 'success' : 'danger'" single-line>
+                            退出码 {{ check.exitCode }}
+                          </AppBadge>
+                        </div>
+                      </div>
+                      <p v-if="check.summary" class="command-summary analysis-text">{{ check.summary }}</p>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <!-- 更早修复尝试折叠区 -->
+            <div v-if="earlierRepairs(item).length" class="repair-history-wrap">
+              <button
+                type="button"
+                class="repair-history-toggle"
+                :aria-expanded="isRepairHistoryExpanded(item.reportId)"
+                @click="toggleRepairHistory(item.reportId)"
+              >
+                {{ isRepairHistoryExpanded(item.reportId)
+                  ? '收起更早修复记录'
+                  : `查看更早的 ${earlierRepairs(item).length} 次修复记录` }}
+              </button>
+              <div v-if="isRepairHistoryExpanded(item.reportId)" class="repair-history-list">
+                <div v-for="record in earlierRepairs(item)" :key="record.repairId" class="repair-history-item">
+                  <div class="repair-history-head">
+                    <AppBadge :tone="repairBadgeTone(record.repairStatus)" single-line>
+                      {{ repairStates[record.repairStatus] ?? record.repairStatus }}
+                    </AppBadge>
+                    <AppBadge :tone="verificationBadgeTone(record.verificationStatus)" single-line>
+                      {{ verificationStates[record.verificationStatus] ?? record.verificationStatus }}
+                    </AppBadge>
+                    <span class="repair-record-meta">
+                      {{ formatDateTime(record.createdAt) }}
+                      · {{ record.result?.execution?.host ?? '宿主' }} 自报
+                      <template v-if="record.tokenName"> · {{ record.tokenName }}</template>
+                    </span>
+                  </div>
+                  <p v-if="record.contentExpired" class="report-expired-note">修复记录正文已过期，当前仅保留提交元数据。</p>
+                  <template v-else-if="record.result">
+                    <p class="repair-record-summary analysis-text">{{ record.result.summary }}</p>
+                    <ul v-if="record.result.repair.files?.length" class="repair-file-list">
+                      <li v-for="file in record.result.repair.files" :key="file.path" class="repair-file-item">
+                        <code class="repair-file-path">{{ file.path }}</code>
+                        <span v-if="file.summary" class="repair-file-summary analysis-text">{{ file.summary }}</span>
+                      </li>
+                    </ul>
+                    <div v-if="record.result.verification.commands?.length" class="command-list">
+                      <div v-for="(check, index) in record.result.verification.commands" :key="index" class="command-card">
+                        <div class="command-card-header">
+                          <div class="command-line-wrap">
+                            <span class="command-prompt" aria-hidden="true">$</span>
+                            <code class="command-text">{{ check.command }}</code>
+                          </div>
+                          <div class="command-header-actions">
+                            <CopyableValue button-only label="验证命令" :value="check.command" />
+                            <AppBadge :tone="check.exitCode === 0 ? 'success' : 'danger'" single-line>
+                              退出码 {{ check.exitCode }}
+                            </AppBadge>
+                          </div>
+                        </div>
+                        <p v-if="check.summary" class="command-summary analysis-text">{{ check.summary }}</p>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <template v-if="!item.contentExpired && item.result">
+            <!-- 4. 主报告自带的本地修改（一步到位分析并修复时展示） -->
+            <section v-if="shouldShowRepairDetail(item.result.repair) && item.result.repair" class="report-section">
+              <div class="report-section-head">
+                <h4>{{ latestRepair(item) ? '首次报告内修改' : '本地修改' }}</h4>
+                <AppBadge :tone="repairBadgeTone(item.result.repair.status)" single-line>
+                  {{ repairStates[item.result.repair.status] ?? item.result.repair.status }}
+                </AppBadge>
+              </div>
+              <div class="outcome-card">
+                <p v-if="item.result.repair.reason" class="outcome-reason analysis-text">{{ item.result.repair.reason }}</p>
+                <ul v-if="item.result.repair.files?.length" class="repair-file-list">
+                  <li v-for="file in item.result.repair.files" :key="file.path" class="repair-file-item">
+                    <code class="repair-file-path">{{ file.path }}</code>
+                    <span v-if="file.summary" class="repair-file-summary analysis-text">{{ file.summary }}</span>
+                  </li>
+                </ul>
+              </div>
+            </section>
+
+            <!-- 5. 主报告自带的验证结果（一步到位分析并修复时展示） -->
+            <section v-if="shouldShowVerificationDetail(item.result.verification) && item.result.verification" class="report-section">
+              <div class="report-section-head">
+                <h4>{{ latestRepair(item) ? '首次报告内验证' : '验证结果' }}</h4>
+                <AppBadge :tone="verificationBadgeTone(item.result.verification.status)" single-line>
+                  {{ verificationStates[item.result.verification.status] ?? item.result.verification.status }}
+                </AppBadge>
+              </div>
+              <div class="outcome-card">
+                <p v-if="item.result.verification.reason" class="outcome-reason analysis-text">{{ item.result.verification.reason }}</p>
+                <div v-if="item.result.verification.commands?.length" class="command-list">
+                  <div v-for="(check, index) in item.result.verification.commands" :key="index" class="command-card">
+                    <div class="command-card-header">
+                      <div class="command-line-wrap">
+                        <span class="command-prompt" aria-hidden="true">$</span>
+                        <code class="command-text">{{ check.command }}</code>
+                      </div>
+                      <div class="command-header-actions">
+                        <CopyableValue button-only label="验证命令" :value="check.command" />
+                        <AppBadge :tone="check.exitCode === 0 ? 'success' : 'danger'" single-line>
+                          退出码 {{ check.exitCode }}
+                        </AppBadge>
+                      </div>
+                    </div>
+                    <p v-if="check.summary" class="command-summary analysis-text">{{ check.summary }}</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 6. 建议与风险双栏卡片网格 -->
+            <section v-if="advisoryGroups(item.result).length" class="report-section">
+              <div class="advisory-grid" :class="{ 'is-single': advisoryGroups(item.result).length === 1 }">
+                <div
+                  v-for="group in advisoryGroups(item.result)"
+                  :key="group.key"
+                  class="advisory-card"
+                  :class="`is-${group.kind}`"
+                >
+                  <div class="advisory-card-head">
+                    <h5>{{ group.label }}</h5>
+                    <span class="report-section-count">{{ group.items.length }}</span>
+                  </div>
+                  <ul class="advisory-list">
+                    <li v-for="(entry, index) in group.items" :key="index" class="analysis-text">{{ entry }}</li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          </template>
+
+          <!-- 7. 底部平台免责声明与宿主元信息 -->
+          <footer class="report-card-footer">
+            <p class="report-disclaimer">源码片段、修改与测试结果由宿主提供，平台未独立验证。</p>
+            <div v-if="item.result && executionFooterItems(item.result).length" class="report-execution-meta">
+              <span v-for="(meta, index) in executionFooterItems(item.result)" :key="index" class="execution-meta-item">
+                {{ meta }}
+              </span>
+            </div>
+          </footer>
+        </div>
       </article>
-      <div v-if="runs.length || runPage > 0" class="analysis-actions"><AppButton :disabled="runPage === 0" @click="loadRuns(runPage - 1)">上次尝试页</AppButton><span>尝试第 {{ runPage + 1 }} 页</span><AppButton :disabled="runs.length < 20 || runPage >= 1000" @click="loadRuns(runPage + 1)">下次尝试页</AppButton></div>
-    </template>
+    </div>
+
+    <!-- 分页栏复用全站样式 -->
+    <div v-if="page || reports.length === 20" class="pagination-bar analysis-pagination">
+      <span>第 {{ page + 1 }} 页</span>
+      <div class="pagination-actions">
+        <AppButton size="sm" :disabled="!page || loading" @click="load(page - 1)">上一页</AppButton>
+        <AppButton size="sm" :disabled="reports.length < 20 || loading || page >= 1000" @click="load(page + 1)">下一页</AppButton>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.analysis-panel { margin-top: var(--space-20); }
-/* 外层卡片已提供内边距，标题与正文共享左侧基线。 */
-.analysis-panel > .panel-header { padding: 0 0 var(--space-16); flex-wrap: wrap; align-items: flex-start; }
-.analysis-panel > .panel-header > div { flex: 1 1 320px; min-width: 0; }
-.analysis-panel > .panel-header > .button { flex-shrink: 0; }
-/* 复用元信息样式，分析任务 ID 保持单行省略。 */
-.analysis-meta .meta-item { min-width: 0; }
-.analysis-actions, .analysis-task-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10); margin: var(--space-14) 0; }
-.analysis-code { background: var(--color-bg); padding: var(--space-14); overflow: auto; white-space: pre; border-radius: var(--radius-md); }
-.analysis-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.analysis-run { border-top: 1px solid var(--color-border); margin-top: var(--space-18); padding-top: var(--space-16); }
-.analysis-outcome { margin: var(--space-16) 0; }
-.analysis-outcome li small { display: block; }
-.analysis-run input { display: block; width: 100%; margin: var(--space-8) 0; }
+.analysis-panel {
+  margin-top: var(--space-14);
+}
+
+/* 顶部引导与快捷指令栏 */
+.analysis-guide {
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.analysis-guide-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-16);
+}
+
+.analysis-guide-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.analysis-guide-copy h2 {
+  margin: 0 0 var(--space-4);
+}
+
+.analysis-guide-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-55);
+}
+
+.analysis-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+
+.analysis-guide-actions :deep(.copy-label-button.button) {
+  min-height: var(--control-md);
+  padding: 0 var(--space-14);
+  font-size: var(--font-size-12-5);
+}
+
+.analysis-workspace-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-10) 0 0;
+  padding-top: var(--space-10);
+  border-top: 1px solid var(--detail-line);
+  color: var(--muted);
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-5);
+}
+
+.analysis-hint-icon {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+/* 历史报告工具栏 */
+.analysis-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-10);
+  margin: var(--space-18) 0 var(--space-12);
+}
+
+.analysis-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.analysis-toolbar-title h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-14);
+  font-weight: 650;
+}
+
+.analysis-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* 报告卡片列表 */
+.analysis-report-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+}
+
+.analysis-report-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  overflow-wrap: anywhere;
+}
+
+.analysis-report-card.is-primary {
+  border-left-color: var(--primary);
+}
+
+.analysis-report-card.is-warning {
+  border-left-color: var(--warning-accent);
+}
+
+.analysis-report-card.is-neutral {
+  border-left-color: var(--line-strong);
+  background: var(--surface-subtle);
+}
+
+/* 报告摘要卡头 */
+.report-card-header {
+  padding: var(--space-14) var(--space-16);
+}
+
+.analysis-report-card.is-expanded .report-card-header {
+  border-bottom: 1px solid var(--detail-line);
+  background: var(--surface-subtle);
+}
+
+.report-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-14);
+}
+
+.report-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.report-host-tag {
+  color: var(--text-secondary);
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.report-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-10);
+  margin-left: auto;
+}
+
+.report-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  color: var(--muted);
+  font-size: var(--font-size-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.report-meta-sep {
+  color: var(--line-strong);
+}
+
+.report-token-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-toggle-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-9);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--primary);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.report-toggle-button:hover {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.report-toggle-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.report-toggle-chevron {
+  transition: transform 140ms ease;
+}
+
+.report-toggle-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.report-summary {
+  margin: var(--space-10) 0 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-13-5);
+  font-weight: 500;
+  line-height: var(--leading-1-6);
+}
+
+.report-expired-note {
+  margin: var(--space-8) 0 0;
+  color: var(--muted);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-5);
+}
+
+/* 报告展开详情区 */
+.report-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-18);
+  padding: var(--space-16);
+}
+
+.report-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+.report-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.report-section-head h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-13);
+  font-weight: 650;
+}
+
+.report-section-count {
+  color: var(--muted);
+  font-size: var(--font-size-11-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 1. 根因候选 */
+.candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.candidate-card {
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--detail-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.candidate-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+.candidate-index {
+  flex: 0 0 auto;
+  padding: var(--space-1) var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-11);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-title-row h5 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-13);
+  font-weight: 650;
+  line-height: var(--leading-1-45);
+}
+
+.candidate-reason {
+  margin: var(--space-6) 0 0;
+  color: var(--text);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-6);
+}
+
+.evidence-ref-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  margin-top: var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--detail-line);
+}
+
+.evidence-ref-label {
+  color: var(--muted);
+  font-size: var(--font-size-11);
+  font-weight: 600;
+}
+
+.evidence-ref-chip {
+  padding: var(--space-2) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-4);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-11);
+}
+
+/* 2. 源码引用 */
+.source-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.source-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.source-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-9) var(--space-12);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.source-location {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.source-path {
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.source-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.source-wrap-toggle {
+  padding: var(--space-3) var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-4);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--font-size-11-5);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.source-wrap-toggle:hover,
+.source-wrap-toggle[aria-pressed='true'] {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.source-wrap-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.source-code-block {
+  margin: 0;
+  padding: var(--space-10) 0;
+  overflow-x: auto;
+  background: var(--surface-code);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-6);
+}
+
+.source-code-line {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-10);
+  min-width: max-content;
+  padding: 0 var(--space-14) 0 var(--space-8);
+}
+
+.source-code-block.is-wrapped .source-code-line {
+  min-width: 0;
+}
+
+.source-line-no {
+  color: var(--text-subdued);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.source-line-text {
+  min-width: 0;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+
+.source-code-block.is-wrapped .source-line-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 3, 4 & 5. 本地修改、挂接修复历史与验证结果 */
+.outcome-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--detail-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.repair-record-meta {
+  color: var(--muted);
+  font-size: var(--font-size-11-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.repair-record-summary {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: var(--leading-1-55);
+}
+
+.repair-verification-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--detail-line);
+}
+
+.repair-history-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.repair-history-toggle {
+  align-self: flex-start;
+  padding: var(--space-4) var(--space-10);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--primary);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.repair-history-toggle:hover {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+}
+
+.repair-history-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.repair-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.repair-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--detail-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.repair-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.outcome-reason {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-55);
+}
+
+.repair-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.repair-file-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-10);
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.repair-file-path {
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.repair-file-summary {
+  color: var(--text-secondary);
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-5);
+}
+
+.command-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.command-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.command-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-10);
+  padding: var(--space-8) var(--space-12);
+  background: var(--surface-code);
+}
+
+.command-line-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.command-prompt {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-12);
+  font-weight: 700;
+  user-select: none;
+}
+
+.command-text {
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-12);
+  overflow-wrap: anywhere;
+}
+
+.command-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex-shrink: 0;
+}
+
+.command-summary {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-top: 1px solid var(--detail-line);
+  color: var(--text-secondary);
+  font-size: var(--font-size-12);
+  line-height: var(--leading-1-55);
+}
+
+/* 6. 建议与风险双栏卡片网格 */
+.advisory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+.advisory-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.advisory-card {
+  padding: var(--space-12) var(--space-14);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--primary-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.advisory-card.is-caution {
+  border-color: var(--warning-border);
+  border-left-color: var(--warning-accent);
+  background: var(--warning-soft);
+}
+
+.advisory-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.advisory-card-head h5 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--font-size-12-5);
+  font-weight: 650;
+}
+
+.advisory-card.is-caution .advisory-card-head h5 {
+  color: var(--warning-text);
+}
+
+.advisory-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding-left: var(--space-16);
+  color: var(--text);
+  font-size: var(--font-size-12-5);
+  line-height: var(--leading-1-55);
+}
+
+/* 7. 底部声明与执行元数据 */
+.report-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--detail-line);
+  color: var(--muted);
+  font-size: var(--font-size-11-5);
+}
+
+.report-disclaimer {
+  margin: 0;
+  line-height: var(--leading-1-5);
+}
+
+.report-execution-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.execution-meta-item {
+  white-space: nowrap;
+}
+
+/* 分页栏 */
+.analysis-pagination {
+  margin-top: var(--space-14);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 900px) {
+  .advisory-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

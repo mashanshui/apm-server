@@ -36,7 +36,7 @@ vi.mock('../api/crashApi', async importOriginal => ({
 }))
 
 vi.mock('../components/CrashReports.vue', () => ({ default: { template: '<aside />' } }))
-vi.mock('../components/CrashAnalysisPanel.vue', () => ({ default: { props: ['canCreate', 'canManage'], template: '<section class="analysis-stub" :data-create="canCreate" :data-manage="canManage" />' } }))
+vi.mock('../components/CrashAnalysisPanel.vue', () => ({ default: { props: ['appId', 'eventId'], template: '<section class="analysis-stub" :data-event="eventId" />' } }))
 vi.mock('../components/StackTrace.vue', () => ({ default: { template: '<div class="raw-stack">原始堆栈</div>' } }))
 vi.mock('../components/EventIdentityFields.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../components/StatusMessage.vue', () => ({ default: { props: ['message'], template: '<div>{{ message }}</div>' } }))
@@ -264,11 +264,11 @@ describe('CrashEventDetailView', () => {
     store.apps = [{ appId: 'app-1', role: 'DEVELOPER' } as never]
     const wrapper = mount(CrashEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
-    expect(wrapper.get('.analysis-stub').attributes('data-create')).toBe('true')
-    expect(wrapper.get('.analysis-stub').attributes('data-manage')).toBe('false')
+    expect(wrapper.get('.analysis-stub').attributes('data-event')).toBe('event-1')
+    expect(wrapper.text()).toContain('AI分析')
     store.apps = [{ appId: 'other-app', role: 'OWNER' } as never]
     await flushPromises()
-    expect(wrapper.get('.analysis-stub').attributes('data-create')).toBe('false')
+    expect(wrapper.get('.analysis-stub').attributes('data-event')).toBe('event-1')
     wrapper.unmount()
   })
 
@@ -415,7 +415,7 @@ describe('CrashEventDetailView', () => {
     } } })
     await flushPromises()
     const tabs = wrapper.findAll('.detail-tabs button')
-    expect(tabs.map(tab => tab.text())).toEqual(['崩溃堆栈', '线程快照', '日志', '内存快照', 'FD 信息', '进程信息', '本地分析'])
+    expect(tabs.map(tab => tab.text())).toEqual(['崩溃堆栈', '线程快照', '日志', '内存快照', 'FD 信息', '进程信息', 'AI分析'])
     expect(tabs[0].attributes('aria-selected')).toBe('true')
     // jsdom 的计算样式存在缓存，v-show 显隐直接断言内联 display。
     expect((wrapper.find('.detail-tab-panel').element as HTMLElement).style.display).toBe('')
@@ -441,7 +441,7 @@ describe('CrashEventDetailView', () => {
       RouterLink: { template: '<a><slot /></a>' },
     } } })
     await flushPromises()
-    /** 事件实际可用的标签，包括 JVM fatal 的本地分析。 */
+    /** 事件实际可用的标签，包括 JVM fatal 的AI分析。 */
     const tabs = wrapper.findAll('.detail-tabs [role="tab"]')
     for (const tab of tabs) {
       /** 标签所控制的面板标识。 */
@@ -462,7 +462,7 @@ describe('CrashEventDetailView', () => {
     wrapper.unmount()
   })
 
-  /** Native 事件不提供本地分析分区，诊断分区仍可按按钮查看。 */
+  /** Native 事件不提供AI分析分区，诊断分区仍可按按钮查看。 */
   it('omits the analysis tab for native events', async () => {
     mockedCrashApi.event.mockResolvedValue(eventResponse({
       crashKind: 'native', symbolicationStatus: 'pending', groupingKind: 'temporary',
@@ -476,7 +476,7 @@ describe('CrashEventDetailView', () => {
       RouterLink: { template: '<a><slot /></a>' },
     } } })
     await flushPromises()
-    expect(wrapper.findAll('.detail-tabs button').map(tab => tab.text())).not.toContain('本地分析')
+    expect(wrapper.findAll('.detail-tabs button').map(tab => tab.text())).not.toContain('AI分析')
     await wrapper.findAll('.detail-tabs button')[1].trigger('click')
     expect((wrapper.find('[aria-label="线程快照"]').element as HTMLElement).style.display).toBe('')
     expect((wrapper.find('.detail-tab-panel').element as HTMLElement).style.display).toBe('none')

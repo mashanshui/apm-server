@@ -29,9 +29,12 @@ public class QueryTokenController {
 
     private final CurrentUserService users;
     private final AppQueryTokenService tokens;
-    /** 关闭外部查询时仍保留列表与撤销，但停止发放新 Token。 */
+    /** 独立的查询入口开关。 */
     @Value("${apm.agent.query.enabled:false}")
-    private boolean queryEnabled = true;
+    private boolean queryEnabled;
+    /** 分析与只读查询共用应用身份。 */
+    @Value("${apm.agent.analysis.enabled:false}")
+    private boolean analysisEnabled;
 
     /** 注入当前网页用户与 Token 生命周期服务。 */
     public QueryTokenController(CurrentUserService users, AppQueryTokenService tokens) {
@@ -44,8 +47,8 @@ public class QueryTokenController {
     public ResponseEntity<QueryTokenCreated> create(@PathVariable UUID appId,
                                                      @RequestBody QueryTokenCreateRequest request,
                                                      Authentication authentication) {
-        if (!queryEnabled) {
-            throw new QueryValidationException("AGENT_QUERY_DISABLED", "Agent 查询入口暂不可用", 503);
+        if (!queryEnabled && !analysisEnabled) {
+            throw new QueryValidationException("AGENT_TOKEN_DISABLED", "Agent Token 创建暂不可用", 503);
         }
         QueryTokenCreated created = tokens.create(users.requireId(authentication), appId,
                 request.name(), request.expiresInDays());

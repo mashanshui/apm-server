@@ -12,7 +12,7 @@ from apm_agent_worker.platform import WorkerError, base_url
 # 配置仅位于本运行时所属 Skill，不根据源码、堆栈或当前目录寻找。
 CONFIG_PATH = Path(__file__).resolve().parents[3] / "config.local.json"
 # 两个必需字段，无项目路径、模型或命令配置。
-FIELDS = ("platformUrl", "workerCredential")
+FIELDS = ("platformUrl", "agentToken")
 # 配置很小，拒绝无界读取或误选大型材料。
 MAX_CONFIG_BYTES = 8192
 
@@ -40,7 +40,7 @@ class ConfigurationError(RuntimeError):
         self.diagnostic = {"status": "failed", "code": code, "message": message,
                            "configPath": str(CONFIG_PATH), "configSource": source,
                            "platform_url_configured": configured[0],
-                           "worker_credential_configured": configured[1]}
+                           "agent_token_configured": configured[1]}
         if missing:
             self.diagnostic["missingFields"] = missing
 
@@ -67,7 +67,7 @@ def file_values() -> dict[str, str]:
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid():
             raise ConfigurationError("CONFIG_FILE_UNSAFE", "配置必须是当前用户拥有的普通文件，不能是链接或特殊文件。")
         if metadata.st_size > MAX_CONFIG_BYTES:
-            raise ConfigurationError("CONFIG_INVALID", "配置超过 8 KiB，请只保留 platformUrl 和 workerCredential。")
+            raise ConfigurationError("CONFIG_INVALID", "配置超过 8 KiB，请只保留 platformUrl 和 agentToken。")
         # 同样对读取量设限，文件增长不能绕过初始大小检查。
         raw = os.read(descriptor, MAX_CONFIG_BYTES + 1)
         if len(raw) > MAX_CONFIG_BYTES:
@@ -76,11 +76,11 @@ def file_values() -> dict[str, str]:
         if not isinstance(value, dict) or set(value) - set(FIELDS) \
                 or any(not isinstance(item, str) for item in value.values()):
             raise ValueError("unsupported configuration")
-        if value.get("workerCredential", "").strip() and metadata.st_mode & 0o077:
+        if value.get("agentToken", "").strip() and metadata.st_mode & 0o077:
             raise ConfigurationError("CONFIG_PERMISSIONS", "配置含凭据，须仅当前用户可访问；请在本地将此文件权限设为 600。")
         return value
     except FileNotFoundError:
-        return {}  # 缺失与空模板均引导用户配置，不创建任务。
+        return {}  # 缺失与空模板均引导用户配置，不发起请求。
     except ConfigurationError:
         raise
     except (OSError, ValueError, UnicodeError, RecursionError):
@@ -91,19 +91,20 @@ def file_values() -> dict[str, str]:
 
 
 def load_configuration() -> Configuration:
-    """先校验完整配置，再允许任何网络、任务领取或源码采集。"""
+    """先校验完整配置，再允许任何网络、事件取证或源码采集。"""
     # 环境覆盖必须成对提供，不把旧地址和另一份凭据混合。
     environment = (os.environ.get("APM_ANALYSIS_URL", "").strip(),
-                   os.environ.get("APM_WORKER_CREDENTIAL", "").strip())
-    source = "environment" if any(environment) else "file"
-    values = dict(zip(FIELDS, environment)) if any(environment) else file_values()
+                   os.environ.get("APM_AGENT_TOKEN", "").strip())
+    # 即使显式覆盖值为空，也不能意外退回文件中的另一份凭据。
+    source = "environment" if "APM_ANALYSIS_URL" in os.environ or "APM_AGENT_TOKEN" in os.environ else "file"
+    values = dict(zip(FIELDS, environment)) if source == "environment" else file_values()
     # 删除编辑时附带的首尾空白，内容不写入日志或状态。
     url, credential = (values.get(key, "").strip() for key in FIELDS)
     missing = [key for key, item in zip(FIELDS, (url, credential)) if not item]
     if missing:
-        message = "请在本地配置文件中填写缺少字段，Worker 凭据请从应用设置创建，不要发送到聊天。"
+        message = "请在本地配置文件中填写缺少字段，Agent Token请从应用设置创建，不要发送到聊天。"
         if source == "environment":
-            message = "环境变量须同时提供 APM_ANALYSIS_URL 和 APM_WORKER_CREDENTIAL；或清除两项后使用本地配置文件。"
+            message = "环境变量须同时提供 APM_ANALYSIS_URL 和 APM_AGENT_TOKEN；或清除两项后使用本地配置文件。"
         raise ConfigurationError("CONFIG_MISSING", message, missing=missing, source=source,
                                  configured=(bool(url), bool(credential)))
     try:
@@ -114,7 +115,7 @@ def load_configuration() -> Configuration:
         normalized = base_url(url)
         urlsplit(normalized).port
     except (ValueError, WorkerError):
-        raise ConfigurationError("PLATFORM_URL_INVALID", "platformUrl 必须是 HTTP/HTTPS 平台根地址，不能含账号、查询参数或额外路由。", source=source) from None
-    if not re.fullmatch(r"apm_aw_[A-Za-z0-9_-]{43}", credential):
-        raise ConfigurationError("WORKER_CREDENTIAL_MISSING", "workerCredential 格式无效，请使用应用设置创建的完整 Worker 凭据。", source=source)
+        raise ConfigurationError("PLATFORM_URL_INVALID", "platformUrl 必须是 HTTP/HTTPS 平台根地址，不能含账号、查询参数或非法路径。", source=source) from None
+    if not re.fullmatch(r"apm_qt_[A-Za-z0-9_-]{43}", credential):
+        raise ConfigurationError("AGENT_TOKEN_INVALID", "agentToken 格式无效，请使用应用设置创建的完整 Agent Token。", source=source)
     return Configuration(normalized, credential, source)

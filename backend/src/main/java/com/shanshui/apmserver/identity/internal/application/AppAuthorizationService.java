@@ -33,12 +33,6 @@ public class AppAuthorizationService implements AppAccessControl {
         return currentUserService.requireId(authentication);
     }
 
-    /** 每次写入重新查询应用成员角色，不依赖网页缓存的角色。 */
-    @Override
-    public void requireAnalysis(java.util.UUID appId, Authentication authentication) {
-        membershipService.requireAnalysis(appId, currentUserService.requireId(authentication));
-    }
-
     /** 每次写入重新校验问题处理权限。 */
     @Override
     public void requireIssueManage(java.util.UUID appId, Authentication authentication) {

@@ -10,6 +10,7 @@ it('区分应用失权、事件缺失、取消和非分析请求', async () => {
   window.addEventListener('apm:analysis-denied', denied)
   try {
     for (const [path, code, status, aborted] of [
+      ['crashes/events/x/analysis-reports', 'FORBIDDEN', 403, false],
       ['crashes/events/x', 'EVENT_NOT_FOUND', 404, false],
       ['janks/issues', 'APP_NOT_FOUND', 404, true],
       ['settings/update', 'FORBIDDEN', 403, false],
@@ -19,7 +20,7 @@ it('区分应用失权、事件缺失、取消和非分析请求', async () => {
       fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ code }), { status }))
       await expect(requestJson('/api/v1/apps/example/' + path, { signal: aborted ? AbortSignal.abort() : undefined })).rejects.toMatchObject({ code })
     }
-    expect(denied).toHaveBeenCalledTimes(2)
+    expect(denied).toHaveBeenCalledTimes(3)
   } finally {
     window.removeEventListener('apm:analysis-denied', denied)
     fetchMock.mockRestore()

@@ -50,18 +50,6 @@ public class AppMembershipService implements AppMemberLookup {
         requireEdit(appId, userId);
     }
 
-    /** 单事件分析授权不扩大应用配置或凭据管理权限。 */
-    public void requireAnalysis(UUID appId, UUID userId) {
-        // 角色从当前数据库关系推导。
-        AppRole role = roleFor(appId, userId);
-        if (role == null) {
-            throw new AppNotFoundException();
-        }
-        if (role != AppRole.OWNER && role != AppRole.ADMIN && role != AppRole.DEVELOPER) {
-            throw new AppRoleDeniedException();
-        }
-    }
-
     /** 校验操作者角色，避免向非成员暴露应用。 */
     public void requireIssueManage(UUID appId, UUID userId) {
         // 与指派使用同一角色集合。

@@ -74,7 +74,7 @@ class AnalysisMigrationPostgresTests {
     void preservesHistoricalBytesAndAuditAndRemovesRegistration() {
         task("SUCCEEDED");
         UUID runId = run(true); // 已确认的旧分配。
-        migrate(null);
+        migrate("14");
         assertEquals(evidence, jdbc.queryForObject("SELECT evidence_text FROM crash_analysis_task WHERE task_id=?",String.class,taskId));
         assertEquals(evidence, jdbc.queryForObject("SELECT result_text FROM crash_analysis_run WHERE run_id=?",String.class,runId));
         assertEquals("真实受控停止审计",jdbc.queryForObject("SELECT stop_basis FROM crash_analysis_run WHERE run_id=?",String.class,runId));
@@ -88,10 +88,10 @@ class AnalysisMigrationPostgresTests {
     @Test
     void refusesActiveTaskAndCanMigrateAfterCancellation() {
         task("READY");
-        assertThrows(RuntimeException.class, () -> migrate(null));
+        assertThrows(RuntimeException.class, () -> migrate("14"));
         assertNotNull(jdbc.queryForObject("SELECT to_regclass(?)",String.class,schema+".analysis_build_revision"));
         jdbc.update("UPDATE crash_analysis_task SET state='CANCELLED' WHERE task_id=?",taskId);
-        migrate(null);
+        migrate("14");
     }
 
     /** 成功报告与材料关闭不能替代实际宿主停止。 */
@@ -99,8 +99,58 @@ class AnalysisMigrationPostgresTests {
     void refusesUnknownHostStopAndPreservesItsAudit() {
         task("SUCCEEDED");
         UUID runId = run(false); // 没有确认停止的历史分配。
-        assertThrows(RuntimeException.class, () -> migrate(null));
+        assertThrows(RuntimeException.class, () -> migrate("14"));
         assertFalse(jdbc.queryForObject("SELECT stop_confirmed FROM crash_analysis_run WHERE run_id=?",Boolean.class,runId));
         assertEquals("UNKNOWN",jdbc.queryForObject("SELECT host_stop_state FROM crash_analysis_run WHERE run_id=?",String.class,runId));
+    }
+
+    /** 验证多应用同事件、空任务、不同报告时间和已清理的旧执行。 */
+    @Test
+    void dropsAllLegacyReports() {
+        task("SUCCEEDED");
+        run(true); // 较早的旧报告。
+        jdbc.update("UPDATE crash_analysis_run SET finished_at=now()-interval '1 day'");
+        taskId = UUID.randomUUID();
+        task("SUCCEEDED");
+        run(true); // 同一应用同一事件的第二份报告。
+        taskId = UUID.randomUUID();
+        task("CANCELLED");
+        UUID original = appId; // 保存原应用以验证分组。
+        appId = UUID.randomUUID();
+        jdbc.update("INSERT INTO apm_app VALUES (?,'com.example.second','第二应用',NULL,?,now(),now())",appId,userId);
+        credentialId = UUID.randomUUID();
+        jdbc.update("INSERT INTO analysis_build_revision(app_id,build_id,revision,repository_id,commit_sha,obfuscated,enabled,verification_basis,verified_by) VALUES (?,'probe',1,'performance',?,false,true,'受控测试',?)", appId, "a".repeat(40), userId);
+        jdbc.update("INSERT INTO analysis_worker_credential(credential_id,app_id,repository_id,analysis_type,name,token_sha256,display_prefix,created_by) VALUES (?,?,'performance','ANALYZE','迁移测试',?,'test-only',?)", credentialId, appId, "b".repeat(64), userId);
+        taskId = UUID.randomUUID();
+        task("SUCCEEDED");
+        UUID expired = run(true); // 仅剩摘要的记录。
+        jdbc.update("UPDATE crash_analysis_run SET result=NULL,result_text=NULL WHERE run_id=?",expired);
+        jdbc.update("UPDATE crash_analysis_task SET content_expired=true WHERE task_id=?",taskId);
+        // 应用查询凭据独立于旧 Worker 凭据，应继续保留。
+        UUID tokenId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO app_query_token(id,app_id,name,token_digest,display_prefix,created_by,created_at,expires_at)
+                VALUES (?,?,'保留凭据',sha256('test'::bytea),'test',?,now(),now()+interval '90 days')
+                """,tokenId,original,userId);
+        migrate(null);
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report_repair",Integer.class));
+        assertNotNull(jdbc.queryForObject("SELECT to_regclass(?)",String.class,schema+".crash_analysis_report_repair"));
+        assertEquals(original,jdbc.queryForObject("SELECT app_id FROM app_query_token WHERE id=?",UUID.class,tokenId));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM apm_app WHERE app_id IN (?,?)",Integer.class,original,appId));
+        for (String table : java.util.List.of("crash_analysis_task","crash_analysis_run","analysis_worker_credential")) {
+            assertNull(jdbc.queryForObject("SELECT to_regclass(?)",String.class,schema+"."+table));
+        }
+    }
+
+    /** 旧报告摘要异常也不阻止直接删除。 */
+    @Test
+    void discardsMalformedLegacyReport() {
+        task("SUCCEEDED");
+        run(true);
+        migrate("27");
+        jdbc.update("UPDATE crash_analysis_run SET result_sha256=repeat('0',64)");
+        migrate(null);
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM crash_analysis_report",Integer.class));
     }
 }

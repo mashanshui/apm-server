@@ -21,7 +21,7 @@
 | 如何启动、准备数据并排查联调问题 | [本地开发与联调](05-本地开发与联调.md) |
 | 测试覆盖了什么，改动后运行哪些命令 | [测试与质量保障](06-测试与质量保障.md) |
 | 生产发布、安全边界和当前限制是什么 | [部署、安全与运行边界](07-部署安全与运行边界.md) |
-| 单事件当前代码分析、有限修复及应用 Worker 如何交互 | [单事件本地分析](local-analysis.md) |
+| 单事件 AI分析、挂接修复与历史报告展示如何交互 | [单事件本地分析](local-analysis.md) |
 | UI 视觉风格、组件复用、控件对齐与图表规范 | [UI 设计与组件规范](09-UI设计与组件规范.md) |
 | 文档如何维护，还有哪些产品化工作 | [维护约定与待办](08-维护约定与待办.md) |
 
@@ -48,7 +48,7 @@
 | `src/utils/` | URL 查询往返、本地时间范围、图表主题与展示、诊断与符号格式化、卡顿证据与内存来源管理 |
 | `package.json`、`vite.config.ts`、`vitest.config.ts` | 依赖基线、本地 `/api` 代理、生产构建与 Vitest 配置 |
 
-本地单事件分析核心代码位于 `src/api/analysisApi.ts`、`src/types/analysis.ts`、`src/components/CrashAnalysisPanel.vue` 与 `src/components/AnalysisAdminPanel.vue`，详见[单事件本地分析](local-analysis.md)。
+本地单事件 AI分析核心代码位于 `src/api/analysisApi.ts`、`src/types/analysis.ts` 与 `src/components/CrashAnalysisPanel.vue`，应用 Agent Token 管理统一由 `src/components/QueryTokenPanel.vue` 承载，详见[单事件本地分析](local-analysis.md)。
 
 ## 后端工程入口
 

@@ -8,7 +8,6 @@ import TruncatedId from '../components/TruncatedId.vue'
 import { ApiError, errorMessage } from '../api/http'
 import { useAppStore } from '../stores/apps'
 import { appApi } from '../api/appApi'
-import AnalysisAdminPanel from '../components/AnalysisAdminPanel.vue'
 import QueryTokenPanel from '../components/QueryTokenPanel.vue'
 import { formatAppRole, formatCalendarDateTime } from '../utils/format'
 
@@ -193,7 +192,6 @@ async function save() {
         </form>
         <aside class="panel settings-meta"><div class="panel-header form-panel-header"><div><h2>应用详情</h2><p>只读身份信息</p></div></div><dl class="settings-meta-list"><div><dt>应用标识</dt><dd class="id-inline-row settings-id-dd"><TruncatedId :value="app.appId" /><CopyableValue button-only label="应用标识" :value="app.appId" /></dd></div><div><dt>应用包名</dt><dd><code>{{ app.packageName }}</code></dd></div><div><dt>当前角色</dt><dd>{{ formatAppRole(app.role) }}</dd></div><div><dt>创建时间</dt><dd>{{ formatCalendarDateTime(app.createdAt) }}</dd></div><div><dt>最近更新</dt><dd>{{ formatCalendarDateTime(app.updatedAt) }}</dd></div></dl><div v-if="canViewCredential" class="credential-panel"><h3>应用上报 Key</h3><p class="readonly-note">此 Key 永久有效并与应用包名绑定，请勿写入日志或提交到仓库。</p><div v-if="appKey" class="credential-value"><code>{{ keyVisible ? appKey : '••••••••••••••••••••••••' }}</code></div><div class="form-actions"><AppButton type="button" :disabled="credentialLoading" @click="toggleCredential">{{ credentialLoading ? '正在读取…' : appKey && keyVisible ? '隐藏 Key' : '查看 Key' }}</AppButton><CopyableValue v-if="appKey && keyVisible" button-only show-label variant="primary" label="Key" button-text="复制 Key" :value="appKey" :show-fallback="false" @copied="handleKeyCopied" @failed="handleKeyCopyFailed" /></div><p v-if="copied" class="notice notice-success" role="status">Key 已复制。</p><p v-if="credentialError" class="field-error" role="alert">{{ credentialError }}</p></div></aside>
       </div>
-      <AnalysisAdminPanel v-if="canEdit && app.appId === appId" :app-id="appId" :can-manage="canEdit" />
       <QueryTokenPanel v-if="canEdit" :app-id="appId" :can-manage="canEdit" />
     </template>
   </AppLayout>

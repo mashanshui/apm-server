@@ -1,220 +1,199 @@
-"""单任务/证据/租约/幂等回传；宿主源码读写由宿主负责。"""
-import hashlib
+"""当前项目分析、分区及原文恢复。"""
 import json
-import os
-from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 import pytest
 from apm_agent_worker import host
-from apm_agent_worker.platform import WorkerError
-from apm_agent_worker.state import RunState
+from apm_agent_worker.platform import SubmissionRejected, WorkerError
+from apm_agent_worker.state import EventState
 from test_source import workspace
-from test_analysis import model_result, EVIDENCE
-
-# 合成协议标识，不关联真实用户或设备。
-TASK = '11111111-1111-4111-8111-111111111111'
-RUN = '22222222-2222-4222-8222-222222222222'
-
-class Platform:
-    """有界假平台返回真实协议形状，记录控制面副作用。"""
-    def __init__(self):
-        # 正式字段之外带登记版本，防止源码绑定比较遗漏实际协议。
-        self.evidence_data = json.loads(json.dumps(EVIDENCE))  # 每项测试使用完整当前证据副本。
-        self.raw = json.dumps(self.evidence_data).encode()
-        self.calls = []
-        self.cancelled = False
-        self.network_failures = 0
-        self.tampered = False
-        self.saved = None
-
-    def run(self):
-        """服务端时钟和当前租约，不携带长期身份。"""
-        now = datetime.now(timezone.utc)
-        return {"runId": RUN, "taskId": TASK, "leaseGeneration": 1, "state": "RUNNING", "taskState": "CANCELLING" if self.cancelled else "RUNNING",
-                "serverNow": now.isoformat(), "leaseExpiresAt": (now + timedelta(seconds=90)).isoformat(),
-                "deadlineAt": (now + timedelta(seconds=600)).isoformat(), "stopConfirmed": False, "hostStopState": "UNKNOWN"}
-
-    def inspect(self, task):
-        """准备只取得绑定元信息。"""
-        return {"task": {"state": "READY", "evidenceSchemaVersion": 3, "evidenceSha256": hashlib.sha256(self.raw).hexdigest(), "evidenceId": TASK, "eventId": "event", "appId": "app"}}
-
-    def claim(self, task, request):
-        """稳定领取不生成不同运行。"""
-        self.calls.append(("claim", request))
-        return {"run": self.run(), "leaseToken": "synthetic"}
-
-    def status(self, run):
-        """终态恢复读取原分配，不重新分析。"""
-        return {**self.run(), "state": "SUCCEEDED", "taskState": "SUCCEEDED"}
-
-    def heartbeat(self, run, lease):
-        """用当前状态阻断取消后材料访问。"""
-        return self.run()
-
-    def evidence(self, *args):
-        """独立摘要校验不能信任已解析字段。"""
-        return b'{}' if self.tampered else self.raw
-
-    def request(self, method, path, body, limit):
-        """复制原始回传用于比较重试摘要与停止事实。"""
-        self.calls.append((path, body.copy()))
-        if path.endswith('/complete'):
-            assert body['localToolsStopped'] and not body['stopConfirmed']
-            if self.network_failures:
-                self.network_failures -= 1
-                raise WorkerError("NETWORK_ERROR")
-            self.saved = json.loads(body['resultJson'])
-        return {**self.run(), "state": "SUCCEEDED" if path.endswith('/complete') else "FAILED", "localToolsStopped": True}
+from test_analysis import EVIDENCE, model_result
 
 
 @pytest.fixture
-def ready(tmp_path):
-    """真实 Git 项目只定位根，不复制任何源码。"""
-    root = workspace(tmp_path)  # 当前项目与 Skill/状态相互独立。
-    state = RunState(tmp_path / 'state', 'http://localhost:8080', TASK)
-    platform = Platform()  # 仅替换平台，源码和状态使用实际文件。
-    prepared = host.prepare(platform, state, TASK, root)
-    assert prepared['sourceMode'] == 'HOST_DIRECT'
-    state.save(guardianStarted=True, guardianPid=os.getpid(), guardianSeen=host.time.monotonic(), guardianWall=host.time.time())
-    try:
-        yield platform, state, root
-    finally:
-        state.close()
+def state(tmp_path):
+    """隔离私有状态。"""
+    current = EventState(tmp_path / "state", "http://localhost", "event")
+    yield current
+    current.close()
 
 
-def test_prepare_never_walks_or_copies_project(tmp_path, monkeypatch):
-    """带一 GiB 附件的项目只执行根定位，索引和工作区保持原值。"""
-    root = workspace(tmp_path)  # 大附件无须被枚举、解码或读取。
-    with (root / 'oversized.vendor').open('wb') as stream:
-        stream.truncate(1024 * 1024 * 1024)
-    index = (root / '.git/index').read_bytes()  # 原始暂存区。
-    monkeypatch.setattr(Path, 'rglob', lambda *args: pytest.fail('unexpected source walk'))
-    state = RunState(tmp_path / 'state', 'http://localhost:8080', TASK)
-    try:
-        prepared = host.prepare(Platform(), state, TASK, root)
-        assert prepared['repairAuthorized'] is False
-        assert all(key not in state.data for key in ('sourceDirectory', 'snapshotId', 'reads', 'sourceExclusions'))
-        assert index == (root / '.git/index').read_bytes()
-    finally:
-        state.close()
+def test_pending_recovers_original(state, tmp_path):
+    """响应丢失时保留原字节，不允许重复取证覆盖待传结果。"""
+    root = workspace(tmp_path)  # 含未提交源码的真实仓库。
+    platform = Mock()  # 平台只替换网络边界。
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    current = host.fetch(platform, state, "event", "app", root, False, "identity")
+    assert not current["repairAuthorized"]
+    platform.submit.side_effect = WorkerError("NETWORK_ERROR")
+    with pytest.raises(WorkerError):
+        host.submit(platform, state, json.dumps(model_result()), "Codex")
+    first = platform.submit.call_args.args[1]  # 原始请求。
+    assert json.loads(first["resultJson"])["execution"]["toolVersion"] == "0.6.0"
+    with pytest.raises(WorkerError, match="RESULT_PENDING"):
+        host.fetch(platform, state, "event", None, root, False, "identity")
+    (root / "Example.kt").unlink()
+    platform.submit.side_effect = None
+    platform.submit.return_value = dict(first, reportId="saved", appId="app", eventId="event")
+    assert host.submit(platform, state, None)["reportId"] == "saved"
+    assert platform.submit.call_args.args[1] == first
+    assert state.data["phase"] == "DONE" and not state.data["resultJson"]
 
 
-def test_repeat_prepare_and_submit_binding(ready):
-    """准备恢复不重复分配，宿主片段回传只做当前位置核对。"""
-    platform, state, root = ready
-    assert host.prepare(platform, state, TASK, root)['runId'] == RUN
-    assert len(platform.calls) == 1
-    result = host.submit(platform, state, json.dumps(model_result()), 'Codex')
-    assert result['status'] == 'succeeded'
-    assert platform.saved['schemaVersion'] == 4
-    assert platform.saved['runId'] == RUN
-    assert platform.saved['sourceRefs'][0]['currentCheck'] == 'CURRENT_MATCH'
-    assert platform.saved['repair']['metadataSource'] == 'HOST_REPORTED'
-    assert 'snapshotId' not in platform.saved
-    assert 'workspaceUnchanged' not in platform.saved['verification']
-    assert state.data['localToolsStopped'] and state.data['lease'] is None
-    assert host.prepare(platform, state, TASK, root)['recovered']
+def test_identity_before_source(state, monkeypatch):
+    """跨应用错误在定位项目之前拒绝。"""
+    platform = Mock()  # 跨应用返回。
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    monkeypatch.setattr(host, "project_root", lambda _: pytest.fail("不应访问项目"))
+    with pytest.raises(WorkerError, match="IDENTITY"):
+        host.fetch(platform, state, "event", "other", None, False, "identity")
 
 
-def test_report_response_unknown_reuses_exact_bytes(ready):
-    """网络未知仅对账原结果，不重新读取源码、修改或分析。"""
-    platform, state, root = ready
-    platform.network_failures = 2
-    with pytest.raises(WorkerError, match='RESULT_PENDING'):
-        host.submit(platform, state, json.dumps(model_result()))
-    raw = state.data['resultJson']  # 原结果字节私有保留。
-    (root / 'Example.kt').write_text('later user edit')
-    assert host.submit(platform, state, 'invalid new result')['status'] == 'succeeded'
-    attempts = [body for path, body in platform.calls if path.endswith('/complete')]
-    assert len(attempts) == 3
-    assert all(item['resultJson'] == raw for item in attempts)
+def test_sections(state, tmp_path):
+    """按需取证不能更换主证据、修复权限或幂等键。"""
+    platform = Mock()  # 只替换平台传输。
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    host.fetch(platform, state, "event", "app", workspace(tmp_path), True, "identity")
+    original = dict(state.data)  # 核对原始上下文。
+    for code in ("SECTION_UNAVAILABLE", "EVIDENCE_TOO_LARGE"):
+        platform.evidence.side_effect = WorkerError(code)
+        assert host.section(platform, state, "fd", None)["limitation"] == code
+    platform.evidence.side_effect = None
+    for section in ("logcat", "threads", "memory", "fd", "process"):
+        platform.evidence.return_value = json.dumps(dict(appId="app", eventId="event", section=section, content={}))
+        assert host.section(platform, state, section, None)["section"] == section
+        with pytest.raises(WorkerError):
+            host.section(platform, state, section, None)
+    assert state.data == {**original, "sections": ["logcat", "threads", "memory", "fd", "process"]}
 
 
-def test_readonly_cannot_be_upgraded(ready):
-    """原 Run 修复意图不可升级，宿主扩权不能通过报告绕过。"""
-    platform, state, root = ready
-    with pytest.raises(WorkerError, match='CONFIG_MISMATCH'):
-        host.prepare(platform, state, TASK, root, True)
-    report = model_result()  # 非修复任务提交修改必须拒绝。
-    report['repair'] = {'status': 'APPLIED', 'files': [{'path': 'Example.kt', 'summary': 'changed'}], 'reason': ''}
-    with pytest.raises(WorkerError, match='REPAIR_NOT_AUTHORIZED'):
-        host.submit(platform, state, json.dumps(report))
-    assert platform.saved is None
-
-
-@pytest.mark.parametrize('failure', ['cancel', 'dead', 'stale', 'clock', 'network'])
-def test_lease_and_guardian_gate_submit(ready, monkeypatch, failure):
-    """状态未知、失联或取消拒绝报告，不声称能中止宿主其他工具。"""
-    platform, state, _ = ready
-    if failure == 'cancel': platform.cancelled = True
-    elif failure == 'dead': monkeypatch.setattr(host.os, 'kill', lambda *args: (_ for _ in ()).throw(ProcessLookupError()))
-    elif failure == 'stale': state.save(guardianSeen=host.time.monotonic() - 46)
-    elif failure == 'clock': state.save(guardianWall=host.time.time() - 40)
-    else: monkeypatch.setattr(platform, 'heartbeat', lambda *args: (_ for _ in ()).throw(WorkerError('NETWORK_ERROR')))
+def test_permission_blocks_submit(state, tmp_path):
+    """诊断身份失效时禁止继续提交。"""
+    platform = Mock()  # 权限错误不能被当成分区缺失。
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    host.fetch(platform, state, "event", "app", workspace(tmp_path), False, "identity")
+    platform.evidence.side_effect = WorkerError("QUERY_TOKEN_INVALID")
+    with pytest.raises(WorkerError):
+        host.section(platform, state, "fd", None)
     with pytest.raises(WorkerError):
         host.submit(platform, state, json.dumps(model_result()))
-    assert platform.saved is None
 
 
-def test_stop_keeps_host_unknown(ready):
-    """只关闭任务工具，不伪造宿主停止或源码已回滚。"""
-    platform, state, root = ready
-    original = (root / 'Example.kt').read_bytes()  # 宿主业务源码不受 stop 修改。
-    result = host.stop(platform, state)
-    assert result['localToolsStopped'] and result['hostStopState'] == 'UNKNOWN'
-    assert not result['stopConfirmed']
-    assert original == (root / 'Example.kt').read_bytes()
-
-
-def test_lost_claim_uses_same_request(ready, monkeypatch):
-    """领取回执丢失后保持原请求 ID，不创建源码材料或新分配。"""
-    platform, state, root = ready
-    state.save(phase='HOST_CLAIM_REQUEST', runId=None, lease=None, guardianStarted=False)
-    platform.calls.clear()
-    original = platform.claim  # 原合成分配。
-    attempts = []  # 仅观察稳定请求，不记录秘密。
-    def claim(task, request):
-        """第一次响应丢失，第二次返回原 Run。"""
-        attempts.append(request)
-        result = original(task, request)
-        if len(attempts) == 1: raise WorkerError('NETWORK_ERROR')
-        return result
-    monkeypatch.setattr(platform, 'claim', claim)
-    with pytest.raises(WorkerError, match='NETWORK_ERROR'):
-        host.prepare(platform, state, TASK, root)
-    assert host.prepare(platform, state, TASK, root)['runId'] == RUN
-    assert attempts[0] == attempts[1]
-
-
-def test_legacy_active_state_not_silently_upgraded(ready):
-    """旧活动记录保留，必须先用原流程结束或停止核验。"""
-    platform, state, root = ready
-    state.save(protocol=None, snapshotId='historical')
-    with pytest.raises(WorkerError, match='LOCAL_PROTOCOL_MISMATCH'):
-        host.prepare(platform, state, TASK, root)
-    with pytest.raises(WorkerError, match='LOCAL_PROTOCOL_MISMATCH'):
+def test_definitive_rejection_allows_new_fetch(state, tmp_path):
+    """服务端明确拒绝的无效报告不能阻塞后续分析。"""
+    root = workspace(tmp_path)  # 隔离项目。
+    platform = Mock()  # 模拟确定性拒绝。
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    host.fetch(platform, state, "event", "app", root, False, "identity")
+    platform.submit.side_effect = SubmissionRejected("INVALID_ANALYSIS_RESULT")
+    with pytest.raises(SubmissionRejected):
         host.submit(platform, state, json.dumps(model_result()))
-    with pytest.raises(WorkerError, match='LOCAL_PROTOCOL_MISMATCH'):
-        host.active(platform, state)
-    with pytest.raises(WorkerError, match='LOCAL_PROTOCOL_MISMATCH'):
-        host.stop(platform, state)
-    state.save(phase='HOST_RESULT_PENDING')
-    with pytest.raises(WorkerError, match='LOCAL_PROTOCOL_MISMATCH'):
-        host.submit(platform, state, '')
-    assert state.data['snapshotId'] == 'historical'
-    assert platform.saved is None and not state.data.get('localToolsStopped')
+    assert state.data["phase"] == "REJECTED"
+    host.fetch(platform, state, "event", "app", root, False, "identity")
+    assert state.data["phase"] == "READY"
 
 
-def test_evidence_mismatch_stops_before_delivery(tmp_path):
-    """冻结证据原字节摘要不符时失败，不将错误材料交给宿主。"""
-    root = workspace(tmp_path)  # 当前项目仅用于定位。
-    platform = Platform()
-    platform.tampered = True
-    state = RunState(tmp_path / 'state', 'http://localhost:8080', TASK)
-    try:
-        with pytest.raises(WorkerError, match='REFERENCE_INVALID'):
-            host.prepare(platform, state, TASK, root)
-        assert state.data['localToolsStopped']
-        assert state.data['phase'] == 'HOST_STOPPED'
-    finally:
-        state.close()
+def test_submit_repair_appends_and_recovers_pending(state, tmp_path):
+    """先分析后修复自动关联原报告、支持断网原字节重传并拒绝未请求状态。"""
+    root = workspace(tmp_path)
+    platform = Mock()
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    host.fetch(platform, state, "event", "app", root, False, "identity")
+    report_id = "11111111-1111-4111-8111-111111111111"
+    platform.submit.side_effect = lambda _event, body: dict(body, reportId=report_id, appId="app", eventId="event")
+    assert host.submit(platform, state, json.dumps(model_result()), "Antigravity")["reportId"] == report_id
+
+    repair_payload = repair_input(report_id)  # 与主报告关联的宿主输入。
+    # 首次提交网络中断后应保留 REPAIR_PENDING 且阻止覆盖或重新 fetch。
+    platform.submit_repair.side_effect = WorkerError("NETWORK_ERROR")
+    with pytest.raises(WorkerError, match="NETWORK_ERROR"):
+        host.submit_repair(platform, state, json.dumps(repair_payload), "event", "identity", None, "Antigravity")
+    first_envelope = platform.submit_repair.call_args.args[2]
+    assert "[LOCAL_PATH]" in json.loads(first_envelope["resultJson"])["summary"]
+    with pytest.raises(WorkerError, match="REPAIR_PENDING"):
+        host.fetch(platform, state, "event", None, root, False, "identity")
+    with pytest.raises(WorkerError, match="REPAIR_PENDING"):
+        host.submit_repair(platform, state, json.dumps(repair_payload), "event", "identity")
+
+    # 无 --result 重传按原幂等键与原字节恢复成功。
+    platform.submit_repair.side_effect = None
+    platform.submit_repair.return_value = {
+        "repairId": "22222222-2222-4222-8222-222222222222",
+        "reportId": report_id,
+        "eventId": "event",
+        "resultSha256": first_envelope["resultSha256"],
+    }
+    receipt = host.submit_repair(platform, state, None, "event", "identity")
+    assert receipt["repairId"] == "22222222-2222-4222-8222-222222222222"
+    assert platform.submit_repair.call_args.args[2] == first_envelope
+    assert state.data["repairPhase"] == "DONE" and state.data["repairResultJson"] is None
+
+    # 拒绝 NOT_REQUESTED 和非法路径。
+    bad_status = {**repair_payload, "repair": {"status": "NOT_REQUESTED", "files": [], "reason": "仅分析"}}
+    with pytest.raises(WorkerError, match="FORMAT_INVALID"):
+        host.submit_repair(platform, state, json.dumps(bad_status), "event", "identity")
+    bad_path = {**repair_payload, "repair": {"status": "APPLIED", "files": [{"path": "../secret", "summary": "x"}], "reason": "x"}}
+    with pytest.raises(WorkerError, match="REFERENCE_INVALID"):
+        host.submit_repair(platform, state, json.dumps(bad_path), "event", "identity")
+
+
+def repair_input(report_id):
+    """生成指定报告的合法追加修复输入。"""
+    return {
+        "schemaVersion": 5,
+        "reportId": report_id,
+        "eventId": "event",
+        "summary": "改为安全调用 /Users/secret/path",
+        "repair": {
+            "status": "APPLIED",
+            "files": [{"path": "Example.kt", "summary": "替换空指针断言"}],
+            "reason": "执行最小修复",
+        },
+        "verification": {
+            "status": "PASSED",
+            "commands": [{"command": "./gradlew test", "exitCode": 0, "summary": "ok"}],
+            "reason": "单测通过",
+        },
+    }
+
+
+def test_rejected_explicit_repair_preserves_pending_main(state, tmp_path):
+    """另一身份显式挂接被拒绝后，原主报告仍由原身份按原字节恢复。"""
+    platform = Mock()  # 只模拟网络。
+    platform.evidence.return_value = json.dumps(EVIDENCE).encode()
+    host.fetch(platform, state, "event", "app", workspace(tmp_path), False, "A")
+    platform.submit.side_effect = WorkerError("NETWORK_ERROR")
+    with pytest.raises(WorkerError, match="NETWORK_ERROR"):
+        host.submit(platform, state, json.dumps(model_result()))
+    original = platform.submit.call_args.args[1]  # 主报告的完整待传信封。
+    target = "11111111-1111-4111-8111-111111111111"  # 另一应用指定的目标。
+    platform.submit_repair.side_effect = SubmissionRejected("REPORT_NOT_FOUND")
+    with pytest.raises(SubmissionRejected):
+        host.submit_repair(platform, state, json.dumps(repair_input(target)), "event", "B", target)
+    assert state.data["identity"] == "A" and "reportId" not in state.data
+    assert state.data["phase"] == "RESULT_PENDING"
+    platform.submit.side_effect = None
+    platform.submit.return_value = dict(original, reportId="saved", appId="app", eventId="event")
+    assert host.submit(platform, state, None)["reportId"] == "saved"
+    assert platform.submit.call_args.args[1] == original
+
+
+def test_explicit_repair_retry_is_bound_to_its_own_context(state):
+    """重传只允许原修复身份和目标，成功后仍保留默认主报告。"""
+    platform = Mock()  # 网络中断后再返回成功回执。
+    main = "11111111-1111-4111-8111-111111111111"  # 最近成功的主报告。
+    target = "22222222-2222-4222-8222-222222222222"  # 单次显式指定的目标。
+    state.save(identity="A", eventId="event", reportId=main, phase="DONE")
+    platform.submit_repair.side_effect = WorkerError("NETWORK_ERROR")
+    with pytest.raises(WorkerError, match="NETWORK_ERROR"):
+        host.submit_repair(platform, state, json.dumps(repair_input(target)), "event", "B", target)
+    original = platform.submit_repair.call_args.args[2]  # 修复记录的原始请求。
+    with pytest.raises(WorkerError, match="ANALYSIS_CONTEXT_MISMATCH"):
+        host.submit_repair(platform, state, None, "event", "A")
+    with pytest.raises(WorkerError, match="ANALYSIS_CONTEXT_MISMATCH"):
+        host.submit_repair(platform, state, None, "event", "B", main)
+    assert platform.submit_repair.call_count == 1
+    platform.submit_repair.side_effect = None
+    platform.submit_repair.return_value = dict(original, reportId=target, repairId="saved", eventId="event")
+    host.submit_repair(platform, state, None, "event", "B")
+    assert platform.submit_repair.call_args.args == ("event", target, original)
+    assert state.data["identity"] == "A" and state.data["reportId"] == main

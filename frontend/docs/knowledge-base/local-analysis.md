@@ -1,19 +1,19 @@
-# 单事件当前代码分析页面
+# 单事件 AI分析页面
 
-## 当前任务与报告
+## 入口、指令复制与报告展示
 
-JVM fatal 详情按 crashKind/fatal 事实显示 CrashAnalysisPanel，成功后只有还原文本也能分析。角色按当前路由应用匹配，OWNER/ADMIN/DEVELOPER 可创建，VIEWER 只读。请求只有幂等键，无源码或构建登记。网页不会启动本地流程；READY 证据版本 3 显示仅分析和明确分析并修复的 Skill 示例，项目由宿主当前目录或明确位置选择。
+JVM fatal Crash 事件详情页（`CrashEventDetailView.vue`）按 `crashKind === 'jvm'` 且 `fatal === true` 事实显示「AI分析」标签页并挂载 `CrashAnalysisPanel.vue`（仅需 `appId` 与 `eventId`）；所有合法应用成员（含 `VIEWER`）均可查看。页面不再提供创建分析任务按钮、任务状态机、5 秒定时轮询或管理员停止确认表单。
 
-当前任务仅支持证据版本 3（未准备时可为 null），报告只支持版本 4。旧任务、旧报告和旧快照字段作为协议错误处理，不保留历史只读渲染器或升级转换。任务冻结单份 crash-stack 和实际来源；原始链与还原文本分别标记，后续后台归组或 mapping 操作不改写它。
+- **一键复制分析与修复指令**：基于命名路由 `crash-event-detail` 与当前站点 origin 构造不含查询串、片段和凭据的完整绝对事件详情页链接，提供面向任意已配置 `apm-crash-analyze`（0.6.0）的 AI Agent 的「仅分析」与「分析并修复」两项一键复制指令（复用 `CopyableValue.vue`，支持剪贴板降级）。网页不自动启动本地进程或宿主模型。
+- **单事件历史报告分页**：调用 `analysisApi.list(appId, eventId, page, signal)`（每页 20 条、`cache: 'no-store'`）按创建时间与 `reportId` 倒序展示历史报告，提供「刷新」「上一页」「下一页」，以请求代次与 `AbortController` 隔离路由/分页切换，会话失效或失权时清理。
+- **严格协议版本校验**：仅接受 `schemaVersion=5`、`execution.toolVersion='0.6.0'` 且归属一致的主报告与挂接修复记录，拒绝旧版本或含 `runId` 的响应并抛出 `PROTOCOL_INVALID`（`status: 502`）；区分正常内容与 30 天后 `contentExpired=true` 的过期清理状态，绝不将过期记录显示为空成功。
+- **先分析后修复合并展示（B1）**：当主报告挂接有 `repairs` 记录时，仍在同一张报告卡片内合并展示，卡头修复与验证状态徽章取最新一条追加修复记录并展示修复次数；详情区展示最新修复结果（摘要、提交时间、来源宿主/Token、改动文件及验证命令退出码），若存在多条历史修复尝试则在下方提供折叠列表展开查看；已过期修复记录明示正文已过期。
+- **自报边界与安全渲染**：报告区分别展示历史 APK 局限、根因候选、源码引用（保留行号与去缩进排版，以及提交时 `CURRENT_MATCH`/`CURRENT_DIFFERENT`/`UNAVAILABLE` 检查标记）、双栏建议/风险与 `HOST_REPORTED` 本地修改及验证结果。所有文本和命令均使用 Vue 普通插值纯文本渲染，禁止解析 HTML/Markdown。
 
-任务元信息保留单行省略的 `taskId` 与行内复制图标以支持本地命令执行；报告区分别展示历史 APK 局限、宿主自报修改文件与说明、验证命令/退出码，不再展示内部 `Run <runId>` 与源码片段 `SHA-256`。源码片段为宿主自报，CURRENT_MATCH/CURRENT_DIFFERENT/UNAVAILABLE 仅表示提交时当前位置检查，不是实际读取、独立 CI 或历史源码证明。修改状态和验证状态独立，报告保存也不代表修复成功。
+## 应用 Agent Token 统一管理
 
-## 请求、权限与停止
+原 `AnalysisAdminPanel.vue` 与独立 Worker 凭据已移除；应用设置页（`AppSettingsView.vue`）由 `QueryTokenPanel.vue` 统一管理应用 Agent Token（`apm_qt_`），并明示 MCP 查询只读、开启 AI分析开关后已有和新建的有效 Token 均可读取本应用崩溃证据/诊断并提交报告。完整 Token 仅在组件局部内存一次性展示，关闭、离页、角色/应用切换或会话失效（401）时立即清空。
 
-Task/Run 均后端分页（20/页、页码最多 1000）。活动任务及停止未知五秒轮询；代次和 AbortController 防止路由/分页切换污染，会话到期清理。创建响应未知复用幂等键。重试要求当前证据未到期、全部旧 Run 已确认停止；UNKNOWN 继续阻止新尝试，成功报告也可能等待管理员实际核验。
+组件测试、隔离浏览器验收与历史评估的边界分别见[前端测试](06-测试与质量保障.md)、[归档验收边界](../../../openspec/changes/archive/2027-01-01-simplify-local-crash-analysis/tasks.md#本次验收边界)和[分析验收索引](../../../docs/validation/analysis/README.md)。
 
-AppSettingsView 的 AnalysisAdminPanel 仅管理应用 Worker 名称、创建/分页/撤销；不登记源码或模型。完整凭据仅组件内存显示一次，关闭、离页、角色/应用切换或认证到期清空，不写浏览器存储。创建响应未知须核对后处理，不自动重复创建。
-
-所有文本和命令使用 Vue 普通插值，禁止解析 HTML/Markdown。组件、真实后端浏览器及历史模型评估的边界分别见[前端测试](06-测试与质量保障.md)、[隔离验收](../../../docs/validation/background-crash/README.md)和[历史评估](../../../docs/validation/analysis/historical-analysis-validation.md)。
-
-正式入口见[Skill](../../../agent-skills/apm-crash-analyze/README.md)、[Worker](../../../agent-skills/apm-crash-analyze/worker/README.md)和[分析 API](../../../docs/api/analysis-api.md)。
+正式入口见[Skill 说明](../../../agent-skills/apm-crash-analyze/README.md)、[Worker 说明](../../../agent-skills/apm-crash-analyze/worker/README.md)和[单事件分析 API](../../../docs/api/analysis-api.md)。

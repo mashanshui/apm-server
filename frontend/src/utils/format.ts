@@ -266,3 +266,8 @@ export function formatCalendarDateTime(value: string | null | undefined): string
   const minute = String(date.getMinutes()).padStart(2, '0')
   return `${year}-${month}-${day} ${hour}:${minute}`
 }
+
+/** 修改、保存报告与测试结果分别展示。 */
+export const repairStates: Record<string, string> = { NOT_REQUESTED: '未请求修复', NOT_APPLICABLE: '未执行修改', APPLIED: '已修改代码', PARTIAL: '部分修改完成', CONFLICT: '工作区冲突', FAILED: '修改失败或已撤回' }
+/** 自报测试结果不能冒充平台独立验证。 */
+export const verificationStates: Record<string, string> = { PASSED: '宿主验证通过', FAILED: '验证失败', NOT_RUN: '尚未验证' }

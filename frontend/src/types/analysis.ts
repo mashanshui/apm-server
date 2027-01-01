@@ -1,28 +1,53 @@
-/** 单事件任务摘要，完整证据只由已分配 Worker 读取。 */
-export interface AnalysisTask {
-  /** 分析任务。 */ taskId: string
-  /** 当前应用。 */ appId: string
-  /** 只解释的事件。 */ eventId: string
-  /** 原 Issue 指纹。 */ fingerprint: string
-  /** 用于创建者取消权限。 */ createdBy: string
-  /** 数据库创建时间。 */ createdAt: string
-  /** 生命周期状态。 */ state: 'BLOCKED' | 'READY' | 'RUNNING' | 'CANCELLING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED'
-  /** 前提或准备失败原因。 */ blockReason: string | null
-  /** 当前证据版本；未准备完成时为空。 */ evidenceSchemaVersion: 3 | null
-  /** 固定证据 ID。 */ evidenceId: string | null
-  /** 完整字节摘要。 */ evidenceSha256: string | null
-  /** 终态内容已过期。 */ contentExpired: boolean
+/** 挂接到主分析报告下的追加修复正文，均按纯文本展示。 */
+export interface AnalysisRepairResult {
+  /** 固定版本。 */ schemaVersion: 5
+  /** 所挂接的主报告标识。 */ reportId: string
+  /** 当前事件。 */ eventId: string
+  /** 本次修复与验证简述。 */ summary: string
+  /** 宿主自报来源，无法核验的值为空。 */ execution: AnalysisResult['execution']
+  /** 宿主自报修改结果，不含未请求状态。 */ repair: NonNullable<AnalysisResult['repair']>
+  /** 宿主自报验证命令与退出码。 */ verification: NonNullable<AnalysisResult['verification']>
 }
 
-/** 可信 Worker 回传的结构化分析，所有文本按普通文本展示。 */
+/** 挂接在单份分析报告下的追加修复记录，过期后仅保留元数据。 */
+export interface AnalysisRepairRecord {
+  /** 稳定修复记录标识。 */ repairId: string
+  /** 所挂接的主报告标识。 */ reportId: string
+  /** 应用归属。 */ appId: string
+  /** 事件归属。 */ eventId: string
+  /** 来源 Token 删除后名称为空。 */ tokenName: string | null
+  /** 修复提交时间。 */ createdAt: string
+  /** 仅支持当前版本。 */ schemaVersion: 5
+  /** 正文摘要哈希。 */ resultSha256?: string
+  /** 修改状态。 */ repairStatus: NonNullable<AnalysisResult['repair']>['status']
+  /** 验证状态。 */ verificationStatus: NonNullable<AnalysisResult['verification']>['status']
+  /** 正文保留期。 */ contentExpired: boolean
+  /** 未过期的当前版本修复正文。 */ result: AnalysisRepairResult | null
+}
+
+/** 单事件报告，过期记录只保留元数据，可挂接多条后续修复记录。 */
+export interface AnalysisReport {
+  /** 稳定标识。 */ reportId: string
+  /** 应用归属。 */ appId: string
+  /** 事件归属。 */ eventId: string
+  /** 原始提交时间。 */ createdAt: string
+  /** 来源 Token 删除后名称为空。 */ tokenName: string | null
+  /** 仅支持当前版本。 */ schemaVersion: 5
+  /** 原证据标识。 */ evidenceId: string
+  /** 正文保留期。 */ contentExpired: boolean
+  /** 未过期的当前版本报告。 */ result: AnalysisResult | null
+  /** 按时间倒序挂接的后续修复与验证记录。 */ repairs?: AnalysisRepairRecord[]
+}
+
+/** 所有报告均按纯文本展示。 */
 export interface AnalysisResult {
-  /** 固定版本。 */ schemaVersion: 4
+  /** 固定版本。 */ schemaVersion: 5
   /** 当前证据。 */ evidenceId: string
-  /** 当前服务端分配。 */ runId: string
+  /** 当前事件。 */ eventId: string
   /** 证据不足仍可正常完成。 */ conclusion: 'ROOT_CAUSE_CANDIDATE' | 'INSUFFICIENT_EVIDENCE'
   /** 人可读摘要。 */ summary: string
   /** 根因候选。 */ candidates: { title: string; reason: string; evidenceRefs: string[] }[]
-  /** 相对源码引用；版本 4 片段自报及提交时检查分别标记。 */ sourceRefs: { path: string; startLine: number; endLine: number; snippet: string; snippetSha256: string; metadataSource?: 'HOST_REPORTED'; currentCheck?: 'CURRENT_MATCH' | 'CURRENT_DIFFERENT' | 'UNAVAILABLE' }[]
+  /** 相对源码引用；片段自报及提交时检查分别标记。 */ sourceRefs: { path: string; startLine: number; endLine: number; snippet: string; snippetSha256: string; metadataSource?: 'HOST_REPORTED'; currentCheck?: 'CURRENT_MATCH' | 'CURRENT_DIFFERENT' | 'UNAVAILABLE' }[]
   /** 缺失事实。 */ unknowns: string[]
   /** 推断风险。 */ risks: string[]
   /** 未执行修复建议。 */ fixSuggestions: string[]
@@ -31,22 +56,4 @@ export interface AnalysisResult {
   /** 修改由宿主报告。 */ repair?: { status: 'NOT_REQUESTED' | 'NOT_APPLICABLE' | 'APPLIED' | 'PARTIAL' | 'CONFLICT' | 'FAILED'; files: { path: string; summary?: string }[]; reason: string; metadataSource?: 'HOST_REPORTED' }
   /** 宿主自报命令，不证明验证后代码仍未变化。 */ verification?: { status: 'PASSED' | 'FAILED' | 'NOT_RUN'; metadataSource: 'HOST_REPORTED'; commands: { command: string; exitCode: number; summary: string }[]; reason: string }
   /** 缺失计数和费用保持未知。 */ usage: { inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null; cacheWriteTokens: number | null; cost: null }
-}
-
-/** 公开尝试历史，无 Worker 或租约秘密。 */
-export interface AnalysisRunDetail {
-  /** 执行摘要。 */ run: { runId: string; taskId: string; attempt: number; state: string; taskState: string; stopConfirmed: boolean; errorCode: string | null; localToolsStopped?: boolean; hostStopState?: string }
-  /** 失败或过期时可能为空。 */ result: AnalysisResult | null
-  /** 明确内容到期。 */ contentExpired: boolean
-}
-
-/** 列表仅显示前缀，完整执行凭据不能从历史恢复。 */
-export interface WorkerMetadata {
-  /** 凭据对象 ID。 */ credentialId: string
-  /** 固定应用。 */ appId: string
-  /** 管理名称。 */ name: string
-  /** 显示前缀。 */ displayPrefix: string
-  /** 数据库创建时间。 */ createdAt: string
-  /** 到期时间。 */ expiresAt: string
-  /** 撤销时间。 */ revokedAt: string | null
 }

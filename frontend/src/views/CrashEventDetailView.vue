@@ -83,11 +83,9 @@ function applyFilters(next: CrashFilterForm) {
     query: { ...filtersToQuery(next), ...source.value } })
 }
 
-/** 创建与管理权限来自当前应用实时角色，后端独立验证。 */
+/** 问题处理与符号管理权限来自当前应用实时角色，后端独立验证。 */
 const analysisRole = computed(() => apps.apps.find(app => app.appId === appId.value)?.role ?? null)
-/** Developer 也可创建。 */
-const canAnalyze = computed(() => ['OWNER', 'ADMIN', 'DEVELOPER'].includes(analysisRole.value ?? ''))
-/** 构建登记与停止核验仅管理员。 */
+/** 符号管理仅限管理员。 */
 const canManageAnalysis = computed(() => ['OWNER', 'ADMIN'].includes(analysisRole.value ?? ''))
 /** 当前单次现场。 */
 const event = ref<CrashEventDetailResponse | null>(null)
@@ -144,7 +142,7 @@ const retraceLines = computed(() => {
     isApp: Boolean(pkg && text.includes(pkg)),
   }))
 })
-/** 详情分区按钮列表；本地分析仅 JVM fatal 事件提供。 */
+/** 详情分区按钮列表；AI分析仅 JVM fatal 事件提供。 */
 const detailTabs = computed(() => {
   /** 基础分区。 */
   const tabs = [
@@ -155,7 +153,7 @@ const detailTabs = computed(() => {
     { key: 'openFiles', label: 'FD 信息' },
     { key: 'process', label: '进程信息' },
   ]
-  if (event.value?.crashKind === 'jvm' && event.value.fatal) tabs.push({ key: 'analysis', label: '本地分析' })
+  if (event.value?.crashKind === 'jvm' && event.value.fatal) tabs.push({ key: 'analysis', label: 'AI分析' })
   return tabs
 })
 /** 详情仅读取持久化状态，不触发还原。 */
@@ -379,7 +377,7 @@ onBeforeUnmount(() => {
             <DiagnosticMemory v-show="activeTab === 'memory'" id="crash-detail-panel-memory" role="tabpanel" aria-labelledby="crash-detail-tab-memory" tabindex="0" :memory="event.diagnostics?.memory ?? null" />
             <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="crash-detail-panel-openFiles" role="tabpanel" aria-labelledby="crash-detail-tab-openFiles" tabindex="0" :open-files="event.diagnostics?.openFiles ?? null" />
             <DiagnosticProcess v-show="activeTab === 'process'" id="crash-detail-panel-process" role="tabpanel" aria-labelledby="crash-detail-tab-process" tabindex="0" :process="event.diagnostics?.process ?? null" :device="event.diagnostics?.device ?? null" />
-            <CrashAnalysisPanel v-if="event.crashKind === 'jvm' && event.fatal" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" :can-create="canAnalyze" :can-manage="canManageAnalysis" :user-id="session.user?.id ?? null" />
+            <CrashAnalysisPanel v-if="event.crashKind === 'jvm' && event.fatal" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" />
           </template>
           <StatusMessage v-else kind="empty" message="暂无选中的上报记录" />
         </article>

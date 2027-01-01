@@ -56,7 +56,7 @@ def test_zip_excludes_unlisted_private_and_legacy_files(tmp_path):
     with zipfile.ZipFile(output) as archive:
         assert set(archive.namelist()) == {f"apm-crash-analyze/{name}" for name in (*names, "config.local.json")}
         assert all(b"SYNTHETIC_PRIVATE_SENTINEL" not in archive.read(name) for name in archive.namelist())
-        assert json.loads(archive.read("apm-crash-analyze/config.local.json")) == {"platformUrl": "", "workerCredential": ""}
+        assert json.loads(archive.read("apm-crash-analyze/config.local.json")) == {"platformUrl": "", "agentToken": ""}
         assert archive.getinfo("apm-crash-analyze/config.local.json").external_attr >> 16 & 0o777 == 0o600
     # 静态核对当前全部模块的包内依赖，避免漏打运行链路模块。
     for name in PACKAGER.RUNTIME_MODULES:
@@ -98,7 +98,7 @@ def test_launcher_preserves_arguments_cwd_environment_and_exit(monkeypatch, tmp_
     seen = {}
     monkeypatch.setattr(sys, "argv", [str(SKILL / "scripts/apm_analysis.py"), *arguments])
     monkeypatch.setattr(LAUNCHER.shutil, "which", lambda _: "/可信 路径/uv")
-    monkeypatch.setenv("APM_WORKER_CREDENTIAL", "SYNTHETIC_SECRET")
+    monkeypatch.setenv("APM_AGENT_TOKEN", "SYNTHETIC_SECRET")
     monkeypatch.chdir(tmp_path)
 
     def run(command, **options):
@@ -112,7 +112,7 @@ def test_launcher_preserves_arguments_cwd_environment_and_exit(monkeypatch, tmp_
     assert {"--locked", "--no-dev", "--no-env-file", "--no-config"}.issubset(seen["command"])
     assert seen["cwd"] == tmp_path
     assert "cwd" not in seen["options"] and "shell" not in seen["options"]
-    assert seen["options"]["env"]["APM_WORKER_CREDENTIAL"] == "SYNTHETIC_SECRET"
+    assert seen["options"]["env"]["APM_AGENT_TOKEN"] == "SYNTHETIC_SECRET"
     assert seen["options"]["env"]["UV_PROJECT_ENVIRONMENT"] == str(SKILL / "worker/.venv")
 
 

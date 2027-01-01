@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 独立开关关闭查询和新 Token 发放，网页与撤销管理仍可运行。 */
-@SpringBootTest(properties = "apm.agent.query.enabled=false")
+@SpringBootTest(properties = {"apm.agent.query.enabled=false","apm.agent.analysis.enabled=false"})
 @AutoConfigureMockMvc
 class AgentQueryDisabledIntegrationTests extends AppIngestApiTestSupport {
 
@@ -35,6 +35,8 @@ class AgentQueryDisabledIntegrationTests extends AppIngestApiTestSupport {
                         .header("Authorization", "Bearer placeholder"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("AGENT_QUERY_DISABLED"));
+        mvc.perform(MockMvcRequestBuilders.get("/api/analysis/v1/crashes/events/event/evidence"))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("ANALYSIS_DISABLED"));
         MvcResult login = mvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/login")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -49,7 +51,7 @@ class AgentQueryDisabledIntegrationTests extends AppIngestApiTestSupport {
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"disabled\"}"))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("AGENT_QUERY_DISABLED"));
+                .andExpect(jsonPath("$.code").value("AGENT_TOKEN_DISABLED"));
         String ingest = "{\"requestId\":\"disabled-query-ingest\",\"events\":[{\"schemaVersion\":2,"
                 + "\"eventId\":\"disabled-query-start\",\"eventType\":\"app_start\","
                 + "\"occurredAt\":" + System.currentTimeMillis() + ",\"sessionId\":\"disabled-query-session\","

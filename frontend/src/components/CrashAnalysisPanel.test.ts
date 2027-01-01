@@ -1,239 +1,309 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { expect, it, vi } from 'vitest'
 import CrashAnalysisPanel from './CrashAnalysisPanel.vue'
+import CopyableValue from './CopyableValue.vue'
 import { analysisApi } from '../api/analysisApi'
-import { ApiError } from '../api/http'
-import type { AnalysisRunDetail, AnalysisTask } from '../types/analysis'
+import type { AnalysisReport } from '../types/analysis'
 
-vi.mock('../api/analysisApi', async importOriginal => ({ ...await importOriginal<typeof import('../api/analysisApi')>(), analysisApi: { list: vi.fn(), runs: vi.fn(), create: vi.fn(), action: vi.fn(), confirmStopped: vi.fn() } }))
-/** 无敏感任务元数据。 */
-const task: AnalysisTask = { taskId: '11111111-1111-4111-8111-111111111111', appId: 'app-a', eventId: 'event-a', fingerprint: 'fingerprint',
-  createdBy: 'user-a', createdAt: '2026-10-01T00:00:00Z', state: 'READY', blockReason: null, evidenceSchemaVersion: 3,
-  evidenceId: 'evidence', evidenceSha256: 'a'.repeat(64), contentExpired: false }
-/** 模拟 API 类型与服务端契约保持一致。 */
-const api = vi.mocked(analysisApi)
+/** 真实命名路由包含部署前缀。 */
+const router = createRouter({ history: createMemoryHistory('/console'), routes: [
+  { name: 'crash-event-detail', path: '/apps/:appId/crashes/events/:eventId', component: CrashAnalysisPanel },
+] })
 
-/** 显式完成迟到响应，验证应用/事件切换隔离。 */
-function deferred<T>() {
-  /** 当前响应完成器。 */
-  let resolve!: (value: T) => void
-  /** 等待测试控制的网络请求。 */
-  const promise = new Promise<T>(complete => { resolve = complete })
-  return { promise, resolve }
+/**
+ * 挂载单事件 AI 分析面板。
+ *
+ * @returns Vue Test Utils 包装实例
+ */
+function panel() {
+  return mount(CrashAnalysisPanel, { props: { appId: 'a', eventId: 'event' }, global: { plugins: [router] } })
 }
 
-/** 挂载 Developer 默认面板，不要求管理员权限。 */
-function panel(canCreate = true) {
-  return mount(CrashAnalysisPanel, { props: { appId: 'app-a', eventId: 'event-a', canCreate, canManage: false, userId: 'user-a' } })
+/**
+ * 构造符合协议版本 5 的完整测试报告，允许按需覆盖局部字段。
+ *
+ * @param reportId 报告唯一标识
+ * @param overrides 覆盖字段
+ * @returns 完整分析报告对象
+ */
+function buildReport(reportId: string, overrides: Partial<AnalysisReport> = {}): AnalysisReport {
+  return {
+    reportId,
+    appId: 'a',
+    eventId: 'event',
+    createdAt: '2026-12-30T13:17:41Z',
+    tokenName: '本地 Codex',
+    schemaVersion: 5,
+    evidenceId: 'ev-1',
+    contentExpired: false,
+    repairs: [],
+    result: {
+      schemaVersion: 5,
+      evidenceId: 'ev-1',
+      eventId: 'event',
+      conclusion: 'ROOT_CAUSE_CANDIDATE',
+      summary: '高度符合示例应用主动触发的空指针崩溃测试。',
+      candidates: [
+        {
+          title: '测试按钮触发空值非空断言',
+          reason: '执行 value!! 时触发 NullPointerException。',
+          evidenceRefs: ['stack:frame-1', 'source:CrashTestCases.kt:14'],
+        },
+      ],
+      sourceRefs: [
+        {
+          path: 'android/app/src/main/java/com/shanshui/performance/CrashTestCases.kt',
+          startLine: 10,
+          endLine: 14,
+          snippet: '    fun nullPointer(): Int {\n        val value: String? = null\n        return value!!.length\n    }\n',
+          snippetSha256: 'should-not-display',
+          currentCheck: 'CURRENT_MATCH',
+        },
+      ],
+      unknowns: ['是否仅限调试构建触发'],
+      risks: ['未覆盖发布包混淆差异'],
+      fixSuggestions: ['使用安全调用避免非空断言'],
+      validationSuggestions: ['补充单元测试验证空值分支'],
+      execution: { host: 'Codex', modelId: 'gpt-5', toolVersion: '0.6.0' },
+      repair: { status: 'NOT_REQUESTED', files: [], reason: '本次仅请求分析', metadataSource: 'HOST_REPORTED' },
+      verification: { status: 'NOT_RUN', commands: [], reason: '未执行本地测试', metadataSource: 'HOST_REPORTED' },
+      usage: { inputTokens: 1200, outputTokens: 350, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+    },
+    ...overrides,
+  }
 }
 
-describe('CrashAnalysisPanel', () => {
-  beforeEach(() => { vi.resetAllMocks(); api.list.mockResolvedValue([]); api.runs.mockResolvedValue([]) })
-  afterEach(() => { vi.useRealTimers() })
+/** 仅展示当前版本及其过期记录。 */
+it('生成无参数绝对链接并显示报告及过期状态', async () => {
+  await router.push('/apps/a/crashes/events/event?repair=1#secret')
+  /** 用于验证拒绝旧版正文。 */
+  const old = { appId: 'a', eventId: 'event', reportId: 'old', schemaVersion: 4, result: { schemaVersion: 4, summary: '旧报告' } }
+  /** 当前报告绑定事件和证据。 */
+  const current = { appId: 'a', eventId: 'event', reportId: 'new', schemaVersion: 5, evidenceId: 'id', result: {
+    schemaVersion: 5, eventId: 'event', evidenceId: 'id', summary: '当前报告', execution: { toolVersion: '0.6.0' },
+  } }
+  /** 验证实际 API 解析。 */
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json([current,
+    { ...current, reportId: 'expired', contentExpired: true, result: null }]))
+  /** 当前挂载。 */
+  const wrapper = panel()
+  await flushPromises()
+  expect(wrapper.text()).toContain('当前报告')
+  expect(wrapper.text()).toContain('报告正文已过期')
+  expect(wrapper.text()).toContain('已配置 apm-crash-analyze 的 AI Agent')
+  expect(wrapper.text()).not.toContain('创建分析任务')
+  expect(wrapper.findAllComponents(CopyableValue).map(button => button.props('value'))).toEqual(
+    ['分析这个崩溃', '分析并修复这个崩溃'].map(prefix => prefix + ' ' + location.origin + '/console/apps/a/crashes/events/event'))
+  // 同时拒绝旧报告、伪装成当前版本的旧正文和旧过期记录。
+  for (const invalid of [old, { ...current, result: old.result }, { ...current, schemaVersion: 4, contentExpired: true, result: null }]) {
+    fetch.mockResolvedValueOnce(Response.json([invalid]))
+    await expect(analysisApi.list('a', 'event')).rejects.toMatchObject({ code: 'PROTOCOL_INVALID' })
+  }
+  wrapper.unmount()
+  fetch.mockRestore()
+})
 
-  it('lets Developer create a task and shows a command without any credential', async () => {
-    /** 网络未知时按钮重试复用同一 UUID。 */
-    api.create.mockRejectedValueOnce(new ApiError({ status: 0, message: 'offline' })).mockResolvedValue(task)
-    const wrapper = panel()
-    await flushPromises()
-    await wrapper.get('[data-testid="create-analysis"]').trigger('click'); await flushPromises()
-    expect(wrapper.text()).toContain('同一按钮重试')
-    api.list.mockResolvedValue([task])
-    await wrapper.get('[data-testid="create-analysis"]').trigger('click'); await flushPromises()
-    expect(api.create.mock.calls[0]?.[2]).toEqual(api.create.mock.calls[1]?.[2])
-    expect(wrapper.text()).toContain(`使用 apm-crash-analyze 分析任务 ${task.taskId}`)
-    expect(wrapper.text()).toContain('宿主当前项目')
-    expect(wrapper.text()).toContain(`分析并修复任务 ${task.taskId}`)
-    expect(wrapper.text()).not.toContain('apm_aw_')
-    expect(wrapper.text()).not.toContain('api_key')
-    wrapper.unmount()
+/** 完整报告展示结构化区块、源码行号剥离缩进、默认省略未执行空块及批量展开。 */
+it('按结构化卡片展示报告并支持源码换行与批量展开收起', async () => {
+  await router.push('/apps/a/crashes/events/event')
+  /** 第一条报告：未请求修复与尚未验证，应省略详情空块但保留卡头徽章。 */
+  const latest = buildReport('r-latest')
+  /** 第二条报告：含本地修改与验证命令，默认处于收起状态。 */
+  const older = buildReport('r-older', {
+    result: {
+      ...buildReport('r-older').result!,
+      conclusion: 'INSUFFICIENT_EVIDENCE',
+      summary: '已提交修复并运行构建验证。',
+      repair: {
+        status: 'APPLIED',
+        reason: '改为安全调用并返回默认值',
+        files: [{ path: 'android/app/CrashTestCases.kt', summary: '替换 !! 为 ?.' }],
+        metadataSource: 'HOST_REPORTED',
+      },
+      verification: {
+        status: 'PASSED',
+        reason: '本地单元测试通过',
+        metadataSource: 'HOST_REPORTED',
+        commands: [{ command: './gradlew :app:testDebugUnitTest', exitCode: 0, summary: '12 passed' }],
+      },
+    },
   })
+  const list = vi.spyOn(analysisApi, 'list').mockResolvedValueOnce([latest, older])
+  const wrapper = panel()
+  await flushPromises()
 
-  it('keeps Viewer read only even when it used to be the creator', async () => {
-    api.list.mockResolvedValue([task])
-    const wrapper = panel(false)
-    await flushPromises()
-    expect(wrapper.find('[data-testid="create-analysis"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('取消任务')
-    expect(wrapper.text()).not.toContain('重新检查前提')
-    expect(api.create).not.toHaveBeenCalled()
-    wrapper.unmount()
+  // 最新报告默认展开，历史第二条默认折叠。
+  expect(wrapper.find('#analysis-report-body-r-latest').exists()).toBe(true)
+  expect(wrapper.find('#analysis-report-body-r-older').exists()).toBe(false)
+
+  // 未请求修复 / 尚未验证时在卡头保留状态徽章，详情区省略空块。
+  expect(wrapper.text()).toContain('未请求修复')
+  expect(wrapper.text()).toContain('尚未验证')
+  expect(wrapper.find('#analysis-report-body-r-latest').text()).not.toContain('本次仅请求分析')
+  expect(wrapper.find('#analysis-report-body-r-latest').text()).not.toContain('未执行本地测试')
+
+  // 源码片段剥离 4 空格公共前导缩进并生成从 10 起算的真实行号，且不暴露 sha256。
+  const lineNumbers = wrapper.findAll('#analysis-report-body-r-latest .source-line-no').map(node => node.text())
+  const lineTexts = wrapper.findAll('#analysis-report-body-r-latest .source-line-text').map(node => node.element.textContent)
+  expect(lineNumbers).toEqual(['10', '11', '12', '13'])
+  expect(lineTexts[0]).toBe('fun nullPointer(): Int {')
+  expect(lineTexts[1]).toBe('    val value: String? = null')
+  expect(wrapper.text()).not.toContain('should-not-display')
+
+  // 证据引用、建议与风险分组、底部执行元数据正常展示。
+  expect(wrapper.text()).toContain('stack:frame-1')
+  expect(wrapper.text()).toContain('修复建议')
+  expect(wrapper.text()).toContain('风险')
+  expect(wrapper.text()).toContain('模型 gpt-5')
+  expect(wrapper.text()).toContain('Token 输入 1,200 / 输出 350')
+
+  // 切换源码自动换行。
+  const wrapButton = wrapper.find('.source-wrap-toggle')
+  expect(wrapButton.attributes('aria-pressed')).toBe('false')
+  await wrapButton.trigger('click')
+  expect(wrapButton.attributes('aria-pressed')).toBe('true')
+  expect(wrapper.find('.source-code-block').classes()).toContain('is-wrapped')
+
+  // 点击“全部展开”展开第二条并展示其本地修改与验证命令退出码。
+  const batchButton = wrapper.findAll('.analysis-toolbar-actions button').find(btn => btn.text() === '全部展开')
+  expect(batchButton).toBeTruthy()
+  await batchButton!.trigger('click')
+  expect(wrapper.find('#analysis-report-body-r-older').exists()).toBe(true)
+  expect(wrapper.find('#analysis-report-body-r-older').text()).toContain('改为安全调用并返回默认值')
+  expect(wrapper.find('#analysis-report-body-r-older').text()).toContain('./gradlew :app:testDebugUnitTest')
+  expect(wrapper.find('#analysis-report-body-r-older').text()).toContain('退出码 0')
+
+  // 点击“全部收起”折叠所有详情区。
+  const collapseAll = wrapper.findAll('.analysis-toolbar-actions button').find(btn => btn.text() === '全部收起')
+  expect(collapseAll).toBeTruthy()
+  await collapseAll!.trigger('click')
+  expect(wrapper.find('#analysis-report-body-r-latest').exists()).toBe(false)
+  expect(wrapper.find('#analysis-report-body-r-older').exists()).toBe(false)
+
+  wrapper.unmount()
+  list.mockRestore()
+})
+
+/** 所有报告文本按纯文本渲染，禁止执行或解析 HTML 标签。 */
+it('对报告正文和源码中的 HTML 标签进行纯文本转义', async () => {
+  await router.push('/apps/a/crashes/events/event')
+  const xssReport = buildReport('r-xss', {
+    result: {
+      ...buildReport('r-xss').result!,
+      summary: '<img src=x onerror=alert(1)>',
+      sourceRefs: [{
+        path: 'src/<b>Test.kt</b>',
+        startLine: 1,
+        endLine: 1,
+        snippet: '<script>alert(1)</script>',
+        snippetSha256: 'hash',
+        currentCheck: 'UNAVAILABLE',
+      }],
+    },
   })
+  const list = vi.spyOn(analysisApi, 'list').mockResolvedValueOnce([xssReport])
+  const wrapper = panel()
+  await flushPromises()
+  expect(wrapper.find('img').exists()).toBe(false)
+  expect(wrapper.find('script').exists()).toBe(false)
+  expect(wrapper.text()).toContain('<img src=x onerror=alert(1)>')
+  expect(wrapper.text()).toContain('<script>alert(1)</script>')
+  wrapper.unmount()
+  list.mockRestore()
+})
 
-  it('shows prerequisite blocks and sends explicit recheck or cancel', async () => {
-    /** 没有证据的阻断任务不显示正在调用模型。 */
-    api.list.mockResolvedValue([{ ...task, state: 'BLOCKED', evidenceId: null, blockReason: 'PREPARATION_FAILED' }])
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.text()).toContain('证据准备失败')
-    expect(wrapper.text()).not.toContain('apm-analysis run')
-    /** 用户明确选择重新准备或取消，后端仍核对权限。 */
-    const recheck = wrapper.findAll('button').find(button => button.text() === '重新检查前提')!
-    await recheck.trigger('click'); await flushPromises()
-    expect(api.action).toHaveBeenCalledWith('app-a', task.taskId, 'recheck', expect.any(AbortSignal))
-    await wrapper.findAll('button').find(button => button.text() === '取消任务')!.trigger('click'); await flushPromises()
-    expect(api.action).toHaveBeenCalledWith('app-a', task.taskId, 'cancel', expect.any(AbortSignal))
-    wrapper.unmount()
+/** 迟到的报告不可写回新事件。 */
+it('切换事件清空旧数据并取消读取', async () => {
+  /** 挂起首个请求。 */
+  const list = vi.spyOn(analysisApi, 'list').mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue([])
+  /** 当前挂载。 */
+  const wrapper = panel()
+  await wrapper.setProps({ eventId: 'other' })
+  await flushPromises()
+  expect(list.mock.calls[0]?.[3]?.aborted).toBe(true)
+  expect(wrapper.text()).toContain('暂无分析报告')
+  wrapper.unmount()
+  list.mockRestore()
+})
+
+/** 先分析后修复挂接在同一张报告卡片内，卡头反映最新状态并支持展开更早尝试。 */
+it('合并展示主报告与多条挂接修复记录并拒绝非法挂接归属', async () => {
+  await router.push('/apps/a/crashes/events/event')
+  const merged = buildReport('r-merged', {
+    repairs: [
+      {
+        repairId: 'rep-2',
+        reportId: 'r-merged',
+        appId: 'a',
+        eventId: 'event',
+        tokenName: '本地 Agent',
+        createdAt: '2026-12-31T14:20:00Z',
+        schemaVersion: 5,
+        repairStatus: 'APPLIED',
+        verificationStatus: 'PASSED',
+        contentExpired: false,
+        result: {
+          schemaVersion: 5,
+          reportId: 'r-merged',
+          eventId: 'event',
+          summary: '二次修复改为安全调用并通过单测',
+          execution: { host: 'Antigravity', toolVersion: '0.6.0', mode: 'HOST_AGENT', metadataSource: 'HOST_REPORTED' },
+          repair: {
+            status: 'APPLIED',
+            files: [{ path: 'android/app/CrashTestCases.kt', summary: '改为 ?. 并返回 0' }],
+            reason: '完成最小修复',
+            metadataSource: 'HOST_REPORTED',
+          },
+          verification: {
+            status: 'PASSED',
+            metadataSource: 'HOST_REPORTED',
+            commands: [{ command: './gradlew :app:testDebugUnitTest', exitCode: 0, summary: 'all passed' }],
+            reason: '本地单测通过',
+          },
+        },
+      },
+      {
+        repairId: 'rep-1',
+        reportId: 'r-merged',
+        appId: 'a',
+        eventId: 'event',
+        tokenName: '本地 Agent',
+        createdAt: '2026-12-31T14:10:00Z',
+        schemaVersion: 5,
+        repairStatus: 'APPLIED',
+        verificationStatus: 'FAILED',
+        contentExpired: true,
+        result: null,
+      },
+    ],
   })
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json([merged]))
+  const wrapper = panel()
+  await flushPromises()
 
-  it('discards old event list and delayed creation after switching applications', async () => {
-    /** 第一页请求不服从 Abort，仍必须被代次隔离。 */
-    const old = deferred<AnalysisTask[]>()
-    api.list.mockReturnValueOnce(old.promise).mockResolvedValue([])
-    const wrapper = panel()
-    await wrapper.setProps({ appId: 'app-b', eventId: 'event-b' }); await flushPromises()
-    old.resolve([task]); await flushPromises()
-    expect(wrapper.text()).not.toContain(task.taskId)
-    /** 第一应用写入已抵达服务端时，迟到返回不能污染第二应用。 */
-    const write = deferred<AnalysisTask>()
-    api.create.mockReturnValueOnce(write.promise)
-    await wrapper.get('[data-testid="create-analysis"]').trigger('click')
-    await wrapper.setProps({ appId: 'app-c', eventId: 'event-c' }); await flushPromises()
-    write.resolve(task); await flushPromises()
-    expect(wrapper.text()).not.toContain(task.taskId)
-    expect(api.list.mock.calls.at(-1)?.slice(0, 2)).toEqual(['app-c', 'event-c'])
-    wrapper.unmount()
-  })
+  // 只渲染 1 张主报告卡片，卡头状态升级为最新修复结果而非原“未请求修复”。
+  expect(wrapper.findAll('.analysis-report-card')).toHaveLength(1)
+  const headerText = wrapper.find('.report-card-header').text()
+  expect(headerText).toContain('已修改代码')
+  expect(headerText).toContain('宿主验证通过')
+  expect(headerText).toContain('2 次修复记录')
+  expect(headerText).not.toContain('未请求修复')
 
-  it('escapes malicious result text and distinguishes insufficient evidence from expired content', async () => {
-    /** 所有恶意文本只是普通字符串，不能交给 v-html。 */
-    api.list.mockResolvedValue([{ ...task, state: 'SUCCEEDED' }])
-    const run: AnalysisRunDetail = { run: { runId: 'run', taskId: task.taskId, attempt: 1, state: 'SUCCEEDED', taskState: 'SUCCEEDED', stopConfirmed: true, errorCode: null },
-      contentExpired: false, result: { schemaVersion: 4, evidenceId: 'evidence', runId: 'run', conclusion: 'INSUFFICIENT_EVIDENCE',
-        summary: '<script>attack()</script>', candidates: [], sourceRefs: [{ path: 'Example.kt', startLine: 1, endLine: 1, snippet: '<img src=x onerror=attack()>', snippetSha256: 'a'.repeat(64) }],
-        unknowns: ['缺少触发条件'], risks: [], fixSuggestions: [], validationSuggestions: ['建议复现'],
-        execution: { mode: 'HOST_AGENT', modelId: null },
-        usage: { inputTokens: 0, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null } } }
-    api.runs.mockResolvedValue([run])
-    const wrapper = panel(false)
-    await flushPromises()
-    expect(wrapper.text()).toContain('证据不足'); expect(wrapper.text()).toContain('输入 0')
-    expect(wrapper.find('.analysis-meta .truncated-id').text()).toBe(task.taskId)
-    expect(wrapper.find('.analysis-meta .copy-icon-button').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('片段 SHA-256')
-    expect(wrapper.text()).not.toContain('a'.repeat(64))
-    expect(wrapper.find('script').exists()).toBe(false); expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.text()).toContain('<script>attack()</script>')
-    api.runs.mockResolvedValue([{ ...run, result: null, contentExpired: true }])
-    await wrapper.findAll('button').find(button => button.text() === '刷新历史')!.trigger('click'); await flushPromises()
-    expect(wrapper.text()).toContain('此结果内容已过期'); expect(wrapper.text()).not.toContain('attack()')
-    wrapper.unmount()
-  })
+  // 详情区展示最新修复摘要与命令，更早修复记录默认收起，点击后展开过期提示。
+  expect(wrapper.text()).toContain('二次修复改为安全调用并通过单测')
+  expect(wrapper.text()).toContain('退出码 0')
+  expect(wrapper.text()).not.toContain('修复记录正文已过期')
+  await wrapper.find('.repair-history-toggle').trigger('click')
+  expect(wrapper.text()).toContain('修复记录正文已过期')
 
-  it('polls active tasks and stops after terminal status', async () => {
-    vi.useFakeTimers()
-    api.list.mockResolvedValueOnce([task]).mockResolvedValue([{ ...task, state: 'SUCCEEDED' }])
-    const wrapper = panel(false)
-    await flushPromises()
-    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
-    expect(api.list).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(10000); await flushPromises()
-    expect(api.list).toHaveBeenCalledTimes(2)
-    wrapper.unmount()
-  })
+  // 归属错误的挂接修复记录应触发 PROTOCOL_INVALID。
+  fetch.mockResolvedValueOnce(Response.json([{
+    ...merged,
+    repairs: [{ ...merged.repairs![0], reportId: 'other-report' }],
+  }]))
+  await expect(analysisApi.list('a', 'event')).rejects.toMatchObject({ code: 'PROTOCOL_INVALID' })
 
-  it('paginates on the server and disables retry while stop remains unknown', async () => {
-    api.list.mockResolvedValue(Array.from({length:20},(_,index)=>({...task, taskId:'task-'+index,state:'FAILED' as const})))
-    api.runs.mockResolvedValue([{run:{runId:'run',taskId:'task-0',attempt:1,state:'FAILED',taskState:'FAILED',stopConfirmed:false,errorCode:'LEASE_EXPIRED'},result:null,contentExpired:false}])
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.findAll('button').find(button=>button.text()==='显式重试')!.attributes('disabled')).toBeDefined()
-    api.list.mockResolvedValue([])
-    await wrapper.findAll('button').find(button=>button.text()==='下一页')!.trigger('click'); await flushPromises()
-    expect(api.list.mock.calls.at(-1)?.slice(0,3)).toEqual(['app-a','event-a',1])
-    expect(wrapper.text()).toContain('任务第 2 页')
-    expect(wrapper.findAll('button').find(button=>button.text()==='下一页')!.attributes('disabled')).toBeDefined()
-    wrapper.unmount()
-  })
-
-  it('shows completed report separately from unknown host stop', async () => {
-    /** 工具关闭是局部事实，不替代宿主停止；成功报告仍可查看。 */
-    api.list.mockResolvedValue([{ ...task, state: 'SUCCEEDED' }])
-    api.runs.mockResolvedValue([{ run: { runId: 'host', taskId: task.taskId, attempt: 1, state: 'SUCCEEDED', taskState: 'SUCCEEDED', stopConfirmed: false, localToolsStopped: true, hostStopState: 'UNKNOWN', errorCode: null }, contentExpired: false, result: { schemaVersion: 4, evidenceId: 'evidence', runId: 'host', conclusion: 'INSUFFICIENT_EVIDENCE', summary: '缺少输入', candidates: [], sourceRefs: [], unknowns: ['输入未知'], risks: [], fixSuggestions: [], validationSuggestions: [], execution: { mode: 'HOST_AGENT', host: 'Codex', modelId: null, metadataSource: 'HOST_REPORTED', toolVersion: '0.2.0' }, usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null } } }])
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.text()).toContain('缺少输入')
-    expect(wrapper.text()).toContain('本地材料工具：已关闭')
-    expect(wrapper.text()).toContain('宿主停止：未知')
-    expect(wrapper.text()).toContain('模型 未知')
-    expect(wrapper.text()).toContain('自报信息')
-    expect(wrapper.text()).not.toContain('显式重试')
-    wrapper.unmount()
-  })
-
-  it('clears data and stops polling when the session expires', async () => {
-    vi.useFakeTimers()
-    api.list.mockResolvedValue([task])
-    const wrapper = panel(false)
-    await flushPromises()
-    window.dispatchEvent(new CustomEvent('apm:auth-expired'))
-    await flushPromises()
-    expect(wrapper.text()).not.toContain(task.taskId)
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(api.list).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-  })
-
-  it('shows applied code separately from failed host validation and safely escapes commands', async () => {
-    api.list.mockResolvedValue([{ ...task, state: 'SUCCEEDED' }]) // 报告已保存。
-    api.runs.mockResolvedValue([{ run: { runId: 'current', taskId: task.taskId, attempt: 1, state: 'SUCCEEDED', taskState: 'SUCCEEDED', stopConfirmed: false, hostStopState: 'UNKNOWN', errorCode: null }, contentExpired: false,
-      result: { schemaVersion: 4, evidenceId: 'evidence', runId: 'run-current', conclusion: 'ROOT_CAUSE_CANDIDATE', summary: '当前代码候选', candidates: [], sourceRefs: [], unknowns: ['历史版本未知'], risks: [], fixSuggestions: [], validationSuggestions: [], execution: { mode: 'HOST_AGENT', host: 'Codex', modelId: null, metadataSource: 'HOST_REPORTED', toolVersion: '0.3.0' }, usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null }, repair: { status: 'APPLIED', files: [{ path: 'Example.kt', summary: '边界判断' }], reason: '有限修改' }, verification: { status: 'FAILED', metadataSource: 'HOST_REPORTED', commands: [{ command: '<img src=x onerror=attack()>', exitCode: 1, summary: '<script>attack()</script>' }], reason: '测试失败' } } }])
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.text()).toContain('本地修改：已修改代码')
-    expect(wrapper.text()).toContain('验证：验证失败')
-    expect(wrapper.text()).toContain('来源：宿主报告')
-    expect(wrapper.text()).not.toContain('run-current')
-    expect(wrapper.text()).toContain('历史版本未知')
-    expect(wrapper.find('script').exists()).toBe(false)
-    expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('宿主验证通过')
-    wrapper.unmount()
-  })
-
-  it('keeps old frozen tasks read only and offers no execution retry', async () => {
-    api.list.mockResolvedValue([{ ...task, state: 'CANCELLED', evidenceSchemaVersion: 1 as never }]) // 旧终态。
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.text()).toContain('协议错误：分析任务证据版本不受支持')
-    expect(wrapper.text()).not.toContain('历史固定提交')
-    expect(wrapper.text()).not.toContain('宿主当前工作区')
-    expect(wrapper.text()).not.toContain('显式重试')
-    expect(wrapper.text()).not.toContain(`分析并修复任务 ${task.taskId}`)
-    wrapper.unmount()
-  })
-
-  it('labels direct host edits, test results and current references without snapshot guarantees', async () => {
-    /** 版本 4 只呈现宿主报告和提交时匹配结果，UNKNOWN 仍阻止新尝试。 */
-    api.list.mockResolvedValue([{ ...task, state: 'SUCCEEDED' }])
-    api.runs.mockResolvedValue([{ run: { runId: 'direct-run', taskId: task.taskId, attempt: 1, state: 'SUCCEEDED', taskState: 'SUCCEEDED', stopConfirmed: false, errorCode: null, localToolsStopped: true, hostStopState: 'UNKNOWN' }, contentExpired: false,
-      result: { schemaVersion: 4, evidenceId: 'evidence', runId: 'direct-run', conclusion: 'ROOT_CAUSE_CANDIDATE', summary: '当前代码', candidates: [],
-        sourceRefs: [{ path: 'Example.kt', startLine: 1, endLine: 1, snippet: '<script>bad()</script>', snippetSha256: 'a'.repeat(64), metadataSource: 'HOST_REPORTED', currentCheck: 'CURRENT_DIFFERENT' }],
-        unknowns: [], risks: [], fixSuggestions: [], validationSuggestions: [], execution: { mode: 'HOST_AGENT', toolVersion: '0.5.0', host: 'Codex', metadataSource: 'HOST_REPORTED' },
-        repair: { status: 'APPLIED', metadataSource: 'HOST_REPORTED', files: [{ path: 'Example.kt', summary: '边界判断' }], reason: '' },
-        verification: { status: 'NOT_RUN', metadataSource: 'HOST_REPORTED', commands: [], reason: '缺少 Android 环境' },
-        usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null } } }])
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.text()).toContain('宿主直接分析')
-    expect(wrapper.text()).toContain('未独立核验测试或验证后工作区一致性')
-    expect(wrapper.text()).toContain('与当前代码不同')
-    expect(wrapper.text()).toContain('验证：尚未验证')
-    expect(wrapper.text()).not.toContain('分析快照')
-    expect(wrapper.find('script').exists()).toBe(false)
-    expect(wrapper.findAll('button').some(button => button.text().includes('重试') && !button.attributes('disabled'))).toBe(false)
-    wrapper.unmount()
-  })
-
-  it.each([1, 2, 3])('rejects unsupported report version %s', async version => {
-    api.list.mockResolvedValue([{ ...task, state: 'SUCCEEDED' }])
-    api.runs.mockResolvedValue([{ run: { runId: 'run', taskId: task.taskId, attempt: 1, state: 'SUCCEEDED', taskState: 'SUCCEEDED', stopConfirmed: true, errorCode: null }, contentExpired: false,
-      result: { schemaVersion: version, evidenceId: 'evidence', summary: '旧内容不展示' } as never }])
-    const wrapper = panel()
-    await flushPromises()
-    expect(wrapper.text()).toContain('协议错误：分析报告版本不受支持')
-    expect(wrapper.text()).not.toContain('旧内容不展示')
-    wrapper.unmount()
-  })
-
+  wrapper.unmount()
+  fetch.mockRestore()
 })

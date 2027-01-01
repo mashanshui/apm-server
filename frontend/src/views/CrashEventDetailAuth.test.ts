@@ -71,6 +71,7 @@ describe('Crash 详情会话失效集成', () => {
       expect(document.body.textContent).toContain('登录状态已失效')
       expect(document.body.textContent).not.toContain('synthetic-late-crash')
       expect(document.body.textContent).not.toContain('文件描述符')
+      expect(document.body.textContent).not.toContain('AI分析')
 
       releaseLogin()
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), { timeout: 3000 })

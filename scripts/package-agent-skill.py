@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 # 仅当前宿主流程所需模块；旧独立执行器、测试和验收数据不进入交付包。
-RUNTIME_MODULES = ("__init__", "__main__", "cli", "config", "host", "analysis", "lease", "platform",
+RUNTIME_MODULES = ("__init__", "__main__", "cli", "config", "host", "analysis", "platform",
                    "redaction", "source", "state")
 # 必需的说明、入口和锁定依赖，禁止通过宽泛递归包含秘密。
 PUBLIC_FILES = ("SKILL.md", "README.md", ".gitignore", "agents/openai.yaml", "scripts/apm_analysis.py",
@@ -35,7 +35,7 @@ def package(skill: Path, output: Path) -> int:
         configuration = zipfile.ZipInfo("apm-crash-analyze/config.local.json")
         configuration.create_system = 3
         configuration.external_attr = 0o100600 << 16
-        archive.writestr(configuration, json.dumps({"platformUrl": "", "workerCredential": ""}, indent=2) + "\n")
+        archive.writestr(configuration, json.dumps({"platformUrl": "", "agentToken": ""}, indent=2) + "\n")
     return len(files) + 1
 
 

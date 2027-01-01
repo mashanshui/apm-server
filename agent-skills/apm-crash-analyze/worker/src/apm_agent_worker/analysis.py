@@ -75,11 +75,11 @@ class HostRepair(StrictModel):
 class ModelAnalysis(StrictModel):
     """宿主分析、引用、修改和执行自报；工具填充来源和引用核对。"""
     # 宿主直接读取协议版本。
-    schemaVersion: int = Field(strict=True, ge=4, le=4)
-    # 必须属于当前任务的证据 UUID。
+    schemaVersion: int = Field(strict=True, ge=5, le=5)
+    # 必须属于当前事件的证据 UUID。
     evidenceId: UUID
-    # 服务端当前分配，不能拿其他 Run 的结果提交。
-    runId: UUID
+    # 当前事件身份。
+    eventId: str = Field(min_length=1, max_length=128)
     # 证据不足可以是正常业务结论。
     conclusion: Literal["ROOT_CAUSE_CANDIDATE", "INSUFFICIENT_EVIDENCE"]
     # 人可读摘要，不宣称修复成功。
@@ -98,8 +98,24 @@ class ModelAnalysis(StrictModel):
     validationSuggestions: list[SmallText] = Field(max_length=20)
     # 可选实际命令自报，不能填充 execution 或计量事实。
     verification: HostVerification | None = None
-    # 实际修改由宿主自报，首次 prepare 必须明确授权。
+    # 实际修改由宿主自报，首次 fetch 必须明确授权。
     repair: HostRepair | None = None
+
+
+class ModelRepair(StrictModel):
+    """先分析后修复时挂接到既有主报告下的修改与验证自报。"""
+    # 协议版本固定为 5。
+    schemaVersion: int = Field(strict=True, ge=5, le=5)
+    # 目标主报告 UUID。
+    reportId: UUID
+    # 所属事件标识。
+    eventId: str = Field(min_length=1, max_length=128)
+    # 本次修复与验证简述。
+    summary: str = Field(min_length=1, max_length=4000)
+    # 实际修改结果，不允许为 NOT_REQUESTED。
+    repair: HostRepair
+    # 可选验证结果，缺省时由工具补齐 NOT_RUN。
+    verification: HostVerification | None = None
 
 
 
@@ -143,14 +159,37 @@ def require_current_evidence(evidence: dict[str, Any]) -> None:
         raise WorkerError('EVIDENCE_FORMAT_UNSUPPORTED')
 
 
-def validated(text: str, evidence: dict[str, Any], project: Path, run_id: str, repair_authorized: bool = False) -> dict[str, Any]:
-    """绑定事件与 Run；片段仅提交时检查，修改和验证均明确宿主自报。"""
+def _normalize_repair_and_verification(repair: HostRepair, verification: HostVerification) -> tuple[dict[str, Any], dict[str, Any]]:
+    """校验修改文件路径白名单、状态一致性并脱敏全部自由文本。"""
+    if len({item.path for item in repair.files}) != len(repair.files) or (repair.status in {'NOT_REQUESTED', 'NOT_APPLICABLE'} and repair.files) or (repair.status in {'APPLIED', 'PARTIAL'} and not repair.files):
+        raise WorkerError('FORMAT_INVALID')
+    for item in repair.files:
+        safe_path(item.path)
+    normalized_repair = {
+        **repair.model_dump(),
+        'reason': public_text(repair.reason),
+        'metadataSource': 'HOST_REPORTED',
+        'files': [{'path': item.path, 'summary': public_text(item.summary)} for item in repair.files],
+    }
+    if (verification.status == 'NOT_RUN' and (verification.commands or not verification.reason.strip())) or (verification.status == 'PASSED' and (not verification.commands or any(item.exitCode != 0 for item in verification.commands))) or (verification.status == 'FAILED' and not any(item.exitCode != 0 for item in verification.commands)):
+        raise WorkerError('FORMAT_INVALID')
+    normalized_verification = {
+        **verification.model_dump(),
+        'metadataSource': 'HOST_REPORTED',
+        'reason': public_text(verification.reason),
+        'commands': [{'command': public_text(item.command), 'exitCode': item.exitCode, 'summary': public_text(item.summary)} for item in verification.commands],
+    }
+    return normalized_repair, normalized_verification
+
+
+def validated(text: str, evidence: dict[str, Any], project: Path, event_id: str, repair_authorized: bool = False) -> dict[str, Any]:
+    """绑定事件与证据；片段仅提交时检查，修改和验证均明确宿主自报。"""
     require_current_evidence(evidence)
     try:
         result = ModelAnalysis.model_validate_json(text)
     except ValidationError:
         raise WorkerError('FORMAT_INVALID') from None
-    if str(result.evidenceId) != evidence['evidenceId'] or str(result.runId) != run_id:
+    if str(result.evidenceId) != evidence['evidenceId'] or result.eventId != event_id or event_id != evidence['event'].get('eventId'):
         raise WorkerError('REFERENCE_INVALID')
     fragments = {item['id'] for item in evidence['fragments']}  # 服务端冻结的真实片段集合。
     if any(not set(item.evidenceRefs) <= fragments for item in result.candidates):
@@ -172,17 +211,8 @@ def validated(text: str, evidence: dict[str, Any], project: Path, run_id: str, r
     repair = result.repair or HostRepair(status='NOT_APPLICABLE' if repair_authorized else 'NOT_REQUESTED', files=[], reason='宿主未报告修改' if repair_authorized else '仅分析')
     if not repair_authorized and (repair.status != 'NOT_REQUESTED' or repair.files):
         raise WorkerError('REPAIR_NOT_AUTHORIZED')
-    if len({item.path for item in repair.files}) != len(repair.files) or (repair.status in {'NOT_REQUESTED', 'NOT_APPLICABLE'} and repair.files) or (repair.status in {'APPLIED', 'PARTIAL'} and not repair.files):
-        raise WorkerError('FORMAT_INVALID')
-    for item in repair.files:
-        safe_path(item.path)
-    output['repair'] = {**repair.model_dump(), 'reason': public_text(repair.reason), 'metadataSource': 'HOST_REPORTED',
-                        'files': [{'path': item.path, 'summary': public_text(item.summary)} for item in repair.files]}
     verification = result.verification or HostVerification(status='NOT_RUN', commands=[], reason='宿主未报告执行验证')
-    if (verification.status == 'NOT_RUN' and (verification.commands or not verification.reason.strip())) or (verification.status == 'PASSED' and (not verification.commands or any(item.exitCode != 0 for item in verification.commands))) or (verification.status == 'FAILED' and not any(item.exitCode != 0 for item in verification.commands)):
-        raise WorkerError('FORMAT_INVALID')
-    output['verification'] = {**verification.model_dump(), 'metadataSource': 'HOST_REPORTED', 'reason': public_text(verification.reason),
-                              'commands': [{'command': public_text(item.command), 'exitCode': item.exitCode, 'summary': public_text(item.summary)} for item in verification.commands]}
+    output['repair'], output['verification'] = _normalize_repair_and_verification(repair, verification)
     # 所有自由文本递归脱敏，结构标识和源码片段保留各自语义。
     def clean(value):
         """仅清理语义文本，不能重新解释宿主授权或执行命令。"""
@@ -196,3 +226,25 @@ def validated(text: str, evidence: dict[str, Any], project: Path, run_id: str, r
     for key in ('summary', 'candidates', 'unknowns', 'risks', 'fixSuggestions', 'validationSuggestions'):
         output[key] = clean(output[key])
     return output
+
+
+def validated_repair(text: str, report_id: str, event_id: str) -> dict[str, Any]:
+    """校验挂接到既有主报告下的追加修复记录并执行路径检查与脱敏。"""
+    try:
+        result = ModelRepair.model_validate_json(text)
+    except ValidationError:
+        raise WorkerError('FORMAT_INVALID') from None
+    if str(result.reportId) != report_id or result.eventId != event_id:
+        raise WorkerError('REFERENCE_INVALID')
+    if result.repair.status == 'NOT_REQUESTED':
+        raise WorkerError('FORMAT_INVALID')
+    verification = result.verification or HostVerification(status='NOT_RUN', commands=[], reason='宿主未报告执行验证')
+    normalized_repair, normalized_verification = _normalize_repair_and_verification(result.repair, verification)
+    return {
+        'schemaVersion': result.schemaVersion,
+        'reportId': str(result.reportId),
+        'eventId': result.eventId,
+        'summary': public_text(result.summary),
+        'repair': normalized_repair,
+        'verification': normalized_verification,
+    }

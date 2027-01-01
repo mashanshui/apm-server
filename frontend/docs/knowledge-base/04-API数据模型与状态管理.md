@@ -17,21 +17,21 @@
 | 卡顿、FPS 与挂起率 | [jankApi.ts](../../src/api/jankApi.ts) | [卡顿指标](../../../docs/api/jank-server-api.md) |
 | 内存峰值与泄漏报告 | [memoryApi.ts](../../src/api/memoryApi.ts)、[memoryLeakApi.ts](../../src/api/memoryLeakApi.ts) | [峰值](../../../docs/api/memory-metrics-api.md)、[报告](../../../docs/api/memory-leak-reports-api.md) |
 | 符号表管理 | [symbolApi.ts](../../src/api/symbolApi.ts) | [符号表](../../../docs/api/symbol-api.md) |
-| 只读查询 Token | [queryTokenApi.ts](../../src/api/queryTokenApi.ts) | [查询 Token](../../../docs/api/query-token-api.md) |
-| 单事件本地分析 | [analysisApi.ts](../../src/api/analysisApi.ts) | [单事件分析](../../../docs/api/analysis-api.md) |
+| 应用 Agent Token | [queryTokenApi.ts](../../src/api/queryTokenApi.ts) | [应用 Agent Token](../../../docs/api/query-token-api.md) |
+| 单事件 AI分析 | [analysisApi.ts](../../src/api/analysisApi.ts) | [单事件分析](../../../docs/api/analysis-api.md) |
 
 ## 请求约定
 
 - **基地址与编码**：API 基地址来自 `VITE_API_BASE_URL`，未配置时使用当前站点相对路径。应用 ID、指纹、签名、版本和事件 ID 等路径段统一使用 `pathSegment`（`encodeURIComponent`）。
 - **请求头与凭据**：所有请求发送 `Accept: application/json` 与 `credentials: include`（携带同源 Session Cookie）。对非 `FormData` 请求体自动设置 `Content-Type: application/json`；对 `FormData`（如符号表上传）不强制设置 JSON `Content-Type`。
 - **CSRF 机制与登录后衔接**：所有状态变更请求（除 `GET`/`HEAD`/`OPTIONS` 外的 `POST`/`PATCH`/`PUT`/`DELETE`）在发起时实时从 `XSRF-TOKEN` Cookie 读取最新值并写入 `X-XSRF-TOKEN`，不缓存登录前旧值，登录、退出及各类写操作均不绕过 CSRF。
-- **路径隔离与凭据约束**：所有应用分析与管理请求只在路径绑定 `appId`，不发送 `X-App-Id`、`X-User-App-Ids` 或 Android 上报头 `X-App-Key`。应用创建请求仅 `packageName` 必填，`name`/`description` 可选；应用更新（`AppUpdateRequest`）由 `appApi.update` 原样序列化，`null` 明确清空描述，省略字段不补空。应用凭据、查询 Token 与 Worker 凭据的隔离边界统一见[凭据与外部查询](07-部署安全与运行边界.md#凭据与外部查询)。
+- **路径隔离与凭据约束**：所有应用分析与管理请求只在路径绑定 `appId`，不发送 `X-App-Id`、`X-User-App-Ids` 或 Android 上报头 `X-App-Key`。应用创建请求仅 `packageName` 必填，`name`/`description` 可选；应用更新（`AppUpdateRequest`）由 `appApi.update` 原样序列化，`null` 明确清空描述，省略字段不补空。应用凭据与应用 Agent Token 的隔离边界统一见[凭据与外部查询](07-部署安全与运行边界.md#凭据与外部查询)。
 - **参数白名单**：空字符串、`undefined` 和 `null` 不进入查询参数。Crash、ANR、卡顿（公共与指标拆分）、内存运行峰值（剔除 FD/32-64 位/多维参数）和内存泄漏报告（按 issues/trend/reports/allReports 区分）分别在对应 API 模块维护查询参数白名单。
 
 ## 响应校验与页面消费
 
 - **Crash 与诊断协议校验**：`crashApi.ts` 严格校验 `pending`/`failed`/`symbolicated` 三态、归组（`temporary` 必须带 `buildId`）、单份 `stack` 与成功实际来源，拒绝旧双份字段或无来源成功响应并抛出 `PROTOCOL_INVALID`。`crashDiagnostics.ts` 校验诊断分区、Java 字符串 ID、Native 系统 TID、空帧与 `raw_frames`/`retrace_text`；Native 主栈仅接受 `native_stack` 并按模块引用、位宽、精确地址、逐帧状态与计数联合校验，未知或损坏结构报协议错误而不猜成空现场，合法零值保留。
-- **单事件分析协议**：`analysisApi.ts` 的 `requireCurrentTasks` 和 `requireCurrentRuns` 仅接受证据版本 3（未准备时可为 `null`）与报告版本 4，显式拒绝旧版本以及 `snapshotId`、`commitSha`、`opencodeVersion` 等旧快照/执行器字段并抛出 `PROTOCOL_INVALID`（`status: 502`）；旧版 `analysis-builds` 客户端与类型已删除。完整交互与自报字段语义见[单事件本地分析](local-analysis.md)。
+- **单事件分析协议**：`analysisApi.list` 仅请求只读分页接口 `GET /api/v1/apps/{appId}/crashes/events/{eventId}/analysis-reports?page={page}&size=20`（`cache: 'no-store'`），严格校验每条主报告及每条挂接修复记录均为版本 5、归属匹配当前 `appId`/`eventId`、未过期记录携带 `toolVersion='0.6.0'` 且不含旧 `runId` 字段、过期记录正文必须为空；任何旧格式或归属异常均抛出 `PROTOCOL_INVALID`（`status: 502`）。完整交互与自报字段语义见[单事件本地分析](local-analysis.md)。
 - **内存峰值与泄漏报告**：内存概述与运行峰值页独立请求 summary、trend 和 runs，字节换算为 MiB 并区分合法 0 与 `null`，不把趋势桶重新汇总为概览。`memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护参数白名单；`useMemoryLeakReports` 将问题与趋势独立加载、取消和重试。内存页面切换应用时，由 `AppLayout.vue` 直接回到目标应用对应入口（概述/运行峰值/泄漏问题/全部报告）并清除原事件与筛选参数，同时由 `router.afterEach` 清空 `memorySource` 会话映射（`jankNavigation.ts` 仅保留对卡顿页的兼容映射，内存分支已被 `AppLayout.vue` 优先分支覆盖）。
 - **符号表**：`symbolApi.ts` 提供版本分页（`listVersions`）、文件明细及旧无版本查询（`list`）、联合进度（`versionProgress`）、单文件替换/删除（携带 `expectedRevision`）和 SO 整批提交（不发送应用 `buildId`，完整确认含预期不存在项）。冲突响应元数据保存在 `ApiError.details`，供页面展示摘要并等待用户确认。
 - **SDK 远程配置**：已发布快照与本地编辑草稿分离，填入测试预设只修改本地草稿，保存发布（`PUT`）或恢复默认（`DELETE`）后以服务端返回版本刷新页面。
@@ -55,8 +55,8 @@
 | `src/types/memoryLeak.ts` | 内存泄漏问题、引用链节点、趋势、报告列表/详情与筛选 |
 | `src/types/symbol.ts` | mapping/SO 元数据（含 `uploadSource` 枚举 `'WEB' \| 'BUILD_PLUGIN'` 与可空 `uploadedBy`）、版本覆盖、游标分页、JVM/Native 联合进度及 SO 整批快照/确认/结果 |
 | `src/types/sdkConfig.ts` | 6 组 SDK 远程配置参数结构、已发布版本与更新响应 |
-| `src/types/queryToken.ts` | 只读查询 Token 公开元数据、一次性创建响应与分页 |
-| `src/types/analysis.ts` | 单事件分析任务（证据版本 3）、Run 与版本 4 报告、Worker 元数据 |
+| `src/types/queryToken.ts` | 应用 Agent Token 公开元数据、一次性创建响应与分页 |
+| `src/types/analysis.ts` | 版本 5 单事件分析报告（`AnalysisReport`/`AnalysisResult`）与挂接修复记录（`AnalysisRepairRecord`/`AnalysisRepairResult`） |
 
 说明：Crash/ANR/Jank 事件详情的 `processId` 为可空字符串以兼容历史记录，前端不伪造替代值；应用总览与版本分析的响应接口局部定义于 `HealthOverviewView.vue` 与 `src/views/versionAnalysis.ts`。后端字段变更时需同步核对 API 文档、TypeScript 类型、消费逻辑、测试与知识库。
 

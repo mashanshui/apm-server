@@ -1,43 +1,48 @@
-"""宿主分析的可信任务命令；配置仅由 Python 读取，不启动独立模型。"""
+"""宿主分析的事件分析命令；配置仅由 Python 读取，不启动独立模型。"""
 
 import argparse
+import hashlib
 import json
-from pathlib import Path
-from uuid import UUID
 from collections.abc import Sequence
+from pathlib import Path
 
-from apm_agent_worker.platform import PlatformClient, WorkerError
-from apm_agent_worker.config import Configuration, ConfigurationError, CONFIG_PATH, load_configuration
-from apm_agent_worker.source import SourceBlocked
-from apm_agent_worker.state import RunState
 from apm_agent_worker import host
+from apm_agent_worker.config import CONFIG_PATH, Configuration, ConfigurationError, load_configuration
+from apm_agent_worker.platform import PlatformClient, WorkerError, target
+from apm_agent_worker.source import SourceBlocked
+from apm_agent_worker.state import EventState
 
 
 def prerequisites(configuration: Configuration | None = None) -> dict[str, bool]:
     """只报告必要平台配置是否存在，不读取或打印秘密。"""
     # 对文件和成对环境采用相同读取/校验规则。
     current = configuration or load_configuration()
-    return {"worker_credential_configured": bool(current.credential),
+    return {"agent_token_configured": bool(current.credential),
             "platform_url_configured": bool(current.url)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """准备、读取和提交均绑定同任务与私有恢复目录。"""
+    """取证、主报告提交和追加修复均绑定同事件与私有恢复目录。"""
     # 仅接受当前证据/报告契约，不提供旧执行入口或历史格式渲染。
     parser = argparse.ArgumentParser(description="宿主 Agent 当前代码分析和明确授权修复工具")
     # 动作必须由宿主明确选择。
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="检查本地配置、权限及格式，不访问平台或模型")
-    # 各动作共用唯一规范任务 UUID 和状态身份。
-    for name in ("prepare", "submit", "status", "stop"):
+    # 各动作共用事件和状态身份。
+    for name in ("fetch", "submit", "submit-repair"):
         command = commands.add_parser(name)
-        command.add_argument("task_id", type=UUID)
+        command.add_argument("event")
         command.add_argument("--state-dir", type=Path, default=Path.home() / ".local/state/apm-analysis")
-        if name == "prepare":
+        if name == "fetch":
             command.add_argument("--project", type=Path, help="明确选择绝对项目路径；默认从宿主当前目录定位")
-            command.add_argument("--repair", action="store_true", help="宿主已取得用户对本任务的明确修复授权")
+            command.add_argument("--section", choices=["logcat", "threads", "memory", "fd", "process"])
+            command.add_argument("--repair", action="store_true", help="宿主已取得用户对当前事件的明确修复授权")
         elif name == "submit":
             command.add_argument("--result", type=Path, help="结构化语义结果文件，恢复上传时无需提供")
+            command.add_argument("--host", help="非敏感宿主名称，仅作自报标记")
+        elif name == "submit-repair":
+            command.add_argument("--result", type=Path, help="追加修复与验证结果文件，恢复上传时无需提供")
+            command.add_argument("--report", help="目标主报告 UUID；默认复用本事件最近已保存的报告")
             command.add_argument("--host", help="非敏感宿主名称，仅作自报标记")
     # argparse 不接收平台凭据或模型密钥参数。
     arguments = parser.parse_args(argv)
@@ -57,41 +62,50 @@ def main(argv: Sequence[str] | None = None) -> int:
     state = None
     try:
         url = configuration.url
+        # 完整链接只作输入校验，不用于发起请求。
+        app, event = target(url, arguments.event)
+        if arguments.command in ("submit", "submit-repair") and app is not None:
+            raise WorkerError("EVENT_ID_REQUIRED")
+        state = EventState(arguments.state_dir, url, event)
+        # 旧版混合记录可能已丢失主报告原身份。保留文件，禁止用不确定的身份发送正文。
+        if (state.data.get("repairPhase") and not state.data.get("repairIdentity")
+                and (arguments.command != "fetch" or arguments.section)):
+            raise WorkerError("ANALYSIS_CONTEXT_MISMATCH")
         platform = PlatformClient(url, configuration.credential)
-        task_id = str(arguments.task_id)
-        state = RunState(arguments.state_dir, url, task_id)
-        if arguments.command == "prepare":
-            result = host.prepare(platform, state, task_id, arguments.project, arguments.repair)
-            host.start_guardian(state, url, task_id, configuration.credential)
-        elif arguments.command == "submit":
-            if state.data.get("phase") == "HOST_RESULT_PENDING":
-                result = host.submit(platform, state, "", arguments.host)
-            else:
-                if not arguments.result or arguments.result.stat().st_size > 1024 * 1024:
-                    raise WorkerError("FORMAT_INVALID")
-                result = host.submit(platform, state, arguments.result.read_text(encoding="utf-8"), arguments.host)
-        elif arguments.command == "stop":
-            result = host.stop(platform, state)
+        # 防止换用另一应用的 Token 后将相同事件 ID 的旧结果传错应用。
+        identity = hashlib.sha256(configuration.credential.encode()).hexdigest()
+        if arguments.command == "fetch" and not arguments.section:
+            result = host.fetch(platform, state, event, app, arguments.project, arguments.repair, identity)
+        elif arguments.command == "submit-repair":
+            # 追加修复允许按显式 --report 或既有本地状态提交；待传重传时不重新读取文件。
+            text = None
+            if arguments.result:
+                if state.data.get("repairPhase") == "REPAIR_PENDING":
+                    raise WorkerError("REPAIR_PENDING")
+                with arguments.result.open("rb") as source:
+                    text = source.read(host.MAX_REPAIR_RESULT_BYTES + 1).decode("utf-8")
+            result = host.submit_repair(platform, state, text, event, identity, arguments.report, arguments.host)
+        elif state.data.get("identity") != identity or state.data.get("eventId") != event:
+            raise WorkerError("ANALYSIS_CONTEXT_MISMATCH")
+        elif arguments.command == "fetch":
+            if arguments.repair or arguments.project:
+                raise WorkerError("SECTION_CONTEXT_FIXED")
+            result = host.section(platform, state, arguments.section, app)
         else:
-            if not state.data.get("runId"):
-                raise WorkerError("ANALYSIS_NOT_READY")
-            run = host.active(platform, state) if state.data.get("phase") == "HOST_RUNNING" else platform.status(state.data["runId"])  # 活动状态需实际租约与看护有效。
-            result = {"status": "observed", "run": run,
-                      "repair": state.data.get("repairFacts")}
+            # 待传时不重新读取结果或工作区。
+            text = None
+            if arguments.result:
+                if state.data.get("phase") == "RESULT_PENDING":
+                    raise WorkerError("RESULT_PENDING")
+                with arguments.result.open("rb") as source:
+                    text = source.read(1048577).decode("utf-8")
+            result = host.submit(platform, state, text, arguments.host)
         print(json.dumps(result, ensure_ascii=False))
-        return 1 if result.get("status") in {"failed", "FAILED", "PARTIAL", "CONFLICT"} else 0
+        return 0
     except Exception as failure:
-        # 确定失联或拒绝后关闭本任务材料，停止回执失败也保留待核验事实。
-        if state is not None and state.data.get("phase") == "HOST_RUNNING" and (
-                str(failure) in {"LEASE_EXPIRED", "CANCELLED", "NETWORK_ERROR", "WORKER_CREDENTIAL_INVALID"}
-                or (arguments.command == "prepare" and not state.data.get("guardianStarted"))):
-            try:
-                host.stop(platform, state, str(failure) if str(failure) in {"LEASE_EXPIRED", "CANCELLED", "NETWORK_ERROR"} else "EXECUTOR_FAILED")
-            except Exception:
-                pass
         # 不回显原始异常、路径、响应正文或敏感配置。
         code = str(failure) if isinstance(failure, (WorkerError, SourceBlocked)) else "WORKER_EXECUTION_FAILED"
-        failure_result = {"status": "failed", "code": code}  # 即使取消/中断，也分别反馈已发生的写入。
+        failure_result = {"status": "failed", "code": code}  # 不反射用户提供的链接。
         if isinstance(failure, SourceBlocked) and failure.diagnostic:
             failure_result["sourceLimit"] = failure.diagnostic  # 只包含资源类别、计量与上限。
         print(json.dumps(failure_result, ensure_ascii=False))
