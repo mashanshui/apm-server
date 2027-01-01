@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import JankCallTree from './JankCallTree.vue'
 
 describe('JankCallTree', () => {
@@ -44,7 +44,10 @@ describe('JankCallTree', () => {
       },
     })
 
-    expect(wrapper.text()).toContain(longName)
+    // 优先在类名和方法名之间换行，同时保留完整的可搜索文本。
+    const childMethod = wrapper.findAll('.method')[1]
+    expect(childMethod.text()).toBe(`com.example.Child.${longName}`)
+    expect(childMethod.find('wbr').exists()).toBe(true)
     expect(wrapper.text()).toContain('com.example.Hidden.leaf')
     const toggles = wrapper.findAll('.tree-toggle')
     expect(toggles.every((toggle) => toggle.attributes('aria-expanded') === 'true')).toBe(true)
@@ -92,16 +95,8 @@ it('按估算排序，过滤保留祖先，显示比例和三态归属', async (
   await wrapper.get('[type=checkbox]').setValue(true)
   expect(wrapper.text()).not.toContain('idle')
   expect(wrapper.text()).toContain('parent')
-  // 复制完整祖先链。
-  const writeText = vi.fn()
-  vi.stubGlobal('navigator', { clipboard: { writeText } })
-  await wrapper
-    .findAll('button')
-    .filter((b) => b.text() === '复制路径')
-    .at(-1)!
-    .trigger('click')
-  expect(writeText).toHaveBeenCalledWith('Demo.parent → Demo.work')
-  vi.unstubAllGlobals()
+  expect(wrapper.text()).not.toMatch(/复制方法|复制路径/)
+  expect(wrapper.text()).toContain('定位')
   await wrapper.get('.business').trigger('click')
   expect(wrapper.emitted('locate')?.[0]).toEqual([['s']])
   await wrapper.get('input').setValue('missing')

@@ -30,7 +30,7 @@
 
 ## 响应校验与页面消费
 
-- **Crash 与诊断协议校验**：`crashApi.ts` 严格校验 `pending`/`failed`/`symbolicated` 三态、归组（`temporary` 必须带 `buildId`）、单份 `stack` 与成功实际来源，拒绝旧双份字段或无来源成功响应并抛出 `PROTOCOL_INVALID`。`crashDiagnostics.ts` 校验诊断分区、Java 字符串 ID、Native 系统 TID、空帧与 `raw_frames`/`retrace_text`；Native 主栈仅接受 `native_stack` 并按模块引用、位宽、精确地址、逐帧状态与计数联合校验，未知或损坏结构报协议错误而不猜成空现场，合法零值保留。
+- **Crash 与诊断协议校验**：`crashApi.ts` 严格校验 `pending`/`failed`/`symbolicated` 三态、归组（`temporary` 必须带 `buildId`）、单份 `stack`、成功实际来源及可选不可变原始异常链 `rawStack`，拒绝旧双份切换字段或无来源成功响应并抛出 `PROTOCOL_INVALID`。`crashDiagnostics.ts` 校验诊断分区、Java 字符串 ID、Native 系统 TID、空帧、`raw_frames`/`retrace_text` 与可选不可变原始帧 `rawFrames`；Native 主栈仅接受 `native_stack` 并按模块引用、位宽、精确地址、逐帧状态、关联 Java 栈（含可选 `rawFrames`）与计数联合校验，未知或损坏结构报协议错误而不猜成空现场，合法零值保留。
 - **单事件分析协议与 Skill 下载**：`analysisApi.list(appId, eventType, eventId, page, signal)` 仅请求只读分页接口（`/api/v1/apps/{appId}/{eventType}/events/{eventId}/analysis-reports`，`cache: 'no-store'`），严格校验每条主报告及每条挂接修复记录均为版本 6、`eventType` 与当前事件一致、归属匹配当前 `appId`/`eventId`、未过期记录携带 `toolVersion='0.7.0'` 且不含旧 `runId` 字段、过期记录正文必须为空；任何旧格式或归属异常均抛出 `PROTOCOL_INVALID`（`status: 502`）。`analysisApi.downloadAnalyzeSkill` 经 `requestBlob` 请求 `/api/v1/agent-skills/apm-analyze/download` 下载预填当前站点 `platformUrl` 的 Skill ZIP（缺省附件名兜底 `apm-analyze.zip`）。完整交互与自报字段语义见[单事件本地分析](local-analysis.md)。
 - **内存峰值与泄漏报告**：内存概述与运行峰值页独立请求 summary、trend 和 runs，字节换算为 MiB 并区分合法 0 与 `null`，不把趋势桶重新汇总为概览。`memoryLeakApi.ts` 对问题、趋势及两种报告列表分别维护参数白名单；`useMemoryLeakReports` 将问题与趋势独立加载、取消和重试。内存页面切换应用时，由 `AppLayout.vue` 直接回到目标应用对应入口（概述/运行峰值/泄漏问题/全部报告）并清除原事件与筛选参数，同时由 `router.afterEach` 清空 `memorySource` 会话映射（`jankNavigation.ts` 仅保留对卡顿页的兼容映射，内存分支已被 `AppLayout.vue` 优先分支覆盖）。
 - **符号表**：`symbolApi.ts` 提供版本分页（`listVersions`）、文件明细及旧无版本查询（`list`）、联合进度（`versionProgress`）、单文件替换/删除（携带 `expectedRevision`）和 SO 整批提交（不发送应用 `buildId`，完整确认含预期不存在项）。冲突响应元数据保存在 `ApiError.details`，供页面展示摘要并等待用户确认。
@@ -46,8 +46,8 @@
 | `src/types/platformUser.ts` | 平台用户状态（`UserStatus`）、公开用户信息（`PlatformUser`）、分页结构（`ManagementPage`）与筛选条件 |
 | `src/types/app.ts` | 应用角色、只读应用元数据（含 `packageName`，不含 `appKey`）、创建与部分更新请求 |
 | `src/types/appMember.ts` | 应用成员管理记录（`AppMember`，含邮箱、角色、账号状态与加入时间）与筛选条件 |
-| `src/types/crash.ts` | Crash 统计、趋势、问题、事件、三态/归组、单份 `CrashStack`（JVM/Native/Retrace）与筛选 |
-| `src/types/crashDiagnostics.ts` | 诊断采集状态/原因、通用分区元数据及线程/日志/内存/FD/进程结构 |
+| `src/types/crash.ts` | Crash 统计、趋势、问题、事件、三态/归组、单份 `CrashStack`（JVM/Native/Retrace）、可选 `rawStack`/`rawFrames` 与筛选 |
+| `src/types/crashDiagnostics.ts` | 诊断采集状态/原因、通用分区元数据及线程（含可选 `rawFrames`）/日志/内存/FD/进程结构 |
 | `src/types/anr.ts` | ANR 筛选、分页、概述、问题、事件详情、消息调度快照与 Java 还原结构 |
 | `src/types/issueTracking.ts` | 正式问题身份（`IssueKey`）、四态枚举、成员候选（`IssueMember`）、全量更新表单（`IssueUpdate`）、快照与审计历史（`IssueTracking`）以及修复核验结构与文案映射（`FixVerification`、`fixLabels`、`fixReasons`） |
 | `src/types/jank.ts` | 卡顿总览、趋势、Issue、事件、采样质量（服务端派生期望/已解析/缺失计数）、调用树、堆栈字典、FPS、挂起率（`validRecords` 为有效设备日数）、多维与统一指标趋势 |

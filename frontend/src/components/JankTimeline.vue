@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UnifiedStackViewer from './UnifiedStackViewer.vue'
+import { frameLines } from '../utils/stackCollapse'
 import AppButton from './common/AppButton.vue'
 import { computed, ref, watch } from 'vue'
 import type { JankSampleSlice, JankStackFrame } from '../types/jank'
@@ -169,15 +171,8 @@ function styleOf(slice: JankSampleSlice): Record<string, string> {
         {{ formatNanoseconds(selected.startOffsetNs) }} — {{ formatNanoseconds(selected.endOffsetNs) }}，时长
         {{ formatNanoseconds(selected.endOffsetNs - selected.startOffsetNs) }}
       </p>
-      <ol v-if="selected.covered && selectedFrames.length" class="sample-frame-list">
-        <li v-for="(frame, index) in selectedFrames" :key="`${frame.className}-${frame.methodName}-${index}`">
-          <code>{{ frame.className }}.{{ frame.methodName }}</code>
-          <span v-if="frame.fileName || frame.lineNumber !== null"
-            >{{ frame.fileName || '未知文件'
-            }}<template v-if="frame.lineNumber !== null">:{{ frame.lineNumber }}</template></span
-          >
-        </li>
-      </ol>
+      <UnifiedStackViewer v-if="selected.covered && selectedFrames.length" :key="selected.startOffsetNs"
+        single :raw="frameLines(selectedFrames)" />
       <p v-else-if="selected.covered">堆栈字典中没有该采样的可用帧。</p>
       <p v-else>此区间没有成功采样，不分配给任何方法。</p>
     </div>

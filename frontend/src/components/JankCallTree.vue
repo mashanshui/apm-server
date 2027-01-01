@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import CopyableValue from './CopyableValue.vue'
 import type { JankCallTreeNode as Node } from '../types/jank'
 import { callTreeLabel, formatNanoseconds } from '../utils/jankEvidence'
 
@@ -14,8 +13,6 @@ const search = ref('')
 const business = ref(false)
 /** 同级顺序。 */
 const desc = ref(true)
-/** 拷贝反馈。 */
-const message = ref('')
 /** 稳定并列。 */
 function sorted(nodes: Node[]) {
   return [...nodes].sort(
@@ -81,6 +78,8 @@ const rows = computed(() => {
   visit(props.nodes, [])
   return result
 })
+/** 按最深可见层级平分可用缩进，避免深层节点挤掉方法名。 */
+const indent = computed(() => 32 / rows.value.reduce((depth, row) => Math.max(depth, row.path.length - 1), 1))
 /** 折叠并清除筛选。 */
 function collapse() {
   search.value = ''
@@ -102,14 +101,13 @@ function collapse() {
       >
         全部折叠
       </button>
-      <span role="status">{{ message }}</span>
     </div>
     <p v-if="!rows.length">无匹配方法</p>
     <div
       v-for="{ node, path, open, ratio } in rows"
       :key="JSON.stringify(path)"
       class="branch"
-      :style="{ paddingLeft: (path.length - 1) * 16 + 'px' }"
+      :style="{ paddingLeft: `min(${(path.length - 1) * 16}px, ${(path.length - 1) * indent}%)` }"
     >
       <button
         v-if="node.children.length"
@@ -126,7 +124,8 @@ function collapse() {
         :title="path.join(' → ')"
         @click="emit('locate', node.stackIds ?? [])"
       >
-        {{ callTreeLabel(node) }}
+        <template v-if="node.className && node.methodName">{{ node.className }}.<wbr>{{ node.methodName }}</template>
+        <template v-else>{{ callTreeLabel(node) }}</template>
       </button>
       <small>{{ node.applicationFrame == null ? '未知' : node.applicationFrame ? '业务' : '其他' }}</small>
       <span class="cost"
@@ -134,28 +133,6 @@ function collapse() {
         {{ ratio === null ? '—' : ratio.toFixed(1) + '%' }}
         <i v-if="ratio !== null" :style="{ width: Math.min(100, ratio) + '%' }"
       /></span>
-      <CopyableValue
-        button-only
-        show-label
-        variant="link"
-        label="方法"
-        button-text="复制方法"
-        :value="callTreeLabel(node)"
-        :show-fallback="false"
-        @copied="message = '已复制'"
-        @failed="message = '复制失败，请手动复制'"
-      />
-      <CopyableValue
-        button-only
-        show-label
-        variant="link"
-        label="路径"
-        button-text="复制路径"
-        :value="path.join(' → ')"
-        :show-fallback="false"
-        @copied="message = '已复制'"
-        @failed="message = '复制失败，请手动复制'"
-      />
       <button class="link-button" @click="emit('locate', node.stackIds ?? [])">定位</button>
     </div>
   </template>
@@ -179,10 +156,10 @@ function collapse() {
 .method {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font: var(--font-size-13) var(--font-mono);
+  line-height: var(--leading-1-5);
   color: var(--text);
   background: none;
   border: 0;

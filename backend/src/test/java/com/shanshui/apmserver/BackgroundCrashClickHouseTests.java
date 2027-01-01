@@ -90,6 +90,12 @@ class BackgroundCrashClickHouseTests {
         client.execute("ALTER TABLE apm.apm_crash_state DELETE WHERE event_id='migration-old' SETTINGS mutations_sync=2");
         properties.setDatabase("apm");
         ClickHouseCrashStateStore store = new ClickHouseCrashStateStore(client, new ObjectMapper(), new QueryProperties());
+        assertThrows(RuntimeException.class, store::requireCurrentSchema);
+        // 旧表首次升级和重复部署使用同一脚本。
+        String rawDdl = new String(getClass().getResourceAsStream("/db/clickhouse/022_crash_raw_stacks.sql")
+                .readAllBytes(), StandardCharsets.UTF_8).replace(";", "");
+        client.execute(rawDdl);
+        client.execute(rawDdl);
         store.requireCurrentSchema();
         UUID app = UUID.randomUUID();
         UUID symbol = UUID.randomUUID();
@@ -245,9 +251,17 @@ class BackgroundCrashClickHouseTests {
                 diagnosticState(partialMetadata, "b".repeat(64))));
         assertEquals("CRASH_CONTENT_CONFLICT", conflict.getIssues().getFirst().code());
         assertTrue(store.current(app, "partial-diagnostics").isEmpty());
-        CrashFact originalFact = new CrashFact(partialMetadata, "jvm", true, "{\"memory\":{}}", "a".repeat(64));
+        // 状态先写成功的重试也应补齐两列原始材料。
+        var raw = new com.shanshui.apmserver.crash.internal.domain.RawStacks(original.stackPayload(),
+                "[{\"javaId\":\"2\",\"frames\":[]}]");
+        CrashFact originalFact = new CrashFact(partialMetadata, "jvm", true, "{\"memory\":{}}", "a".repeat(64), raw);
         assertTrue(store.accept(originalFact, original));
         assertFalse(store.accept(originalFact, original));
+        // 确认重复上报后实际列值不变。
+        var stored = new ObjectMapper().readTree(client.execute("SELECT raw_stack_payload,raw_thread_stacks_payload "
+                + "FROM apm_crash_fact FINAL WHERE event_id='partial-diagnostics' FORMAT JSONEachRow"));
+        assertEquals(raw.main(), stored.path("raw_stack_payload").asText());
+        assertEquals(raw.threads(), stored.path("raw_thread_stacks_payload").asText());
         assertEquals(original, store.current(app, "partial-diagnostics").orElseThrow());
         // 原始状态仍是新三态；无法解析的状态在构造入口明确失败。
         assertThrows(IllegalArgumentException.class, () -> state(app, "bad", occurred, 1, "raw_only", null, null, now));

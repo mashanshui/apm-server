@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import AppBadge from './common/AppBadge.vue'
-import { computed, ref, watch } from 'vue'
+import UnifiedStackViewer from './UnifiedStackViewer.vue'
+import { textLines } from '../utils/stackCollapse'
+import { computed } from 'vue'
 import type { AnrJavaView, AnrTextPartition } from '../types/anr'
 import { formatDateTime } from '../utils/format'
 
 /** 原文和独立的 Java 还原结果。 */
-const props = defineProps<{ title: string; raw: string | null | undefined; truncated?: boolean;
+const props = defineProps<{ title: string; packageName?: string; raw: string | null | undefined; truncated?: boolean;
   view: AnrJavaView | null | undefined; part?: AnrTextPartition | null; trace?: boolean; eventId: string }>()
-/** 每个分区独立切换；更换事件后回到原文。 */
-const selected = ref<'raw' | 'retrace'>('raw')
-const hasRetrace = computed(() => !!props.view?.text && ['partial', 'symbolicated'].includes(props.view.status))
-const visible = computed(() => selected.value === 'retrace' && hasRetrace.value ? props.view?.text : props.raw)
+/** 原文与还原文本各自保留完整的线程边界。 */
+const rawLines = computed(() => textLines(props.raw, props.packageName))
+/** 只有成功或部分成功且有内容时允许切换。 */
+const restored = computed(() => textLines(props.view && ['partial', 'symbolicated'].includes(props.view.status)
+  ? props.view.text : null, props.packageName))
 
 /** 用用户可理解的状态说明后台结果。 */
 function statusText(view: AnrJavaView | null | undefined): string {
@@ -34,24 +37,21 @@ function captureTime(value: number | null | undefined): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : formatDateTime(date.toISOString())
 }
-
-watch(() => props.eventId, () => { selected.value = 'raw' })
 </script>
 
 <template>
   <section class="panel detail-card anr-stack" :aria-label="title">
-    <div class="panel-header"><div><h2>{{ title }}</h2><p>{{ trace ? '这是 ART 首次命中写入的系统 trace 片段；Java 还原不改变线程、锁和 Native 行。' : 'Matrix 采集的主线程 Java 栈。' }}</p></div><AppBadge>{{ statusText(view) }}</AppBadge></div>
+    <div class="panel-header"><div><h2>{{ title }}</h2><p>{{ trace ? '这是 ART 首次命中写入的系统 trace 片段；仅还原 Java 帧，保留线程、锁和 Native 行。' : 'Matrix 采集的主线程 Java 栈。' }}</p></div><AppBadge>{{ statusText(view) }}</AppBadge></div>
     <p v-if="trace" class="anr-hint">采集：{{ captureText(part) }}<template v-if="part?.capturedAt != null"> · {{ captureTime(part.capturedAt) }}</template><template v-if="part?.source"> · ART 首次写入</template></p>
     <p v-if="truncated" class="notice notice-warning">采集内容已截断。</p>
     <p v-if="view?.reason" class="anr-hint">处理原因：{{ view.reason }}</p>
     <p v-if="view?.symbolFileRevision != null || view?.symbolFileId" class="anr-hint">mapping 修订 {{ view?.symbolFileRevision ?? '—' }}</p>
-    <div class="segmented-control" role="group" :aria-label="`${title}视图`"><button type="button" :class="{ active: selected === 'raw' }" @click="selected = 'raw'">原文</button><button type="button" :class="{ active: selected === 'retrace' }" :disabled="!hasRetrace" @click="selected = 'retrace'">Java 还原</button></div>
-    <pre v-if="visible" class="anr-pre">{{ visible }}</pre><p v-else class="anr-hint">没有可展示的内容。</p>
+    <UnifiedStackViewer v-if="rawLines.length || restored.length" :key="eventId" :raw="rawLines" :restored="restored" />
+    <p v-else class="anr-hint">没有可展示的内容。</p>
   </section>
 </template>
 
 <style scoped>
 .anr-stack { margin-top: var(--space-20); }
 .anr-hint { color: var(--muted); font-size: var(--font-size-12); overflow-wrap: anywhere; }
-.anr-pre { max-height: 480px; overflow: auto; margin: var(--space-14) 0 0; padding: var(--space-14); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-size-12)/var(--leading-1-6) var(--font-anr); }
 </style>

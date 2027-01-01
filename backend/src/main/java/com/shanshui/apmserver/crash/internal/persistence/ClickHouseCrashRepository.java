@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.crash.internal.persistence;
 
+import com.shanshui.apmserver.crash.internal.domain.RawStacks;
 import com.shanshui.apmserver.crash.api.CrashPayload;
 import com.shanshui.apmserver.crash.api.CrashStats;
 import com.shanshui.apmserver.crash.api.CrashTrendPoint;
@@ -73,7 +74,8 @@ public class ClickHouseCrashRepository implements CrashWritePort, CrashQueryPort
             var crash = event instanceof CrashEvent item ? item : null;
             boolean fresh = newStore().accept(new com.shanshui.apmserver.crash.internal.domain.CrashFact(
                     event.metadata(), event.crashKind(), Boolean.TRUE.equals(event.crashFatal()),
-                    crash == null ? "" : crash.diagnosticsPayload(), crash == null ? "" : crash.state().captureSha256()),
+                    crash == null ? "" : crash.diagnosticsPayload(), crash == null ? "" : crash.state().captureSha256(),
+                    crash == null ? RawStacks.EMPTY : crash.rawStacks()),
                     crash == null ? null : crash.state());
             if (fresh) accepted++;
         }
@@ -300,7 +302,8 @@ public class ClickHouseCrashRepository implements CrashWritePort, CrashQueryPort
         if ("app_start".equals(metadata.eventType())) return Optional.of(new AppStartEvent(metadata));
         var state = newStore().current(appId, eventId).orElseThrow(EventStoreUnavailableException::new);
         return Optional.of(new CrashEvent(metadata, text(row, "crash_kind"), row.path("crash_fatal").asInt() == 1, state,
-                text(row, "diagnostics_payload")));
+                text(row, "diagnostics_payload"), new RawStacks(text(row, "raw_stack_payload"),
+                text(row, "raw_thread_stacks_payload"))));
     }
 
     private EventMetadata metadata(JsonNode row) {

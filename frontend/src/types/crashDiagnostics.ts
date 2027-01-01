@@ -41,6 +41,7 @@ export interface DiagnosticThread {
   /** 源端是否裁剪该线程帧。 */ truncated: boolean
   /** 可可靠获得的系统 TID。 */ systemTid?: number | null
   /** 与 Native 崩溃线程的关系，不能按名称推断。 */ relationToCrash?: 'other' | 'unknown' | null
+  /** Java 线程原始帧。 */ rawFrames?: StackFrame[] | null
   /** 当前唯一堆栈。 */ stack: DiagnosticThreadStack
   /** 此线程独立处理状态。 */ symbolicationStatus: 'pending' | 'failed' | 'symbolicated' | 'not_applicable'
   /** 安全处理原因。 */ symbolicationReason?: string | null

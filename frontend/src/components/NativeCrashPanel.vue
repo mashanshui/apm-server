@@ -2,11 +2,12 @@
 import type { NativeCurrent } from '../types/crash'
 import type { DiagnosticPartition } from '../types/crashDiagnostics'
 import CopyableValue from './CopyableValue.vue'
+import JavaThreadStack from './JavaThreadStack.vue'
 import NativeFrameList from './NativeFrameList.vue'
 import TruncatedId from './TruncatedId.vue'
 
 /** 服务端返回的唯一原始 Native 主现场。 */
-defineProps<{ crash: NativeCurrent; appId?: string; appVersion?: string; buildId?: string; canManage?: boolean }>()
+defineProps<{ crash: NativeCurrent; packageName?: string; appId?: string; appVersion?: string; buildId?: string; canManage?: boolean }>()
 
 /** 将原始现场的采集状态和安全原因显示为中文。 */
 function collectionText(partition: DiagnosticPartition): string {
@@ -65,9 +66,8 @@ function javaReason(reason: string): string {
       <h3>关联的 Java 栈 <small>{{ collectionText(crash.javaStack) }}</small></h3>
         <p>Java 栈状态：{{ javaState(crash.javaStack.symbolicationStatus) }}<template v-if="crash.javaStack.symbolicationReason"> · {{ javaReason(crash.javaStack.symbolicationReason) }}</template></p>
         <p v-if="crash.javaStack.source">mapping revision {{ crash.javaStack.source.revision }}</p>
-        <pre v-if="crash.javaStack.stack.format === 'retrace_text'">{{ crash.javaStack.stack.content }}</pre>
-        <p v-else-if="!crash.javaStack.stack.content.length" class="native-empty">没有可可靠关联的 Java 堆栈帧。</p>
-        <ol v-else class="native-java"><li v-for="(frame, index) in crash.javaStack.stack.content" :key="index"><code>{{ frame.className }}.{{ frame.methodName }}（{{ frame.fileName ?? '未知文件' }}:{{ frame.lineNumber ?? '?' }}）</code></li></ol>
+        <p v-if="!crash.javaStack.stack.content.length" class="native-empty">没有可可靠关联的 Java 堆栈帧。</p>
+        <JavaThreadStack v-else :stack="crash.javaStack.stack" :raw-frames="crash.javaStack.rawFrames" :package-name="packageName" />
         <RouterLink v-if="canManage && appId && appVersion && crash.javaStack.symbolicationStatus !== 'symbolicated'" class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'MAPPING', appVersion, ...(buildId ? { buildId } : {}) } }">上传此版本 mapping</RouterLink>
     </template>
   </section>
@@ -80,8 +80,8 @@ function javaReason(reason: string): string {
 .native-meta dt, .native-registers dt { color: var(--text-secondary); font-size: var(--font-size-12); }
 .native-meta dd, .native-registers dd { margin: var(--space-4) 0 0; overflow-wrap: anywhere; }
 .native-empty { color: var(--text-secondary); }
-.native-modules, .native-java { padding-left: var(--space-20); overflow-wrap: anywhere; }
-.native-modules li, .native-java li { padding: var(--space-4) 0; }
+.native-modules { padding-left: var(--space-20); overflow-wrap: anywhere; }
+.native-modules li { padding: var(--space-4) 0; }
 .native-module-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); min-width: 0; }
 .native-module-build { display: inline-flex; align-items: center; gap: var(--space-6); min-width: 0; max-width: 100%; }
 .native-build-id { max-width: 240px; }

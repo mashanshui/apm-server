@@ -129,19 +129,6 @@ function symbolicationReason(reason: string | null): string {
 
 /** 当前选中的详情分区；事件切换后回到堆栈。 */
 const activeTab = ref('stack')
-/** JVM 还原堆栈自动换行开关。 */
-const wrapRetraceStack = ref(false)
-/** 将还原堆栈文本解析为带行号与业务帧标记的行列表。 */
-const retraceLines = computed(() => {
-  if (event.value?.stack.format !== 'retrace_text') return []
-  /** 应用包名用于高亮业务堆栈帧。 */
-  const pkg = event.value.packageName?.trim() || ''
-  return event.value.stack.content.split('\n').map((text, index) => ({
-    lineNumber: index + 1,
-    text,
-    isApp: Boolean(pkg && text.includes(pkg)),
-  }))
-})
 /** 详情分区按钮列表；AI分析仅 JVM 或 Native 致命崩溃提供。 */
 const detailTabs = computed(() => {
   /** 基础分区。 */
@@ -300,7 +287,7 @@ onBeforeUnmount(() => {
               {{ symbolicationReason(event.symbolicationReason) }}，已保留脱敏原始异常链；上传新的 mapping 可触发重试。
             </div>
 
-            <section class="panel detail-card event-context" :key="appId + eventId">
+            <section class="panel detail-card event-context" :key="`${appId}:${eventId}`">
               <h2>错误详情 · {{ formatDateTime(event.occurredAt) }} · {{ event.appVersion }} · {{ event.exceptionType || event.crashKind }}
                 <AppBadge :tone="event.symbolicationStatus === 'symbolicated' ? 'success' : 'warning'">{{ { pending: '待处理', failed: '还原失败', symbolicated: '已还原' }[event.symbolicationStatus] }}</AppBadge>
               </h2>
@@ -340,39 +327,13 @@ onBeforeUnmount(() => {
             <div v-if="event.diagnostics?.coreTruncation?.truncated" class="notice notice-warning">{{ event.crashKind === 'native' ? '主崩溃信息' : '主异常' }}在设备端因大小限制被裁剪，以下堆栈可能不完整。</div>
             <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="crash-detail" />
             <div v-show="activeTab === 'stack'" id="crash-detail-panel-stack" class="detail-tab-panel" role="tabpanel" aria-labelledby="crash-detail-tab-stack" tabindex="0">
-              <section v-if="event.stack.format === 'retrace_text'" class="panel detail-card symbolicated-panel">
-                <div class="panel-header retrace-header">
-                  <div>
-                    <h2>还原堆栈</h2>
-                    <p>首次成功结果已固定。完整保留内联与候选；成功不保证每一帧都准确。</p>
-                  </div>
-                  <AppButton
-                    type="button"
-                    class="retrace-wrap-toggle"
-                    :aria-pressed="wrapRetraceStack ? 'true' : 'false'"
-                    @click="wrapRetraceStack = !wrapRetraceStack"
-                  >
-                    {{ wrapRetraceStack ? '关闭换行' : '自动换行' }}
-                  </AppButton>
-                </div>
-                <pre class="symbolicated-stack retrace-lines" :class="{ 'is-wrapped': wrapRetraceStack }">
-                  <span
-                    v-for="line in retraceLines"
-                    :key="line.lineNumber"
-                    class="retrace-line"
-                    :class="{ 'is-app-frame': line.isApp }"
-                  >
-                    <span class="retrace-line-no" aria-hidden="true">{{ line.lineNumber }}</span>
-                    <code class="retrace-line-text">{{ line.text || ' ' }}</code>
-                    <span v-if="line.isApp" class="frame-app">APP</span>
-                  </span>
-                </pre>
-              </section>
-              <NativeCrashPanel :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" v-else-if="event.stack.format === 'native_stack'" :crash="event.stack.content" />
-              <StackTrace v-else :crash="event.stack.content" />
+              <NativeCrashPanel :key="`${appId}:${eventId}`" :package-name="event.packageName" :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" v-if="event.stack.format === 'native_stack'" :crash="event.stack.content" />
+              <StackTrace v-else :key="`${appId}:${eventId}`" :package-name="event.packageName"
+                :crash="event.stack.format === 'raw_chain' ? event.stack.content : event.rawStack"
+                :restored="event.stack.format === 'retrace_text' ? event.stack.content : undefined" />
               <div v-if="event.crashKind === 'jvm' && canManageAnalysis && event.symbolicationStatus !== 'symbolicated'" class="detail-actions"><RouterLink class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'MAPPING', appVersion: event.appVersion, buildId: event.buildId } }">上传此版本的 mapping</RouterLink></div>
             </div>
-            <DiagnosticThreads v-show="activeTab === 'threads'" :key="`${appId}:${eventId}`" id="crash-detail-panel-threads" role="tabpanel" aria-labelledby="crash-detail-tab-threads" tabindex="0" :diagnostics="event.diagnostics" :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" :native-crash="event.stack.format === 'native_stack' ? event.stack.content : null" />
+            <DiagnosticThreads :package-name="event.packageName" v-show="activeTab === 'threads'" :key="`${appId}:${eventId}`" id="crash-detail-panel-threads" role="tabpanel" aria-labelledby="crash-detail-tab-threads" tabindex="0" :diagnostics="event.diagnostics" :app-id="appId" :app-version="event.appVersion" :build-id="event.buildId" :can-manage="canManageAnalysis" :native-crash="event.stack.format === 'native_stack' ? event.stack.content : null" />
             <DiagnosticLogcat v-show="activeTab === 'logcat'" id="crash-detail-panel-logcat" role="tabpanel" aria-labelledby="crash-detail-tab-logcat" tabindex="0" :logcat="event.diagnostics?.logcat ?? null" />
             <DiagnosticMemory v-show="activeTab === 'memory'" id="crash-detail-panel-memory" role="tabpanel" aria-labelledby="crash-detail-tab-memory" tabindex="0" :memory="event.diagnostics?.memory ?? null" />
             <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="crash-detail-panel-openFiles" role="tabpanel" aria-labelledby="crash-detail-tab-openFiles" tabindex="0" :open-files="event.diagnostics?.openFiles ?? null" />
@@ -462,39 +423,4 @@ onBeforeUnmount(() => {
 .crash-pane :deep(.identity-link) { min-width: 0; }
 .crash-pane :deep(.detail-tabs button) { padding: 0 var(--space-10); }
 .crash-pane :deep(.detail-tab-panel) { min-width: 0; }
-.retrace-header { padding: 0 0 var(--space-14); }
-.retrace-wrap-toggle { min-height: 30px; padding: 0 var(--space-10); font-size: var(--font-size-12); }
-.retrace-lines {
-  max-height: none;
-  overflow-x: auto;
-  padding: var(--space-8) 0;
-  white-space: pre;
-}
-.retrace-lines.is-wrapped {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-.retrace-line {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-10);
-  padding: var(--space-2) var(--space-14) var(--space-2) var(--space-8);
-}
-.retrace-line.is-app-frame {
-  background: var(--success-soft);
-}
-.retrace-line-no {
-  color: var(--muted);
-  text-align: right;
-  user-select: none;
-  font-variant-numeric: tabular-nums;
-}
-.retrace-line-text {
-  min-width: 0;
-  color: var(--text-strong);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-12);
-  line-height: var(--leading-1-65);
-}
 </style>

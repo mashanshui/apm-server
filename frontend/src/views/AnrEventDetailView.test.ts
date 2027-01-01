@@ -138,6 +138,7 @@ describe('ANR 详情', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('暂不支持跨版本问题跟踪')
     expect(issueTrackingApi.get).not.toHaveBeenCalled()
+    await wrapper.findAll('.anr-stack .segmented-control button')[1].trigger('click')
     expect(wrapper.text()).toContain('<script>raw</script>')
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.text()).toContain('采集内容已截断')
@@ -152,21 +153,23 @@ describe('ANR 详情', () => {
     expect(wrapper.text()).not.toContain('崩溃线程')
   })
 
-  /** 两个分区独立切换，事件变化后回到原文。 */
+  /** 两个分区独立切换，事件变化后优先还原。 */
   it('独立切换还原视图并在事件变化后重置', async () => {
     const wrapper = mount(AnrEventDetailView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
     const panels = wrapper.findAll('.anr-stack')
-    await panels[0].findAll('button')[1].trigger('click')
-    await panels[1].findAll('button')[1].trigger('click')
     expect(panels[0].text()).toContain('restored.main()')
     expect(panels[1].text()).toContain('restored trace')
     expect(panels[1].text()).toContain('部分 Java 帧已还原')
+    await panels[0].findAll('button')[1].trigger('click')
+    await panels[1].findAll('button')[1].trigger('click')
+    expect(panels[0].text()).toContain('<script>raw</script>')
+    await panels[0].get('.stack-wrap-toggle').trigger('click')
     vi.mocked(anrApi.event).mockResolvedValue(detail('event-2'))
     route.params.eventId = 'event-2'; route.fullPath = '/apps/app-1/anrs/events/event-2'
     await flushPromises()
-    expect(wrapper.findAll('.anr-stack')[0].text()).toContain('<script>raw</script>')
-    expect(wrapper.findAll('.anr-stack')[0].text()).not.toContain('restored.main()')
+    expect(wrapper.findAll('.anr-stack')[0].find('.nowrap').exists()).toBe(false)
+    expect(wrapper.findAll('.anr-stack')[0].text()).toContain('restored.main()')
   })
 
   /** 事件 ID 可复制并给出明确反馈。 */
@@ -343,7 +346,7 @@ describe('ANR 详情', () => {
     expect(wrapper.text()).toContain('归组已变化')
     expect(wrapper.text()).toContain('当前问题已无上报')
     expect(wrapper.text()).toContain('返回问题列表')
-    expect(wrapper.text()).toContain('raw trace')
+    expect(wrapper.text()).toContain('restored trace')
     expect(replace).not.toHaveBeenCalled()
   })
 
@@ -357,17 +360,17 @@ describe('ANR 详情', () => {
     /** 独立区域。 */
     const wrapper = renderDetail()
     await flushPromises()
-    expect(wrapper.text()).not.toContain('raw trace')
+    expect(wrapper.text()).not.toContain('restored trace')
     expect(replace).not.toHaveBeenCalled()
     for (const button of wrapper.findAll('button').filter(b => b.text() === '重试')) await button.trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.report')).toHaveLength(50)
-    expect(wrapper.text()).toContain('raw trace')
+    expect(wrapper.text()).toContain('restored trace')
     expect(wrapper.text()).toContain('1216 次')
     window.dispatchEvent(new Event('apm:auth-expired'))
     await flushPromises()
     expect(wrapper.findAll('.report')).toHaveLength(0)
-    expect(wrapper.text()).not.toContain('raw trace')
+    expect(wrapper.text()).not.toContain('restored trace')
     expect(wrapper.text()).not.toContain('1216 次')
   })
 })

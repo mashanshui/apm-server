@@ -3,12 +3,13 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { NativeCurrent } from '../types/crash'
 import type { CrashDiagnostics } from '../types/crashDiagnostics'
-import { frameText, partitionText, reasonText, threadStatus } from '../utils/diagnostics'
+import { partitionText, reasonText, threadStatus } from '../utils/diagnostics'
+import JavaThreadStack from './JavaThreadStack.vue'
 import NativeFrameList from './NativeFrameList.vue'
 
 /** 当前事件已经授权返回的诊断现场；null 表示整份现场未采集。 */
 const props = defineProps<{ diagnostics: CrashDiagnostics | null; nativeCrash?: NativeCurrent | null;
-  appId?: string; appVersion?: string; buildId?: string; canManage?: boolean }>()
+  packageName?: string; appId?: string; appVersion?: string; buildId?: string; canManage?: boolean }>()
 /** 当前展开的 Java 线程身份。 */
 const selectedThreadId = ref<string | null>(null)
 /** Native 线程按系统 TID 选择，不能与 Java ID 或线程名混同。 */
@@ -68,9 +69,8 @@ watch(() => props.diagnostics, () => {
             <p class="diagnostic-hint">{{ threadStatus(selectedThread.symbolicationStatus) }}<template v-if="selectedThread.symbolicationReason"> · {{ reasonText(selectedThread.symbolicationReason) }}</template></p>
             <p v-if="selectedThread.symbolicationStatus === 'symbolicated'" class="diagnostic-hint">mapping revision {{ selectedThread.symbolFileRevision ?? '—' }}</p>
             <RouterLink v-if="nativeCrash && canManage && appId && appVersion && selectedThread.symbolicationStatus !== 'symbolicated' && selectedThread.symbolicationStatus !== 'not_applicable'" class="button" :to="{ name: 'app-symbols', params: { appId }, query: { type: 'MAPPING', appVersion, ...(buildId ? { buildId } : {}) } }">上传此版本 mapping</RouterLink>
-            <pre v-if="selectedThread.stack.format === 'retrace_text'" class="diagnostic-pre">{{ selectedThread.stack.content }}</pre>
-            <p v-else-if="selectedThread.stack.content.length === 0" class="diagnostic-empty">没有可取得的 Java 堆栈帧。</p>
-            <ol v-else class="diagnostic-frames"><li v-for="(frame, index) in selectedThread.stack.content" :key="index"><code>{{ frameText(frame) }}</code></li></ol>
+            <p v-if="selectedThread.stack.content.length === 0" class="diagnostic-empty">没有可取得的 Java 堆栈帧。</p>
+            <JavaThreadStack v-else :key="selectedThread.javaId" :stack="selectedThread.stack" :raw-frames="selectedThread.rawFrames" :package-name="packageName" />
           </div>
         </div>
       </div>
@@ -91,7 +91,7 @@ watch(() => props.diagnostics, () => {
           <div v-if="selectedNativeThread" class="thread-detail" role="tabpanel">
             <div class="thread-title"><strong>{{ selectedNativeThread.name || '未命名线程' }}</strong><span>系统 TID {{ selectedNativeThread.systemTid }}</span></div>
             <p class="diagnostic-hint">{{ partitionText(selectedNativeThread.backtrace) }}</p>
-            <NativeFrameList :frames="selectedNativeThread.backtrace.frames" :modules="nativeCrash.modules" />
+            <NativeFrameList :key="selectedNativeThread.systemTid" :frames="selectedNativeThread.backtrace.frames" :modules="nativeCrash.modules" />
           </div>
         </div>
       </div>

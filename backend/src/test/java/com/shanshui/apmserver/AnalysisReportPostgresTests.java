@@ -392,7 +392,7 @@ class AnalysisReportPostgresTests {
                 "probe-build", "test", "debug", "13", "synthetic", "wifi", "java.lang.IllegalStateException", "fingerprint", "1",
                 "pending", new com.shanshui.apmserver.crash.api.CrashStack("raw_chain", new CrashPayload(kind, fatal,
                 List.of(new ThrowableNode("java.lang.IllegalStateException", message,
-                        List.of(new StackFrame("Example", "crash", "Example.kt", 2, true)))))), null, null, "mapping_missing", kind, fatal, "temporary", null, null, null);
+                        List.of(new StackFrame("Example", "crash", "Example.kt", 2, true)))))), null, null, "mapping_missing", kind, fatal, "temporary", null, null, null, null);
     }
 
 

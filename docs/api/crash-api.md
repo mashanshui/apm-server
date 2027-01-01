@@ -155,19 +155,20 @@ ClickHouse 只查询新 `apm_crash_fact` 及最新 `apm_crash_state`，在数据
 
 Issue 摘要增加 `groupingKind=temporary|resolved`，temporary 必须附 `buildId`，resolved 的 buildId 为空；事件摘要也包含 groupingKind 和持久化三态。临时指纹被移空后返回空事件列表，不伪造一对一跳转；已知 eventId 的详情仍可访问。后台归组变化与新增/迟到事件一样属于非快照分页边界。
 
-详情保留设备 ID、启动 ID和进程实例 `processId`，网页可按单个身份进入[用户分析](user-analysis-api.md)，只返回一份 `stack`：
+详情保留设备 ID、启动 ID和进程实例 `processId`，网页可按单个身份进入[用户分析](user-analysis-api.md)，主堆栈保持唯一 `stack` 契约，并按存在性附加来自不可变事实层的可选原始 Java 栈字段供对照查看：
 
 | 字段 | 当前语义 |
 |---|---|
 | `crashKind`、`fatal` | 不变事件资格，独立于原始载荷是否还存在 |
 | `symbolicationStatus` | `pending`、`failed`、`symbolicated`，没有 raw_only 适配 |
 | `stack` | JVM 为 `raw_chain` 原始异常链或 `retrace_text` 还原文本；Native 统一为 `native_stack` 结构化当前现场 |
+| `rawStack` | 可选（`@JsonInclude(NON_NULL)`）：JVM 事件在事实层留存的脱敏原始异常链（`CrashPayload`）；Native 事件、或升级前已还原且事实层无原始副本的历史 JVM 事件省略该字段 |
 | `fingerprint`、`fingerprintVersion`、`groupingKind` | 同一已发布状态中的当前归组 |
 | `symbolicationReason` | 安全等待/失败类别；初始 awaiting_processing 只表示等待后台处理 |
 | `symbolFileId`、`symbolFileRevision`、`symbolFileSha256`、`processedAt` | JVM 顶层记录实际来源；Native 顶层来源为空，处理时间为最近一次处理时间，来源归各帧和 Java 栈 |
 | `diagnostics` | 独立的诊断对象；历史或未采集事件为 null，不嵌入主 `stack` |
 
-JVM pending/failed 保留完整脱敏原始链，格式为 raw_chain；symbolicated 仅返回完整 retrace_text，来源字段和处理时间必须存在。Native 首次接收在存储中保留 `pending/raw_native/temporary`；详情查询在内存中将其投影为 `native_stack`，不写入状态或同步还原。尚未检查来源的主辅帧和 Java 栈使用 `native_symbolication_deferred`，不能据此断定符号文件缺失。Native 主栈依据物理帧的处理状态返回 pending、failed 或 symbolicated；`nativeFrameCounts` 给出各状态物理帧数。每帧的 `resolution` 保留内联链、实际或尝试 SO 来源与重试时间；关联 Java 栈独立携带 mapping 来源。主栈成功不代表其他线程已完成；事件指纹和捕获身份不改变。列表摘要读取持久化状态；首次发布前，若所有主帧均不可处理，详情投影可能显示 failed 而列表仍为 pending，后台发布后按已发布状态收敛。工作树已接入 Native 自动调度；真实设备和生产环境端到端验收未完成。详情和分析任务创建不调用 R8；响应不包含旧双份字段。
+JVM pending/failed 保留完整脱敏原始链，格式为 raw_chain；symbolicated 在 `stack` 中返回固定完整 retrace_text（来源字段和处理时间必须存在），并在事实层留有原始副本时同时返回可选 `rawStack`（历史无副本时省略，不伪造）。Native 首次接收在存储中保留 `pending/raw_native/temporary`；详情查询在内存中将其投影为 `native_stack`，不写入状态或同步还原。尚未检查来源的主辅帧和 Java 栈使用 `native_symbolication_deferred`，不能据此断定符号文件缺失。Native 主栈依据物理帧的处理状态返回 pending、failed 或 symbolicated；`nativeFrameCounts` 给出各状态物理帧数。每帧的 `resolution` 保留内联链、实际或尝试 SO 来源与重试时间；关联 Java 栈独立携带 mapping 来源，且在事实层留有原始帧时通过可选 `stack.content.javaStack.rawFrames`（`StackFrame[]`，缺失时省略）返回原始帧。主栈成功不代表其他线程已完成；事件指纹和捕获身份不改变。列表摘要读取持久化状态且不读取原始栈列；首次发布前，若所有主帧均不可处理，详情投影可能显示 failed 而列表仍为 pending，后台发布后按已发布状态收敛。工作树已接入 Native 自动调度；真实设备和生产环境端到端验收未完成。详情和分析任务创建不调用 R8；响应不恢复旧版双份别名字段（仅以可选 `rawStack`/`rawFrames` 透出不可变原始栈）。
 
 同一事件本轮新增 Native 帧结果超过累计输出预算时，受影响帧保留原始地址，`resolution.status` 为 `failed`、`reason` 为 `native_output_limit`，并携带实际尝试来源与 `retryAt`。关联或其他 Java 栈超过本轮累计输出预算时保留原始帧，独立状态为 `failed`、原因为 `output_limit`，同样携带尝试来源和重试时间。此类单元可在退避后用相同来源继续处理，已成功结果不变。
 
@@ -186,7 +187,7 @@ JVM pending/failed 保留完整脱敏原始链，格式为 raw_chain；symbolica
 
 这是字段片段而非完整响应；查询调用方使用 `native_stack` 并按帧读取来源，不把上传成功当成还原完成。
 
-详情中的 `diagnostics.otherThreads.threads[]` 保留线程身份，并以 `stack: {format, content}` 返回唯一当前栈：`raw_frames` 对应原始帧数组，`retrace_text` 对应完整还原文本。每个线程独立携带 `symbolicationStatus=pending|failed|symbolicated|not_applicable`、安全原因和实际 mapping 来源；空帧为 `not_applicable`。主异常首次还原成功时，辅助线程在同一 mapping 下依次处理，成功或失败结果随主结果固定；辅助失败保留原始帧，不影响主异常归组和指纹。线程快照可能与抛出异常并非同一瞬间。
+详情中的 `diagnostics.otherThreads.threads[]` 保留线程身份，并以 `stack: {format, content}` 返回唯一当前栈：`raw_frames` 对应原始帧数组，`retrace_text` 对应完整还原文本；若事实层留有该线程（按 `javaId` 匹配）的非空原始帧，额外通过可选 `rawFrames`（`StackFrame[]`，`@JsonInclude(NON_NULL)`，历史无副本时省略）返回原始帧供详情对照。每个线程独立携带 `symbolicationStatus=pending|failed|symbolicated|not_applicable`、安全原因和实际 mapping 来源；空帧为 `not_applicable`。主异常首次还原成功时，辅助线程在同一 mapping 下依次处理，成功或失败结果随主结果固定；辅助失败保留原始帧，不影响主异常归组和指纹。线程快照可能与抛出异常并非同一瞬间。
 
 Native 事件的 Java 辅助线程在结构化状态中独立返回原始帧或完整 R8 文本、处理状态和 mapping 来源；`diagnostics.nativeThreads` 按系统 TID 返回带逐帧处理状态的 `backtrace`，模块引用仍指向主 `stack.content.modules`。首次成功的帧和 Java 栈不因符号文件替换或删除而重新计算。
 

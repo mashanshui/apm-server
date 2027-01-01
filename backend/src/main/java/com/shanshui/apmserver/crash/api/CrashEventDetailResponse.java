@@ -32,7 +32,8 @@ public record CrashEventDetailResponse(
         /** temporary 或 resolved。 */ String groupingKind,
         /** 实际处理来源摘要。 */ String symbolFileSha256,
         /** 实际处理时间。 */ Instant processedAt,
-        /** 诊断缺失时为 null，不影响主异常详情。 */ CrashDiagnosticsResponse diagnostics) {
+        /** 诊断缺失时为 null，不影响主异常详情。 */ CrashDiagnosticsResponse diagnostics,
+        /** JVM 脱敏原始链。 */ @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) CrashPayload rawStack) {
     /** Native 主栈逐状态物理帧数量；其他格式不输出。 */
     @com.fasterxml.jackson.annotation.JsonProperty(value = "nativeFrameCounts", access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)

@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import JankFlameGraph from './JankFlameGraph.vue'
 
 describe('JankFlameGraph', () => {
@@ -46,13 +46,8 @@ it('聚焦显示完整路径、搜索着色与放大回退', async () => {
   expect(wrapper.findAll('.flame-svg rect')[1].attributes('fill')).toBe('var(--flame-match)')
   await wrapper.findAll('g')[1].trigger('focus')
   expect(wrapper.text()).toContain('Demo.main → Demo.work')
-  // 键盘选中可复制完整路径，按钮采用统一复制图标 + 文案样式。
-  expect(wrapper.find('.flame-selection button svg.copy-icon-svg').exists()).toBe(true)
-  const writeText = vi.fn().mockResolvedValue(undefined)
-  vi.stubGlobal('navigator', { clipboard: { writeText } })
-  await wrapper.get('.flame-selection button').trigger('click')
-  expect(writeText).toHaveBeenCalledWith('Demo.main → Demo.work')
-  vi.unstubAllGlobals()
+  expect(wrapper.text()).not.toMatch(/复制方法|复制路径/)
+  expect(wrapper.text()).toContain('定位')
   await wrapper.findAll('g')[1].trigger('keydown', { key: 'Enter' })
   expect(wrapper.findAll('.flame-svg rect')).toHaveLength(1)
   expect(wrapper.get('.flame-selection strong').text()).toBe('Demo.main → Demo.work')

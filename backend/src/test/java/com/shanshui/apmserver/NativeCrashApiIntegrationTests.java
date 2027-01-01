@@ -1,5 +1,7 @@
 package com.shanshui.apmserver;
 
+import com.shanshui.apmserver.crash.api.NativeStack;
+import com.shanshui.apmserver.crash.api.NativeCurrentAuxiliaryStacks;
 import com.shanshui.apmserver.crash.internal.persistence.InMemoryCrashRepository;
 import com.shanshui.apmserver.crash.internal.domain.CrashEvent;
 import org.junit.jupiter.api.BeforeEach;
@@ -417,5 +419,45 @@ class NativeCrashApiIntegrationTests extends AppIngestApiTestSupport {
                  "osVersion":"35","deviceModel":"synthetic","crash":{"kind":"jvm","fatal":true,
                  "throwableChain":[{"type":"java.lang.Error","frames":[{"className":"A","methodName":"run"}]}]}}
                 """.formatted(id, time);
+    }
+
+    /** 发布后只从事实读取两组不同的原始帧，无需真实 NDK 工具链。 */
+    @Test
+    void retainsIndependentJavaFramesAfterNativePublication() throws Exception {
+        // 主辅线程同名，但原始类名和 Java ID 不同。
+        var event = mapper.readTree(nativeEvent("java-original", System.currentTimeMillis(), "0x10", "0x0", "first"));
+        ((ObjectNode) event.at("/crash/diagnostics/crashedThread")).put("javaId", "1");
+        ((ObjectNode) event.at("/crash/nativeCrash")).putObject("javaStack").put("status", "ok").put("truncated", false)
+                .putArray("frames").addObject().put("className", "a").put("methodName", "b");
+        ((ObjectNode) event.at("/crash/diagnostics/otherThreads/threads/0")).putArray("frames")
+                .addObject().put("className", "x").put("methodName", "y");
+        mvc.perform(postBatch(event.toString())).andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(1));
+        // 模拟后台使用同一个 mapping 完成 Java 发布。
+        var base = states.current(appId(), "java-original").orElseThrow();
+        var snapshot = new com.shanshui.apmserver.crash.internal.application.NativeSnapshotPreparation(mapper).prepare(base);
+        var main = snapshot.main();
+        var source = new NativeStack.Source("MAPPING", UUID.randomUUID(), 1, "a".repeat(64));
+        var updated = new NativeStack(main.abi(), main.systemTid(), main.threadName(), main.mainThread(), main.signal(),
+                main.registers(), main.modules(), main.backtrace(), resolvedJava(main.javaStack(), source));
+        // 辅助线程保持原始采集属性。
+        var other = snapshot.auxiliary().javaThreads().getFirst();
+        var auxiliary = new NativeCurrentAuxiliaryStacks(java.util.List.of(new NativeCurrentAuxiliaryStacks.JavaThread(
+                other.javaId(), resolvedJava(other.stack(), source))), snapshot.auxiliary().nativeThreads());
+        var candidate = new com.shanshui.apmserver.crash.internal.application.NativeSnapshotSummary(mapper)
+                .summarize(base, updated, auxiliary).state();
+        states.publish(com.shanshui.apmserver.crash.internal.persistence.CrashSymbolicationPublications.versioned(candidate, 1));
+        mvc.perform(get("/api/v1/apps/" + appId() + "/crashes/events/java-original").session(login()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stack.content.javaStack.stack.format").value("retrace_text"))
+                .andExpect(jsonPath("$.stack.content.javaStack.rawFrames[0].className").value("a"))
+                .andExpect(jsonPath("$.diagnostics.otherThreads.threads[0].stack.format").value("retrace_text"))
+                .andExpect(jsonPath("$.diagnostics.otherThreads.threads[0].rawFrames[0].className").value("x"));
+    }
+
+    /** 手工构造已完成的 Java 状态，确保不从当前文本反推原始帧。 */
+    private NativeStack.JavaStack resolvedJava(NativeStack.JavaStack stack, NativeStack.Source source) {
+        return new NativeStack.JavaStack(stack.status(), stack.reason(), stack.truncated(), stack.capturedAt(),
+                "symbolicated", null, new com.shanshui.apmserver.crash.api.CrashThreadStack.Stack(
+                        "retrace_text", "at com.example.Main.run(Main.java:1)"), source, source, java.time.Instant.now(), null);
     }
 }

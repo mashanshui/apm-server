@@ -1,5 +1,9 @@
 package com.shanshui.apmserver.crash.internal.application;
 
+import com.shanshui.apmserver.crash.api.CrashPayload;
+import com.shanshui.apmserver.crash.api.NativeStack;
+import com.shanshui.apmserver.crash.internal.domain.RawStacks;
+import com.shanshui.apmserver.telemetry.api.StackFrame;
 import com.shanshui.apmserver.crash.api.CrashMetrics;
 import com.shanshui.apmserver.crash.api.CrashQueries;
 import com.shanshui.apmserver.crash.api.CrashAnalysisSnapshot;
@@ -148,6 +152,8 @@ public class CrashQueryService implements CrashQueries {
         var state = event.state();
         var stackMapper = new tools.jackson.databind.ObjectMapper();
         Object content;
+        // 旧事件无原始副本时保留空值，由当前栈表达尚未还原的内容。
+        CrashPayload rawStack = null;
         try {
             // 首次采集仍保存在原始状态中；查询仅在内存中投影主辅栈，绝不触发还原或写入。
             if ("raw_native".equals(state.stackFormat())) {
@@ -160,11 +166,24 @@ public class CrashQueryService implements CrashQueries {
                 case "raw_chain" -> stackMapper.readValue(state.stackPayload(), com.shanshui.apmserver.crash.api.CrashPayload.class);
                 case "native_stack" -> {
                     new com.shanshui.apmserver.crash.internal.persistence.CrashStateJson(stackMapper).encode(state);
-                    yield stackMapper.readerFor(com.shanshui.apmserver.crash.api.NativeStack.class)
+                    NativeStack main = stackMapper.readerFor(NativeStack.class)
                             .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(state.stackPayload());
+                    // 仅在当前快照验证通过后附加原始帧。
+                    var java = main.javaStack();
+                    if (java == null || event.rawStacks().main().isEmpty()) yield main;
+                    var frames = stackMapper.readValue(event.rawStacks().main(), StackFrame[].class);
+                    yield new NativeStack(main.abi(), main.systemTid(), main.threadName(), main.mainThread(),
+                            main.signal(), main.registers(), main.modules(), main.backtrace(),
+                            new NativeStack.JavaStack(java.status(), java.reason(), java.truncated(), java.capturedAt(),
+                                    java.symbolicationStatus(), java.symbolicationReason(), java.stack(), java.source(),
+                                    java.attemptedSource(), java.processedAt(), java.retryAt(), List.of(frames)));
                 }
                 default -> throw new IllegalStateException("未知栈格式");
             };
+            if ("jvm".equals(event.crashKind()) && !event.rawStacks().main().isEmpty()) {
+                rawStack = content instanceof CrashPayload raw ? raw
+                        : stackMapper.readValue(event.rawStacks().main(), CrashPayload.class);
+            }
         } catch (RuntimeException invalid) {
             // 损坏或未知字段不得伪装成有效原始现场，也不在日志中回显材料。
             log.warn("Crash 当前状态查询投影失败");
@@ -178,16 +197,26 @@ public class CrashQueryService implements CrashQueries {
                 event.channel(), event.environment(), event.osVersion(), event.deviceModel(), event.networkType(), state.exceptionType(),
                 state.fingerprint(), state.fingerprintVersion(), state.status(), new com.shanshui.apmserver.crash.api.CrashStack(state.stackFormat(), content),
                 state.symbolId(), state.symbolRevision(), state.reason(), event.crashKind(), event.fatal(), state.groupingKind(), state.symbolSha256(), state.processedAt(),
-                diagnostics(event.crashKind(), state.stackFormat(), event.diagnosticsPayload(), state.threadStacksPayload()));
+                diagnostics(event.crashKind(), state.stackFormat(), event.diagnosticsPayload(), state.threadStacksPayload(),
+                        event.rawStacks().threads()), rawStack);
     }
 
     /** 按 Java ID 组合不可变线程元数据和同一状态版本的当前堆栈。 */
-    private com.shanshui.apmserver.crash.api.CrashDiagnosticsResponse diagnostics(String kind, String format, String payload, String stackPayload) {
+    private com.shanshui.apmserver.crash.api.CrashDiagnosticsResponse diagnostics(String kind, String format, String payload, String stackPayload, String rawThreads) {
         if (payload == null || payload.isEmpty()) return null;
         try {
             var mapper = new tools.jackson.databind.ObjectMapper();
             var value = mapper.readValue(payload, com.shanshui.apmserver.crash.api.CrashDiagnostics.class);
             var threads = value.otherThreads();
+            // 只按 Java ID 匹配，不能依赖线程名或数组位置。
+            var originals = new java.util.HashMap<String, List<StackFrame>>();
+            if (!rawThreads.isEmpty()) {
+                for (var raw : mapper.readValue(rawThreads, RawStacks.ThreadFrames[].class)) {
+                    if (!raw.frames().isEmpty() && originals.put(raw.javaId(), raw.frames()) != null) {
+                        throw new IllegalStateException("原始线程身份重复");
+                    }
+                }
+            }
             var nativeThreads = value.nativeThreads();
             var javaStates = new java.util.ArrayList<com.shanshui.apmserver.crash.api.CrashThreadStack>();
             var currentJava = new java.util.LinkedHashMap<String, com.shanshui.apmserver.crash.api.NativeStack.JavaStack>();
@@ -223,7 +252,7 @@ public class CrashQueryService implements CrashQueries {
                             state.stack(), state.symbolicationStatus(), state.symbolicationReason(), state.symbolFileId(),
                             state.symbolFileRevision(), state.symbolFileSha256(), state.processedAt(),
                             thread.systemTid(), thread.relationToCrash(), current == null ? null : current.attemptedSource(),
-                            current == null ? null : current.retryAt()));
+                            current == null ? null : current.retryAt(), originals.remove(thread.javaId())));
                 }
                 if (!byId.isEmpty() || !currentJava.isEmpty()) throw new IllegalStateException("多余线程状态");
                 combined = new com.shanshui.apmserver.crash.api.CrashDiagnosticsResponse.OtherThreads(threads.status(),

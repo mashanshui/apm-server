@@ -68,20 +68,12 @@ it('自动选最新，切换保留标签，一次返回第三页', async () => {
   vi.spyOn(jankApi, 'event').mockImplementation(async (_, id) => sample(id))
   const { wrapper, router } = await setup('/a/group/fp?from=2026-11-11&to=2026-11-12&page=3&source=issues')
   expect(wrapper.text()).toContain('scene-one')
-  // 验证折叠和链接复制，以及指纹/事件 ID 仅展示一次。
+  // 移除详情链接按钮，保留事件 ID 和问题指纹的独立复制入口。
   expect(wrapper.findAll('.meta-item dt').filter((item) => item.text() === '问题指纹')).toHaveLength(1)
   expect(wrapper.findAll('.meta-item dt').filter((item) => item.text() === '事件 ID')).toHaveLength(1)
-  expect(wrapper.findAll('.summary-actions button')).toHaveLength(1)
+  expect(wrapper.text()).not.toContain('复制详情链接')
   expect(wrapper.find('button[aria-label="复制事件 ID"].copy-icon-button').exists()).toBe(true)
   expect(wrapper.find('button[aria-label="复制问题指纹"].copy-icon-button').exists()).toBe(true)
-  const writeText = vi.fn().mockResolvedValue(undefined)
-  vi.stubGlobal('navigator', { clipboard: { writeText } })
-  await wrapper
-    .findAll('button')
-    .find((b) => b.text() === '复制详情链接')!
-    .trigger('click')
-  expect(writeText).toHaveBeenCalledWith(window.location.href)
-  vi.unstubAllGlobals()
   const toggle = wrapper.get('[aria-controls="jank-reports"]')
   expect(toggle.attributes('aria-expanded')).toBe('true')
   await toggle.trigger('click')

@@ -62,6 +62,7 @@ class ClickHouseCrashQueryIntegrationTests {
         for (String statement : diagnosticsDdl.split(";")) if (!statement.isBlank()) client.execute(statement);
         String nativeDdl = new String(getClass().getResourceAsStream("/db/clickhouse/011_native_crash_state.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         for (String statement : nativeDdl.split(";")) if (!statement.isBlank()) client.execute(statement);
+        client.execute(new String(getClass().getResourceAsStream("/db/clickhouse/022_crash_raw_stacks.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).replace(";", ""));
         String symbolicationDdl = new String(getClass().getResourceAsStream("/db/clickhouse/012_native_symbolication_state.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         for (String statement : symbolicationDdl.split(";")) if (!statement.isBlank()) client.execute(statement);
         properties.setDatabase("apm");

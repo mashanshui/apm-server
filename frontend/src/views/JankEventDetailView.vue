@@ -139,8 +139,6 @@ async function load() {
     if (fingerprint.value) void first()
   }
 }
-/** 复制当前页面的原始地址，不追加身份。 */
-function detailUrl() { return window.location.href }
 /** 定位当前证据中的真实采样。 */
 function locate(ids: string[]) {
   if (!ids.length || !event.value?.analysis.sampleSlices.some(slice => slice.covered && slice.stackId && ids.includes(slice.stackId))) {
@@ -227,9 +225,6 @@ onBeforeUnmount(() => {
               {{ coverage(event.analysis.coveredDurationNs, event.analysis.exactMessageDurationNs) }}
             </p>
             <p v-if="event.criticalPath?.length">关键路径　{{ event.criticalPath.join(' → ') }}</p>
-            <div class="summary-actions">
-              <CopyableValue button-only show-label variant="button" label="详情链接" button-text="复制详情链接" :value="detailUrl()" />
-            </div>
             <section>
               <h2>运行环境与用户分析</h2>
               <p>{{ event.packageName || '—' }}</p>
@@ -403,12 +398,6 @@ article {
   flex: 0 1 auto;
   min-width: 0;
   font-size: var(--font-size-12);
-}
-.summary-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-10);
-  margin-bottom: var(--space-10);
 }
 .report:hover,
 .report[aria-pressed='true'] {

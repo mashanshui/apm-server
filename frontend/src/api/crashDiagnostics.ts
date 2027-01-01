@@ -36,7 +36,8 @@ function resolution(value: unknown, reliable: boolean): boolean {
 
 /** 验证结构化关联 Java 栈及首次成功 mapping。 */
 function currentJava(value: unknown): boolean {
-  if (!partition(value) || !record(value.stack) || !['pending', 'failed', 'symbolicated', 'not_applicable'].includes(String(value.symbolicationStatus))
+  if (!partition(value) || !optional(value.rawFrames, rows => Array.isArray(rows) && rows.length <= 128 && rows.every(validStackFrame))
+      || !record(value.stack) || !['pending', 'failed', 'symbolicated', 'not_applicable'].includes(String(value.symbolicationStatus))
       || !optional(value.attemptedSource, item => source(item, 'MAPPING'))
       || !optional(value.processedAt, item => typeof item === 'string' && Number.isFinite(Date.parse(item)))
       || !optional(value.retryAt, item => typeof item === 'string' && Number.isFinite(Date.parse(item)))) return false
@@ -45,7 +46,7 @@ function currentJava(value: unknown): boolean {
     && typeof value.processedAt === 'string' && value.retryAt == null
     && (value.attemptedSource == null || sameSource(value.source, value.attemptedSource))
   return value.source == null && value.stack.format === 'raw_frames' && Array.isArray(value.stack.content)
-    && value.stack.content.length <= 128 && value.stack.content.every(frame)
+    && value.stack.content.length <= 128 && value.stack.content.every(validStackFrame)
     && (value.symbolicationStatus === 'not_applicable') === (value.stack.content.length === 0)
     && typeof value.symbolicationReason === 'string' && !!value.symbolicationReason.trim()
     && (value.symbolicationStatus !== 'not_applicable' || value.attemptedSource == null && value.processedAt == null && value.retryAt == null)
@@ -103,7 +104,7 @@ function javaId(value: unknown): value is string {
 }
 
 /** 校验单个原始 Java 帧，允许未知文件名和行号。 */
-function frame(value: unknown): boolean {
+export function validStackFrame(value: unknown): boolean {
   return record(value) && typeof value.className === 'string' && value.className.length > 0
     && typeof value.methodName === 'string' && value.methodName.length > 0
     && optional(value.fileName, text) && optional(value.lineNumber, number =>
@@ -167,7 +168,7 @@ export function validNativeCrash(value: unknown): value is NativeCrash {
   }
   if (!nativeBacktrace(value.backtrace, value.abi, moduleIds, 128)) return false
   return optional(value.javaStack, stack => partition(stack) && Array.isArray(stack.frames) && stack.frames.length <= 128
-    && stack.frames.every(frame) && (!['unavailable', 'skipped'].includes(String(stack.status)) || !stack.frames.length))
+    && stack.frames.every(validStackFrame) && (!['unavailable', 'skipped'].includes(String(stack.status)) || !stack.frames.length))
 }
 
 /** 校验其他线程独立状态、当前栈和成功时的实际来源。 */
@@ -178,6 +179,7 @@ function thread(value: unknown): value is Record<string, unknown> {
       || typeof value.daemon !== 'boolean' || typeof value.mainThread !== 'boolean' || typeof value.truncated !== 'boolean'
       || !optional(value.systemTid, id => nonNegative(id) && id !== 0)
       || !optional(value.relationToCrash, relation => relation === 'other' || relation === 'unknown')
+      || !optional(value.rawFrames, rows => Array.isArray(rows) && rows.length <= 32 && rows.every(validStackFrame))
       || !record(value.stack) || !optional(value.symbolicationReason, text)
       || !optional(value.symbolFileId, text) || !optional(value.symbolFileRevision, nonNegative)
       || !optional(value.symbolFileSha256, text) || !optional(value.processedAt, text)
@@ -192,7 +194,7 @@ function thread(value: unknown): value is Record<string, unknown> {
   }
   if (!['pending', 'failed', 'not_applicable'].includes(String(value.symbolicationStatus))
       || value.stack.format !== 'raw_frames' || !Array.isArray(value.stack.content)
-      || value.stack.content.length > 32 || !value.stack.content.every(frame)) return false
+      || value.stack.content.length > 32 || !value.stack.content.every(validStackFrame)) return false
   if (value.symbolicationStatus === 'not_applicable') return value.stack.content.length === 0
   if (value.stack.content.length === 0) return false
   return value.symbolicationStatus !== 'failed' || (typeof value.symbolicationReason === 'string' && symbolReasons.has(value.symbolicationReason))

@@ -10,7 +10,7 @@ function diagnostics(): CrashDiagnostics {
     otherThreads: { status: 'partial', reason: 'size_limit', truncated: true, observedCount: 3, omittedCount: 1, threads: [
       { javaId: '2', name: 'same', state: 'WAITING', priority: 5, daemon: false, mainThread: true, truncated: false,
         symbolicationStatus: 'symbolicated', symbolFileId: 'mapping-1', symbolFileRevision: 2, symbolFileSha256: 'a'.repeat(64),
-        stack: { format: 'retrace_text', content: 'main.Real.run(Main.java:4)' } },
+        rawFrames: [{ className: 'a', methodName: 'b' }], stack: { format: 'retrace_text', content: 'main.Real.run(Main.java:4)' } },
       { javaId: '3', name: 'same', state: 'BLOCKED', priority: 5, daemon: true, mainThread: false, truncated: true,
         symbolicationStatus: 'failed', symbolicationReason: 'timeout',
         stack: { format: 'raw_frames', content: [{ className: '<script>alert(1)</script>', methodName: 'run', lineNumber: 0, applicationFrame: false }] } },
@@ -49,20 +49,21 @@ describe('DiagnosticThreads', () => {
   })
 
   /** 辅助 Native 帧展示各自来源，与 Java 线程身份及结果分离。 */
-  it('renders structured native auxiliary frame sources', () => {
+  it('renders structured native auxiliary frame sources', async () => {
     const value = diagnostics()
     value.nativeThreads = { status: 'ok', truncated: false, threads: [{ systemTid: 50, name: 'same',
       backtrace: { status: 'ok', truncated: false, frames: [{ index: 0, moduleId: 'm1', relativePc: '0xffffffffffffffff',
         resolution: { status: 'symbolicated', inline: [{ function: 'worker', file: null, line: null, column: null }],
           source: { type: 'NATIVE_SO', symbolFileId: 'so-deleted', revision: 1, sha256: 'a'.repeat(64) }, processedAt: '2026-11-12T00:00:00Z' } } as import('../types/crash').NativeCurrentFrame] } }] }
     const wrapper = mount(DiagnosticThreads, { props: { diagnostics: value, nativeCrash: nativeCrash([{ id: 'm1', name: 'liba.so', abi: 'arm64-v8a' }]) } })
-    expect(wrapper.text()).toContain('0xffffffffffffffff')
     expect(wrapper.get('.frame-function').text()).toBe('worker')
     expect(wrapper.get('.frame-file').text()).toContain('源码未知')
     expect(wrapper.text()).toContain('修订号')
     expect(wrapper.text()).not.toContain('so-deleted')
     expect(wrapper.text()).not.toContain('a'.repeat(64))
     expect(wrapper.text()).toContain('Java ID 2')
+    await wrapper.findAll('.native-stack .segmented-control button')[1].trigger('click')
+    expect(wrapper.text()).toContain('0xffffffffffffffff')
   })
 
   /** 同名线程按 Java ID 单独选择；文本以普通文本而非 HTML 展示。 */
@@ -76,6 +77,8 @@ describe('DiagnosticThreads', () => {
     expect(wrapper.text()).toContain('mapping revision 2')
     expect(wrapper.text()).not.toContain('mapping-1')
     expect(wrapper.text()).not.toContain('SHA-256')
+    await wrapper.findAll('.segmented-control button')[1].trigger('click')
+    expect(wrapper.text()).toContain('a.b(')
     await threadTabs[1].trigger('click')
     expect(wrapper.text()).toContain('还原失败 · 保留原始帧')
     expect(wrapper.text()).toContain('采集超时')

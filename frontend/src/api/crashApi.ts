@@ -1,6 +1,7 @@
 import type {
   CrashEventDetailResponse,
   CrashEventListResponse,
+  CrashPayload,
   CrashIssueResponse,
   CrashIssuePage,
   IssuePaging,
@@ -9,7 +10,7 @@ import type {
   CrashTrendResponse,
 } from '../types/crash'
 import { ApiError, errorMessage as sharedErrorMessage, isAbortError as sharedIsAbortError, pathSegment, requestJson as request } from './http'
-import { validDiagnostics, validNativeCurrent } from './crashDiagnostics'
+import { validDiagnostics, validNativeCurrent, validStackFrame } from './crashDiagnostics'
 
 export { ApiError as CrashApiError }
 
@@ -149,12 +150,21 @@ function protocolError(): Error { return new ApiError({ status: 502, code: 'PROT
 function validGrouping(value: unknown): boolean { return value === 'temporary' || value === 'resolved' }
 /** 限定当前持久化三态。 */
 function validStatus(value: unknown): boolean { return ['pending', 'failed', 'symbolicated'].includes(String(value)) }
-/** 验证单份载荷及实际来源，拒绝旧双份详情。 */
+/** 原始副本和当前原始链采用同一协议，不能包含重复诊断或 Native 材料。 */
+function validChain(value: CrashPayload): boolean {
+  return value?.kind === 'jvm' && value.fatal === true && !('nativeCrash' in value) && !('diagnostics' in value)
+    && Array.isArray(value.throwableChain) && value.throwableChain.length > 0
+    && value.throwableChain.every(node => typeof node?.type === 'string'
+      && (node.message == null || typeof node.message === 'string')
+      && Array.isArray(node.frames) && node.frames.every(validStackFrame))
+}
+
+/** 校验当前栈、可选原始副本及实际来源，拒绝旧格式。 */
 export function requireCurrentCrash(value: CrashEventDetailResponse): CrashEventDetailResponse {
   if (!value || 'rawCrash' in value || 'symbolicatedStackText' in value || !validStatus(value.symbolicationStatus)
       || !validGrouping(value.groupingKind) || typeof value.crashKind !== 'string' || typeof value.fatal !== 'boolean') throw protocolError()
   if (value.crashKind === 'native') {
-    if (!value.fatal || value.groupingKind !== 'temporary' || value.symbolFileId != null || value.symbolFileRevision != null
+    if (value.rawStack != null || !value.fatal || value.groupingKind !== 'temporary' || value.symbolFileId != null || value.symbolFileRevision != null
         || value.symbolFileSha256 != null) throw protocolError()
     if (value.stack?.format === 'native_stack') {
       if (!validNativeCurrent(value.stack.content) || !validDiagnostics(value.diagnostics, value.stack.content)) throw protocolError()
@@ -171,15 +181,14 @@ export function requireCurrentCrash(value: CrashEventDetailResponse): CrashEvent
     } else throw protocolError()
     return value
   }
+  if (value.rawStack != null && !validChain(value.rawStack)) throw protocolError()
   if (value.crashKind !== 'jvm' || !value.fatal) throw protocolError()
   if (value.symbolicationStatus === 'symbolicated') {
     if (value.groupingKind !== 'resolved' || value.stack?.format !== 'retrace_text' || typeof value.stack.content !== 'string' || !value.stack.content.trim()
         || !value.symbolFileId || !Number.isInteger(value.symbolFileRevision) || (value.symbolFileRevision ?? 0) < 1
         || !/^[a-f0-9]{64}$/.test(value.symbolFileSha256 ?? '') || !value.processedAt) throw protocolError()
   } else if (value.groupingKind !== 'temporary' || value.stack?.format !== 'raw_chain'
-      || !Array.isArray(value.stack.content?.throwableChain) || !value.stack.content.throwableChain.length
-      || value.stack.content.kind !== 'jvm' || !value.stack.content.fatal
-      || 'nativeCrash' in value.stack.content || 'diagnostics' in value.stack.content) throw protocolError()
+      || !validChain(value.stack.content)) throw protocolError()
   if (!validDiagnostics(value.diagnostics)) throw protocolError()
   return value
 }

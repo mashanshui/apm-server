@@ -37,7 +37,6 @@ vi.mock('../api/crashApi', async importOriginal => ({
 
 vi.mock('../components/CrashReports.vue', () => ({ default: { template: '<aside />' } }))
 vi.mock('../components/EventAnalysisPanel.vue', () => ({ default: { props: ['appId', 'eventId'], template: '<section class="analysis-stub" :data-event="eventId" />' } }))
-vi.mock('../components/StackTrace.vue', () => ({ default: { template: '<div class="raw-stack">原始堆栈</div>' } }))
 vi.mock('../components/EventIdentityFields.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../components/StatusMessage.vue', () => ({ default: { props: ['message'], template: '<div>{{ message }}</div>' } }))
 
@@ -144,8 +143,8 @@ describe('CrashEventDetailView', () => {
     Reflect.deleteProperty(routeMock.params, 'fingerprint')
   })
 
-  /** 详情展示固定还原结果，不再提供原始堆栈切换。 */
-  it('shows the fixed symbolication result without a raw toggle', async () => {
+  /** 详情展示固定还原结果，历史无副本时禁用原始视图。 */
+  it('shows the fixed symbolication result with a disabled raw toggle', async () => {
     const wrapper = mount(CrashEventDetailView, { global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' },
       RouterLink: { template: '<a><slot /></a>' },
@@ -162,8 +161,8 @@ describe('CrashEventDetailView', () => {
     expect(wrapper.findAll('.meta-item dt').map(item => item.text())).not.toContain('指纹')
     expect(wrapper.find('.issue-heading .truncated-id').text()).toBe('fingerprint')
     expect(wrapper.find('.issue-heading .copy-icon-button').exists()).toBe(true)
-    expect(wrapper.find('.segmented-control').exists()).toBe(false)
-    expect(wrapper.find('.raw-stack').exists()).toBe(false)
+    expect(wrapper.get('.segmented-control button:disabled').text()).toBe('原始')
+    expect(wrapper.text().includes('没有可展示的异常链')).toBe(false)
     expect(wrapper.find('.analysis-stub').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -240,7 +239,7 @@ describe('CrashEventDetailView', () => {
     } } })
     await flushPromises()
     expect(rawWrapper.text()).toContain('当前 buildId 没有可用 mapping')
-    expect(rawWrapper.find('.raw-stack').exists()).toBe(true)
+    expect(rawWrapper.text().includes('没有可展示的异常链')).toBe(true)
     expect(rawWrapper.find('.symbolicated-panel').exists()).toBe(false)
 
     mockedCrashApi.event.mockResolvedValue(eventResponse({
@@ -252,8 +251,8 @@ describe('CrashEventDetailView', () => {
       RouterLink: { template: '<a><slot /></a>' },
     } } })
     await flushPromises()
-    expect(escapedWrapper.find('pre').text()).toContain('<script>alert(1)</script>')
-    expect(escapedWrapper.find('pre').element.innerHTML).not.toContain('<script>alert(1)</script>')
+    expect(escapedWrapper.get('.stack-scroll').text()).toContain('<script>alert(1)</script>')
+    expect(escapedWrapper.get('.stack-scroll').element.innerHTML).not.toContain('<script>alert(1)</script>')
     expect(escapedWrapper.text()).toContain('候选二')
     rawWrapper.unmount(); escapedWrapper.unmount()
   })
@@ -280,12 +279,12 @@ describe('CrashEventDetailView', () => {
     const wrapper=mount(CrashEventDetailView,{global:{stubs:{AppLayout:{template:'<div><slot /></div>'},RouterLink:{template:'<a><slot /></a>'}}}})
     await flushPromises()
     expect(wrapper.text()).toContain('还原失败')
-    expect(wrapper.find('.raw-stack').exists()).toBe(true)
+    expect(wrapper.text().includes('没有可展示的异常链')).toBe(true)
     expect(wrapper.text()).toContain('上传此版本的 mapping')
     mockedCrashApi.event.mockResolvedValue(eventResponse())
     routeMock.fullPath+='?refresh=current'
     await flushPromises()
-    expect(wrapper.find('.raw-stack').exists()).toBe(false)
+    expect(wrapper.text().includes('没有可展示的异常链')).toBe(false)
     expect(wrapper.text()).toContain('首次成功结果已固定')
     expect(wrapper.find('.analysis-stub').exists()).toBe(true)
     wrapper.unmount()
@@ -297,7 +296,7 @@ describe('CrashEventDetailView', () => {
     const wrapper=mount(CrashEventDetailView,{global:{stubs:{AppLayout:{template:'<div><slot /></div>'},RouterLink:{template:'<a><slot /></a>'}}}})
     await flushPromises()
     expect(wrapper.text()).toContain('协议错误')
-    expect(wrapper.find('.raw-stack').exists()).toBe(false)
+    expect(wrapper.text().includes('没有可展示的异常链')).toBe(false)
     expect(wrapper.find('.analysis-stub').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -347,7 +346,7 @@ describe('CrashEventDetailView', () => {
       AppLayout: { template: '<div><slot /></div>' }, RouterLink: { template: '<a><slot /></a>' },
     } } })
     await flushPromises()
-    await wrapper.findAll('.segmented-control button')[2].trigger('click')
+    await wrapper.findAll('[aria-label="日志缓冲区"] button')[2].trigger('click')
     expect(wrapper.text()).toContain('synthetic-thread')
     expect(wrapper.text()).toContain('synthetic-events-log')
 

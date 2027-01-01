@@ -16,7 +16,7 @@ const link = { name: 'SymbolLink', props: ['to'], template: '<a><slot /></a>' }
 
 describe('NativeCrashPanel symbols', () => {
   /** 物理帧和内联链独立展示，只有函数名时不伪造行号。 */
-  it('shows per-frame sources and independent Java stack', () => {
+  it('shows per-frame sources and independent Java stack', async () => {
     const source = { type: 'NATIVE_SO' as const, symbolFileId: '11111111-1111-4111-8111-111111111111', revision: 2, sha256: 'a'.repeat(64) }
     const mapping = { type: 'MAPPING' as const, symbolFileId: '22222222-2222-4222-8222-222222222222', revision: 1, sha256: 'b'.repeat(64) }
     const current: NativeCurrent = { ...sample('aabb'), backtrace: { status: 'partial', reason: 'size_limit', truncated: true, frames: [
@@ -24,15 +24,11 @@ describe('NativeCrashPanel symbols', () => {
         processedAt: '2026-11-12T00:00:00Z', inline: [{ function: 'function', file: 'sample.c', line: null, column: null },
           { function: 'outer', file: 'outer.c', line: 42, column: 3 }] } },
       { index: 1, moduleId: 'module', relativePc: '0x0', resolution: { status: 'pending', reason: 'missing_so' } },
-    ] }, javaStack: { status: 'ok', truncated: false, symbolicationStatus: 'symbolicated', source: mapping, attemptedSource: mapping,
+    ] }, javaStack: { status: 'ok', truncated: false, symbolicationStatus: 'symbolicated', source: mapping, attemptedSource: mapping, rawFrames: [{ className: 'b', methodName: 'c' }],
       processedAt: '2026-11-12T00:00:00Z', stack: { format: 'retrace_text', content: 'at A.run(A.java:1)' } } }
     const wrapper = mount(NativeCrashPanel, { props: { crash: current, appId: 'app', appVersion: '2.0', canManage: true }, global: { stubs: { RouterLink: link } } })
-    expect(wrapper.text()).toContain('0xffffffffffffffff')
-    expect(wrapper.findAll('.frame-index').map(item => item.text())).toEqual(['1', '2'])
-    expect(wrapper.findAll('.frame-raw').map(item => item.text())).toEqual([
-      '#00 pc 0xffffffffffffffff libsample.so [arm64-v8a::aabb]',
-      '#01 pc 0x0 libsample.so [arm64-v8a::aabb]',
-    ])
+    expect(wrapper.get('.frame-raw').text()).toContain('#01 pc 0x0')
+    expect(wrapper.findAll('.native-stack .frame-index').map(item => item.text())).toEqual(['1', '2'])
     expect(wrapper.findAll('.frame-function').map(item => item.text())).toEqual(['function', 'outer'])
     expect(wrapper.findAll('.frame-file').map(item => item.text())).toEqual(['sample.c · 行号未知', 'outer.c:42:3'])
     expect(wrapper.text()).toContain('已还原的帧会保留首次成功结果')
@@ -52,6 +48,14 @@ describe('NativeCrashPanel symbols', () => {
     expect(wrapper.get('.native-module-build .truncated-id').text()).toBe('aabb')
     expect(wrapper.find('.native-module-build .copy-icon-button').exists()).toBe(true)
     expect(wrapper.text()).toContain('at A.run(A.java:1)')
+    await wrapper.findAll('.segmented-control button')[3].trigger('click')
+    expect(wrapper.text()).toContain('b.c(')
+    await wrapper.findAll('.segmented-control button')[1].trigger('click')
+    expect(wrapper.find('.frame-function').exists()).toBe(false)
+    expect(wrapper.findAll('.frame-raw').map(item => item.text())).toEqual([
+      '#00 pc 0xffffffffffffffff libsample.so [arm64-v8a::aabb]',
+      '#01 pc 0x0 libsample.so [arm64-v8a::aabb]',
+    ])
   })
   /** 现场地址、脱敏路径和函数偏移原样显示，缺少 Build ID 不补猜。 */
   it('keeps the captured native stack line and unknown identity', () => {

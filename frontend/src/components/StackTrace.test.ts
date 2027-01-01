@@ -30,3 +30,13 @@ describe('StackTrace', () => {
     expect(wrapper.text()).toContain('APP')
   })
 })
+
+it('优先还原，历史副本缺失时解释禁用原因', async () => {
+  // 模拟已还原旧事件。
+  const viewer = mount(StackTrace, { props: { restored: 'at app.Main.run()', packageName: 'app' } })
+  expect(viewer.get('.frame-app').text()).toBe('APP')
+  expect(viewer.get('button[disabled]').attributes('title')).toContain('未保留')
+  await viewer.setProps({ crash: { kind: 'jvm', fatal: true, throwableChain: [{ type: 'Example', message: null, frames: [] }] } })
+  await viewer.findAll('.segmented-control button')[1].trigger('click')
+  expect(viewer.text()).toContain('Example')
+})

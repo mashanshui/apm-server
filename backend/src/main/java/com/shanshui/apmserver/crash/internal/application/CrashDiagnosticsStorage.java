@@ -4,6 +4,7 @@ import com.shanshui.apmserver.crash.api.CrashDiagnostics;
 import com.shanshui.apmserver.crash.api.CrashIngestCommand;
 import com.shanshui.apmserver.crash.api.CrashThreadStack;
 import com.shanshui.apmserver.crash.api.NativeAuxiliaryStacks;
+import com.shanshui.apmserver.crash.internal.domain.RawStacks;
 import tools.jackson.databind.ObjectMapper;
 
 import java.security.MessageDigest;
@@ -27,12 +28,18 @@ final class CrashDiagnosticsStorage {
         CrashDiagnostics value = event.crash().diagnostics();
         String diagnostics = "";
         String stacks = "";
+        // 与摘要独立编码，避免改变既有幂等身份。
+        String rawThreads = "";
         if (value != null) {
             var threads = value.otherThreads();
             CrashDiagnostics.OtherThreads metadata = null;
             List<CrashThreadStack> threadStacks = List.of();
             if (threads != null) {
                 // 事实只保留线程身份，原始帧只存在于当前状态。
+                if (!threads.threads().isEmpty()) {
+                    rawThreads = mapper.writeValueAsString(threads.threads().stream()
+                            .map(thread -> new RawStacks.ThreadFrames(thread.javaId(), thread.frames())).toList());
+                }
                 var threadMetadata = threads.threads().stream().map(thread -> new CrashDiagnostics.OtherThread(
                         thread.javaId(), thread.name(), thread.state(), thread.priority(), thread.daemon(),
                         thread.mainThread(), thread.truncated(), null, thread.systemTid(), thread.relationToCrash())).toList();
@@ -85,7 +92,7 @@ final class CrashDiagnosticsStorage {
         frozen.put("measurements", sorted(event.measurements()));
         frozen.put("attributes", sorted(event.attributes()));
         frozen.put("crash", event.crash());
-        return new Encoded(diagnostics, stacks, sha256(mapper.writeValueAsBytes(frozen)));
+        return new Encoded(diagnostics, stacks, rawThreads, sha256(mapper.writeValueAsBytes(frozen)));
     }
 
     /** 对可选属性按键排序，避免 Map 迭代顺序影响重试摘要。 */
@@ -110,9 +117,10 @@ final class CrashDiagnosticsStorage {
         catch (NoSuchAlgorithmException ex) { throw new IllegalStateException("JVM 必须支持 SHA-256", ex); }
     }
 
-    /** 三份确定的持久化材料。 */
+    /** 接收时确定的持久化材料。 */
     record Encoded(
             /** 不含辅助帧的上下文 JSON。 */ String diagnosticsPayload,
             /** 其他线程当前栈 JSON。 */ String threadStacksPayload,
+            /** 其他线程原始栈。 */ String rawThreads,
             /** 脱敏核心与现场的稳定摘要。 */ String captureSha256) { }
 }

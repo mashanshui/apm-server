@@ -181,6 +181,7 @@ export interface NativeCurrentBacktrace extends DiagnosticPartition { /** 原物
 export interface NativeCurrentJava extends DiagnosticPartition {
   /** 处理状态。 */ symbolicationStatus: 'pending' | 'failed' | 'symbolicated' | 'not_applicable'
   /** 安全原因。 */ symbolicationReason?: string | null
+  /** 关联 Java 原始帧。 */ rawFrames?: StackFrame[] | null
   /** 唯一当前栈。 */ stack: { format: 'raw_frames'; content: StackFrame[] } | { format: 'retrace_text'; content: string }
   /** 首次成功来源。 */ source?: NativeSource | null
   /** 最近尝试来源。 */ attemptedSource?: NativeSource | null
@@ -231,8 +232,8 @@ export interface CrashEventDetailResponse {
   fingerprintVersion: string
   symbolicationStatus: SymbolicationStatus
   groupingKind: GroupingKind
-  /** 唯一堆栈，成功时只返回完整还原文本。 */
-  stack: CrashStack
+  /** 事实层原始异常链。 */ rawStack?: CrashPayload | null
+  /** 当前状态栈，JVM 还原成功时为完整文本。 */ stack: CrashStack
   crashKind: string
   fatal: boolean
   symbolFileSha256: string | null

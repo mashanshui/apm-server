@@ -69,5 +69,7 @@ public record CrashDiagnosticsResponse(
             /** 最近实际尝试的 mapping 来源。 */
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) NativeStack.Source attemptedSource,
             /** 临时失败的下次重试时间。 */
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Instant retryAt) { }
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Instant retryAt,
+            /** 仅详情返回事实中的非空原始帧。 */
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<com.shanshui.apmserver.telemetry.api.StackFrame> rawFrames) { }
 }

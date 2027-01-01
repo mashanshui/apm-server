@@ -46,7 +46,7 @@ public class ClickHouseCrashStateStore implements CrashStatePort {
     /** 新链路启动时校验所需结构；缺表/缺列必须拒绝启动，禁止回退旧结构。 */
     @jakarta.annotation.PostConstruct
     public void requireCurrentSchema() {
-        query("SELECT app_id,event_id,build_id,event_time,received_time,event_type,crash_kind,crash_fatal,diagnostics_payload,capture_sha256 FROM apm_crash_fact LIMIT 0 FORMAT JSONEachRow");
+        query("SELECT app_id,event_id,build_id,event_time,received_time,event_type,crash_kind,crash_fatal,diagnostics_payload,raw_stack_payload,raw_thread_stacks_payload,capture_sha256 FROM apm_crash_fact LIMIT 0 FORMAT JSONEachRow");
         query("SELECT state_version,symbolication_status,symbolication_reason,stack_format,stack_payload,exception_type,fingerprint,fingerprint_version,grouping_kind,symbol_id,symbol_revision,symbol_sha256,processed_at,retry_at,thread_stacks_payload,capture_sha256,native_work_remaining FROM apm_crash_state LIMIT 0 FORMAT JSONEachRow");
         // 新代码需要原始和结构化 Native 状态约束，不能连接尚未迁移的表。
         var definitions = query("SELECT create_table_query FROM system.tables WHERE database=currentDatabase() AND name='apm_crash_state' LIMIT 1 FORMAT JSONEachRow");
@@ -134,6 +134,8 @@ public class ClickHouseCrashStateStore implements CrashStatePort {
         row.put("network_type", empty(metadata.networkType()));
         row.put("crash_kind", empty(fact.crashKind()));
         row.put("crash_fatal", fact.fatal() ? 1 : 0);
+        row.put("raw_stack_payload", legacy ? "" : fact.rawStacks().main());
+        row.put("raw_thread_stacks_payload", legacy ? "" : fact.rawStacks().threads());
         row.put("diagnostics_payload", legacy ? "" : fact.diagnosticsPayload());
         row.put("capture_sha256", legacy ? "" : fact.captureSha256());
         client.execute("INSERT INTO apm_crash_fact FORMAT JSONEachRow", mapper.writeValueAsString(row));

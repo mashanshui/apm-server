@@ -118,6 +118,11 @@ describe('crashApi', () => {
         device: { status: 'ok', truncated: false, apiLevel: 29, abis: [] },
       },
     }
+    expect(requireCurrentCrash({ ...detail, rawStack: detail.stack.content } as never).rawStack).toEqual(detail.stack.content)
+    expect(() => requireCurrentCrash({ ...detail, rawStack: { ...detail.stack.content, throwableChain: [null] } } as never)).toThrow('协议错误')
+    expect(() => requireCurrentCrash({ ...detail, diagnostics: { ...detail.diagnostics, otherThreads: {
+      ...detail.diagnostics.otherThreads, threads: [{ ...detail.diagnostics.otherThreads.threads[1], rawFrames: [null] }],
+    } } } as never)).toThrow('协议错误')
     expect(requireCurrentCrash(detail as never).diagnostics?.memory?.javaHeapUsedBytes).toBe(0)
     expect(requireCurrentCrash({ ...detail, diagnostics: null } as never).diagnostics).toBeNull()
     expect(() => requireCurrentCrash({ ...detail, diagnostics: { ...detail.diagnostics, memory: { status: 'unknown', truncated: false } } } as never)).toThrow('协议错误')

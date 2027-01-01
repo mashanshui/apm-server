@@ -12,7 +12,7 @@ describe('ANR 堆栈视图', () => {
     const wrapper = mount(AnrStackPanel, { props: { title: '主线程', raw: 'raw', eventId: 'event', view: { status, reason: 'mapping_missing' } } })
     expect(wrapper.text()).toContain(label)
     expect(wrapper.text()).toContain('raw')
-    expect(wrapper.findAll('button')[1].attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('button')[0].attributes('disabled')).toBeDefined()
   })
 
   it('独立切换部分结果并保留采集失败原因，不展示内部符号表 ID 和 SHA-256', async () => {
@@ -25,9 +25,8 @@ describe('ANR 堆栈视图', () => {
     expect(wrapper.text()).not.toContain('mapping-secret-1')
     expect(wrapper.text()).not.toContain('SHA-256')
     expect(wrapper.text()).not.toContain('a'.repeat(64))
-    await wrapper.findAll('button')[1].trigger('click')
     expect(wrapper.text()).toContain('restored')
-    await wrapper.findAll('button')[0].trigger('click')
+    await wrapper.findAll('button')[1].trigger('click')
     expect(wrapper.text()).toContain('original')
   })
 })

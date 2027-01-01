@@ -86,7 +86,7 @@ class AnrSymbolicationIntegrationTests extends AppIngestApiTestSupport {
         properties.setDatabase("default");
         client = new ClickHouseHttpClient(properties);
         for (String name : List.of("008_background_crash_symbolication.sql", "010_crash_diagnostics.sql",
-                "011_native_crash_state.sql", "012_native_symbolication_state.sql", "013_anr_events.sql",
+                "011_native_crash_state.sql", "012_native_symbolication_state.sql", "022_crash_raw_stacks.sql", "013_anr_events.sql",
                 "014_anr_symbolication_state.sql", "017_anr_groups.sql")) {
             String ddl;
             try (var stream = AnrSymbolicationIntegrationTests.class.getResourceAsStream("/db/clickhouse/" + name)) {

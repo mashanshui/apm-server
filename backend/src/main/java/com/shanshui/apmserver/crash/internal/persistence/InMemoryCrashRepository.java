@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.crash.internal.persistence;
 
+import com.shanshui.apmserver.crash.internal.domain.RawStacks;
 import com.shanshui.apmserver.crash.internal.domain.CrashStoredSignal;
 import com.shanshui.apmserver.crash.internal.port.CrashQueryPort;
 import com.shanshui.apmserver.crash.internal.port.CrashWritePort;
@@ -50,7 +51,8 @@ public class InMemoryCrashRepository implements CrashWritePort, CrashQueryPort {
             var crash = event instanceof com.shanshui.apmserver.crash.internal.domain.CrashEvent item ? item : null;
             if (store.accept(new com.shanshui.apmserver.crash.internal.domain.CrashFact(event.metadata(),
                     event.crashKind(), Boolean.TRUE.equals(event.crashFatal()), crash == null ? "" : crash.diagnosticsPayload(),
-                    crash == null ? "" : crash.state().captureSha256()), crash == null ? null : crash.state())) {
+                    crash == null ? "" : crash.state().captureSha256(),
+                    crash == null ? RawStacks.EMPTY : crash.rawStacks()), crash == null ? null : crash.state())) {
                 accepted++;
             } else {
                 duplicate++;
@@ -79,7 +81,13 @@ public class InMemoryCrashRepository implements CrashWritePort, CrashQueryPort {
     @Override
     public Optional<CrashStoredSignal> findByEventId(UUID appId, String eventId) {
         ensureAvailable();
-        return findAll(appId).stream().filter(event -> event.eventId().equals(eventId)).findFirst();
+        return store.fact(appId, eventId).flatMap(fact -> {
+            if ("app_start".equals(fact.metadata().eventType())) {
+                return Optional.of(new com.shanshui.apmserver.crash.internal.domain.AppStartEvent(fact.metadata()));
+            }
+            return store.current(appId, eventId).map(state -> new com.shanshui.apmserver.crash.internal.domain.CrashEvent(
+                    fact.metadata(), fact.crashKind(), fact.fatal(), state, fact.diagnosticsPayload(), fact.rawStacks()));
+        });
     }
 
     public void setAvailable(boolean available) {

@@ -215,4 +215,9 @@ public class InMemoryCrashStateStore implements CrashStatePort {
 
     /** 测试与固定数据集显式清理当前内存数据，不访问旧表。 */
     public synchronized void clear() { facts.clear(); states.clear(); }
+
+    /** 单事件详情按应用和事件身份精确获取事实。 */
+    synchronized Optional<CrashFact> fact(UUID appId, String eventId) {
+        return Optional.ofNullable(facts.get(key(appId, eventId)));
+    }
 }

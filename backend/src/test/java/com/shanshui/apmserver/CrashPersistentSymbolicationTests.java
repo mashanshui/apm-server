@@ -52,6 +52,17 @@ class CrashPersistentSymbolicationTests {
         var first = queries.event(app, "event");
         var second = queries.event(app, "event");
         assertEquals(first, second);
+        assertEquals(pending.stack().content(), first.rawStack());
+        // 用无原始列的旧事实重读同一已还原结果。
+        var legacy = new InMemoryCrashStateStore(properties, mapper);
+        legacy.accept(new com.shanshui.apmserver.crash.internal.domain.CrashFact(states.facts(app).getFirst().metadata(),
+                "jvm", true, "", initial.captureSha256()), initial);
+        legacy.publish(success);
+        var historical = new CrashQueryService(new InMemoryCrashRepository(properties, legacy),
+                CrashTestSupport.queryProperties(), properties, new MicrometerTelemetryMetrics(new SimpleMeterRegistry()))
+                .event(app, "event");
+        assertEquals(first.stack(), historical.stack());
+        assertFalse(mapper.valueToTree(historical).has("rawStack"));
         assertEquals(first, queries.analysisSnapshot(app, "event").detail());
         assertEquals(success.stackPayload(), first.stack().content());
         assertEquals("retrace_text", first.stack().format());

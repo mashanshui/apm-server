@@ -164,7 +164,17 @@ public record NativeStack(
             /** 成功 mapping 来源。 */ Source source,
             /** 尝试的 mapping 来源。 */ Source attemptedSource,
             /** 成功或尝试时间。 */ Instant processedAt,
-            /** 临时故障重试时间。 */ Instant retryAt) {
+            /** 临时故障重试时间。 */ Instant retryAt,
+            /** 仅详情返回事实中的非空原始帧。 */
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<com.shanshui.apmserver.telemetry.api.StackFrame> rawFrames) {
+        /** 后台发布仅写当前状态，不向状态表追加事实副本。 */
+        public JavaStack(String status, String reason, Boolean truncated, Long capturedAt, String symbolicationStatus,
+                         String symbolicationReason, CrashThreadStack.Stack stack, Source source, Source attemptedSource,
+                         Instant processedAt, Instant retryAt) {
+            this(status, reason, truncated, capturedAt, symbolicationStatus, symbolicationReason, stack, source,
+                    attemptedSource, processedAt, retryAt, null);
+        }
+
         /** 验证 Java 栈状态和来源一致性。 */
         public JavaStack {
             if (symbolicationStatus == null || !Set.of("pending", "failed", "symbolicated", "not_applicable").contains(symbolicationStatus)

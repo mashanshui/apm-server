@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import AppButton from './common/AppButton.vue'
 import { computed, ref } from 'vue'
-import CopyableValue from './CopyableValue.vue'
 import type { JankCallTreeNode } from '../types/jank'
 import {
   buildFlameLayout,
@@ -19,8 +18,6 @@ const zoom = ref<FlameRect[][]>([])
 const focus = computed(() => zoom.value.at(-1) ?? [])
 /** 关键词。 */
 const search = ref('')
-/** 剪贴板反馈。 */
-const feedback = ref('')
 /** 原始树按缩放根重新布局。 */
 const rectangles = computed(() => buildFlameLayout(focus.value.length ? [focus.value.at(-1)!.node] : props.nodes))
 /** 路径定位。 */
@@ -83,7 +80,7 @@ function formatFlameLabel(label: string, width: number): string {
     >
       复位
     </AppButton>
-    <p>{{ feedback }} {{ focus.map((r) => r.label).join(' → ') }}</p>
+    <p>{{ focus.map((r) => r.label).join(' → ') }}</p>
     <div class="flame-scroll" tabindex="0">
       <svg class="flame-svg" :viewBox="`0 0 1000 ${height}`" role="img" aria-label="采样估算火焰图">
         <g
@@ -118,17 +115,6 @@ function formatFlameLabel(label: string, width: number): string {
     </div>
     <div v-if="selected" class="flame-selection">
       <strong>{{ selectedPath }}</strong>
-      <CopyableValue
-        button-only
-        show-label
-        variant="link"
-        label="路径"
-        button-text="复制路径"
-        :value="selectedPath"
-        :show-fallback="false"
-        @copied="feedback = '已复制'"
-        @failed="feedback = '复制失败，请手动复制'"
-      />
       <button class="link-button" @click="emit('locate', selected.node.stackIds ?? [])">定位</button
       ><span>采样估算 {{ formatNanoseconds(selected.estimatedDurationNs) }}</span
       ><span>未归属采样估算 {{ formatNanoseconds(selected.estimatedUnattributedDurationNs) }}</span>

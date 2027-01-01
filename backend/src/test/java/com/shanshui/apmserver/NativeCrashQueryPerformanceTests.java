@@ -40,7 +40,7 @@ class NativeCrashQueryPerformanceTests {
         properties.setUrl("http://" + DATABASE.getHost() + ":" + DATABASE.getMappedPort(8123));
         properties.setDatabase("default"); properties.setUsername("test"); properties.setPassword("test-only");
         var client = new RecordingClient(properties);
-        for (String name : List.of("008_background_crash_symbolication.sql", "010_crash_diagnostics.sql", "011_native_crash_state.sql", "012_native_symbolication_state.sql")) {
+        for (String name : List.of("008_background_crash_symbolication.sql", "010_crash_diagnostics.sql", "011_native_crash_state.sql", "012_native_symbolication_state.sql", "022_crash_raw_stacks.sql")) {
             String ddl = new String(getClass().getResourceAsStream("/db/clickhouse/" + name).readAllBytes(), StandardCharsets.UTF_8);
             for (String statement : ddl.split(";")) if (!statement.isBlank()) client.execute(statement);
         }

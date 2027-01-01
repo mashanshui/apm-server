@@ -80,7 +80,7 @@ class VersionedSymbolsHttpTests {
         properties.setUrl("http://" + CLICKHOUSE.getHost() + ":" + CLICKHOUSE.getMappedPort(8123));
         properties.setUsername("test"); properties.setPassword("test-only"); properties.setDatabase("default");
         var client = new ClickHouseHttpClient(properties);
-        for (String name : List.of("008_background_crash_symbolication.sql", "006_memory_leak_reports.sql", "010_crash_diagnostics.sql", "011_native_crash_state.sql", "012_native_symbolication_state.sql", "015_user_analysis.sql")) {
+        for (String name : List.of("008_background_crash_symbolication.sql", "006_memory_leak_reports.sql", "010_crash_diagnostics.sql", "011_native_crash_state.sql", "012_native_symbolication_state.sql", "022_crash_raw_stacks.sql", "015_user_analysis.sql")) {
             String ddl = Files.readString(Path.of("src/main/resources/db/clickhouse", name));
             for (String statement : ddl.split(";")) if (!statement.isBlank()) client.execute(statement);
         }
@@ -409,6 +409,8 @@ class VersionedSymbolsHttpTests {
         for (int round = 0; round < 4; round++) nativeBackground.runOnce();
         var withJava = detail(app, "native-joint-so-first");
         assertEquals("symbolicated", withJava.path("stack").path("content").path("javaStack").path("symbolicationStatus").asText(), withJava.toString());
+        assertEquals(withMain.at("/stack/content/javaStack/stack/content"), withJava.at("/stack/content/javaStack/rawFrames"));
+        assertTrue(withJava.at("/diagnostics/otherThreads/threads/0/rawFrames").size() > 0);
         assertTrue(withJava.path("stack").path("content").path("javaStack").path("stack").path("content").asText().contains("com.example.Original.original"));
         assertEquals("symbolicated", withJava.path("diagnostics").path("otherThreads").path("threads").get(0).path("symbolicationStatus").asText());
         assertEquals("pending", withJava.path("diagnostics").path("nativeThreads").path("threads").get(0).path("backtrace").path("frames").get(0).path("resolution").path("status").asText());

@@ -1,5 +1,6 @@
 package com.shanshui.apmserver.crash.internal.application;
 
+import com.shanshui.apmserver.crash.internal.domain.RawStacks;
 import com.shanshui.apmserver.crash.api.CrashEventProcessing;
 import com.shanshui.apmserver.crash.api.CrashIngestCommand;
 import com.shanshui.apmserver.crash.api.CrashPayload;
@@ -68,16 +69,24 @@ public class CrashEventProcessor implements CrashEventProcessing {
                 sanitized.channel(), sanitized.osVersion(), sanitized.deviceModel(), sanitized.networkType(),
                 sanitized.measurements() == null ? Map.of() : sanitized.measurements(),
                 sanitized.attributes() == null ? Map.of() : sanitized.attributes());
+        // JVM 复用同一份脱敏 JSON，Native 只保留可靠关联的非空 Java 栈。
+        String initial = crash == null ? "" : nativeCrash ? mapper.writeValueAsString(crash.nativeCrash())
+                : mapper.writeValueAsString(new CrashPayload(crash.kind(), crash.fatal(), crash.throwableChain()));
+        // 原始物理回溯由当前状态保留。
+        var javaStack = nativeCrash ? crash.nativeCrash().javaStack() : null;
+        // 主栈事实不参与后续状态发布。
+        String original = !nativeCrash ? initial : javaStack == null || javaStack.frames() == null || javaStack.frames().isEmpty()
+                ? "" : mapper.writeValueAsString(javaStack.frames());
         CrashStoredSignal stored = crash == null
                 ? new AppStartEvent(metadata)
                 : new CrashEvent(metadata, crash.kind(), Boolean.TRUE.equals(crash.fatal()),
                 new com.shanshui.apmserver.crash.internal.domain.CrashState(appId, metadata.eventId(), metadata.buildId(), metadata.occurredAt(),
                         0, "pending", nativeCrash ? "native_symbolication_deferred" : "awaiting_processing",
                         nativeCrash ? "raw_native" : "raw_chain",
-                        nativeCrash ? mapper.writeValueAsString(crash.nativeCrash())
-                                : mapper.writeValueAsString(new CrashPayload(crash.kind(), crash.fatal(), crash.throwableChain())), exceptionType,
+                        initial, exceptionType,
                         fingerprint, nativeCrash ? "native-tmp-v1" : "tmp-v1", "temporary", null, null, null, null, null,
-                        diagnostics.captureSha256(), diagnostics.threadStacksPayload()), diagnostics.diagnosticsPayload());
+                        diagnostics.captureSha256(), diagnostics.threadStacksPayload()), diagnostics.diagnosticsPayload(),
+                new RawStacks(original, diagnostics.rawThreads()));
         var appendResult = repository.append(appId, java.util.List.of(stored));
         if (crash != null) log.info("Crash 接收已确认：accepted={} duplicate={} diagnostics={}",
                 appendResult.accepted(), appendResult.duplicate(), crash.diagnostics() != null);

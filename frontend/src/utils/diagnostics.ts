@@ -1,4 +1,3 @@
-import type { StackFrame } from '../types/crash'
 import type { DiagnosticPartition } from '../types/crashDiagnostics'
 import { formatDateTime } from './format'
 
@@ -42,11 +41,4 @@ export function timestamp(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : formatDateTime(date.toISOString())
-}
-
-/** 将 Java 帧格式化为文本，不生成缺失的调用帧。 */
-export function frameText(frame: StackFrame): string {
-  const file = frame.fileName ?? '未知文件'
-  const line = frame.lineNumber !== null && frame.lineNumber !== undefined && frame.lineNumber >= 0 ? String(frame.lineNumber) : '未知行号'
-  return `${frame.className}.${frame.methodName}（${file}:${line}）`
 }
