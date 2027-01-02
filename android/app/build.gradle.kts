@@ -222,9 +222,8 @@ android {
 
 performanceSymbolUpload {
     appKey.set(performanceAppKey)
-    if (performanceBaseUrl.isNotBlank()) {
-        baseUrl.set(performanceBaseUrl)
-    }
+    // Gradle 在宿主机运行，默认直连本机 Nginx，模拟器仍使用 SDK 默认地址。
+    baseUrl.set(performanceBaseUrl.ifBlank { "http://127.0.0.1:8080" })
 }
 
 androidComponents {
