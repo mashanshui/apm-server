@@ -473,24 +473,40 @@ describe('CrashEventDetailView', () => {
     wrapper.unmount()
   })
 
-  /** Native 致命事件提供AI分析分区，诊断分区仍可按按钮查看。 */
-  it('shows the analysis tab for fatal native events', async () => {
+  /** Native 致命事件提供 Tombstone 与 AI分析分区，诊断分区仍可按按钮查看。 */
+  it('shows the tombstone and analysis tabs for fatal native events', async () => {
     mockedCrashApi.event.mockResolvedValue(eventResponse({
       crashKind: 'native', symbolicationStatus: 'pending', groupingKind: 'temporary',
-      stack: { format: 'native_stack', content: { abi: 'arm64-v8a', systemTid: 7,
-        signal: { number: 11, name: 'SIGSEGV', code: 1 },
-        registers: { status: 'ok', truncated: false, values: {} }, modules: [],
-        backtrace: { status: 'ok', truncated: false, frames: [] } } },
+      diagnostics: {
+        device: { status: 'ok', truncated: false, abis: ['arm64-v8a'], buildFingerprint: 'TEST/DEVICE/16:user/release-keys' },
+        process: { status: 'ok', truncated: false, pid: 4321, name: 'com.example.app' },
+      },
+      stack: { format: 'native_stack', content: { abi: 'arm64-v8a', systemTid: 7, threadName: 'RenderThread',
+        signal: { number: 11, name: 'SIGSEGV', code: 1, faultAddress: '0x0' },
+        registers: { status: 'ok', truncated: false, values: { x0: '0x1', lr: '0x2', pc: '0x3' } },
+        modules: [{ id: 'm1', name: 'libdemo.so', abi: 'arm64-v8a', elfBuildId: 'aabbccdd' }],
+        backtrace: { status: 'ok', truncated: false, frames: [{ index: 0, moduleId: 'm1', relativePc: '0x10', resolution: { status: 'pending', reason: 'missing_so' } }] } } },
     }))
     const wrapper = mount(CrashEventDetailView, { global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' },
       RouterLink: { template: '<a><slot /></a>' },
     } } })
     await flushPromises()
-    expect(wrapper.findAll('.detail-tabs button').map(tab => tab.text())).toContain('AI分析')
+    const tabLabels = wrapper.findAll('.detail-tabs button').map(tab => tab.text())
+    expect(tabLabels).toContain('Tombstone')
+    expect(tabLabels).toContain('AI分析')
     await wrapper.findAll('.detail-tabs button')[1].trigger('click')
     expect((wrapper.find('[aria-label="线程快照"]').element as HTMLElement).style.display).toBe('')
     expect((wrapper.find('.detail-tab-panel').element as HTMLElement).style.display).toBe('none')
+
+    await wrapper.get('#crash-detail-tab-tombstone').trigger('click')
+    const tombstonePanel = wrapper.get('#crash-detail-panel-tombstone')
+    expect((tombstonePanel.element as HTMLElement).style.display).toBe('')
+    expect(tombstonePanel.text()).toContain('Build fingerprint: TEST/DEVICE/16:user/release-keys')
+    expect(tombstonePanel.text()).toContain('pid: 4321, tid: 7, name: RenderThread')
+    expect(tombstonePanel.text()).toContain('r0: 0x0000000000000001')
+    expect(tombstonePanel.text()).toContain('r30: 0x0000000000000002')
+    expect(tombstonePanel.text()).toContain('复制 Tombstone')
     wrapper.unmount()
   })
 

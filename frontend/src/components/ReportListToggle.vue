@@ -29,8 +29,7 @@ defineEmits<{ toggle: [] }>()
 <style scoped>
 .report-toggle {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  top: clamp(180px, 28vh, 260px);
   left: 0;
   display: grid;
   place-items: center start;

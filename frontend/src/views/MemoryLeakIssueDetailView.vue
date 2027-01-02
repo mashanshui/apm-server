@@ -415,5 +415,4 @@ onBeforeUnmount(clearAll)
 .samples .report-row[aria-pressed=true] { border-color:var(--primary); background:var(--primary-soft); color:var(--primary-dark); }
 .sample-title,.pagination-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-8); font-size:var(--font-size-13); }
 .evidence { position:relative; padding:var(--space-20) var(--space-18) var(--space-20) var(--space-32); min-width:0; overflow-wrap:anywhere; }
-.evidence :deep(.report-toggle) { top:36px; }
 </style>

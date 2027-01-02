@@ -107,4 +107,36 @@ describe('NativeCrashPanel symbols', () => {
     const wrapper = mount(NativeCrashPanel, { props: { crash: sample('aabb'), appId: 'app', appVersion: '2.0', canManage: false }, global: { stubs: { RouterLink: link } } })
     expect(wrapper.findComponent({ name: 'SymbolLink' }).exists()).toBe(false)
   })
+
+  /** 崩溃堆栈面板不重复展示信号与寄存器，模块区默认折叠为一行摘要并按优先级排序。 */
+  it('omits signal and registers in stack tab and collapses modules by default', () => {
+    const current: NativeCurrent = {
+      ...sample('aabb'),
+      threadName: 'main',
+      mainThread: true,
+      signal: { number: 11, name: 'SIGSEGV', code: 1, faultAddress: '0x0' },
+      registers: { status: 'ok', truncated: false, values: { lr: '0x712b', x0: '0x1', x10: '0x2', x2: '0x3', pc: '0x99' } },
+      modules: [
+        { id: 'm-sys', name: 'libc.so', abi: 'arm64-v8a', elfBuildId: '1111' },
+        { id: 'm-app', name: 'libdemo.so', abi: 'arm64-v8a', elfBuildId: '2222' },
+      ],
+      backtrace: {
+        status: 'ok',
+        truncated: false,
+        frames: [
+          { index: 0, moduleId: 'm-app', relativePc: '0x10', resolution: { status: 'pending', reason: 'missing_so' } },
+        ],
+      },
+    }
+    const wrapper = mount(NativeCrashPanel, { props: { crash: current, appId: 'app', appVersion: '2.0', canManage: true }, global: { stubs: { RouterLink: link } } })
+    expect(wrapper.find('.native-tombstone-block').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('信号与寄存器')
+    expect(wrapper.text()).not.toContain('r0: 0x')
+
+    const disclosure = wrapper.get('.native-modules-disclosure')
+    expect(disclosure.attributes('open')).toBeUndefined()
+    expect(wrapper.get('.native-modules-summary').text()).toContain('共 2 个')
+    expect(wrapper.get('.native-modules-summary').text()).toContain('1 个待上传 SO')
+    expect(wrapper.findAll('.native-module-name').map(item => item.text())).toEqual(['libdemo.so', 'libc.so'])
+  })
 })

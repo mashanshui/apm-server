@@ -25,6 +25,7 @@ import AppLayout from '../components/AppLayout.vue'
 import EventIdentityFields from '../components/EventIdentityFields.vue'
 import StackTrace from '../components/StackTrace.vue'
 import NativeCrashPanel from '../components/NativeCrashPanel.vue'
+import NativeTombstonePanel from '../components/NativeTombstonePanel.vue'
 import StatusMessage from '../components/StatusMessage.vue'
 import { crashApi, errorMessage, isAbortError } from '../api/crashApi'
 import type { CrashFilterForm, CrashEventDetailResponse } from '../types/crash'
@@ -129,7 +130,7 @@ function symbolicationReason(reason: string | null): string {
 
 /** 当前选中的详情分区；事件切换后回到堆栈。 */
 const activeTab = ref('stack')
-/** 详情分区按钮列表；AI分析仅 JVM 或 Native 致命崩溃提供。 */
+/** 详情分区按钮列表；Native 崩溃增加 Tombstone，AI分析仅 JVM 或 Native 致命崩溃提供。 */
 const detailTabs = computed(() => {
   /** 基础分区。 */
   const tabs = [
@@ -140,6 +141,7 @@ const detailTabs = computed(() => {
     { key: 'openFiles', label: 'FD 信息' },
     { key: 'process', label: '进程信息' },
   ]
+  if (event.value?.stack.format === 'native_stack') tabs.push({ key: 'tombstone', label: 'Tombstone' })
   if (event.value?.fatal === true && ['jvm', 'native'].includes(event.value.crashKind)) tabs.push({ key: 'analysis', label: 'AI分析' })
   return tabs
 })
@@ -253,12 +255,14 @@ onBeforeUnmount(() => {
         <summary>筛选上报（本地，结束不含）　{{ formatDateTime(filters.from) }} — {{ formatDateTime(filters.to) }}</summary>
         <FilterBar :model-value="filters" fixed-issue hide-interval @submit="applyFilters" />
       </details>
-      <section class="panel crash-workspace" :class="{ split: expanded && fingerprint }">
-        <div v-if="fingerprint" v-show="expanded" class="crash-rail">
-          <CrashReports :key="scopeKey" :app-id="appId"
-            :fingerprint="fingerprint" :filters="filters" :selected="eventId" @select="selectEvent" />
+      <section class="panel crash-workspace" :class="{ 'has-rail': Boolean(fingerprint), split: expanded && fingerprint }">
+        <div v-if="fingerprint" class="crash-rail">
+          <div v-show="expanded" class="crash-rail-body">
+            <CrashReports :key="scopeKey" :app-id="appId"
+              :fingerprint="fingerprint" :filters="filters" :selected="eventId" @select="selectEvent" />
+          </div>
+          <ReportListToggle class="crash-rail-toggle" controls="crash-reports" :expanded="expanded" @toggle="expanded = !expanded" />
         </div>
-        <ReportListToggle v-if="fingerprint" controls="crash-reports" :expanded="expanded" @toggle="expanded = !expanded" />
         <article ref="pane" class="crash-pane">
           <div v-if="event && event.fingerprint !== fingerprint" class="notice">
             指定事件已重新归组，右侧仍展示该事件。
@@ -338,6 +342,7 @@ onBeforeUnmount(() => {
             <DiagnosticMemory v-show="activeTab === 'memory'" id="crash-detail-panel-memory" role="tabpanel" aria-labelledby="crash-detail-tab-memory" tabindex="0" :memory="event.diagnostics?.memory ?? null" />
             <DiagnosticOpenFiles v-show="activeTab === 'openFiles'" id="crash-detail-panel-openFiles" role="tabpanel" aria-labelledby="crash-detail-tab-openFiles" tabindex="0" :open-files="event.diagnostics?.openFiles ?? null" />
             <DiagnosticProcess v-show="activeTab === 'process'" id="crash-detail-panel-process" role="tabpanel" aria-labelledby="crash-detail-tab-process" tabindex="0" :process="event.diagnostics?.process ?? null" :device="event.diagnostics?.device ?? null" />
+            <NativeTombstonePanel v-if="event.stack.format === 'native_stack'" v-show="activeTab === 'tombstone'" id="crash-detail-panel-tombstone" role="tabpanel" aria-labelledby="crash-detail-tab-tombstone" tabindex="0" :crash="event.stack.content" :event="event" />
             <EventAnalysisPanel event-type="crash" v-if="event.fatal === true && ['jvm', 'native'].includes(event.crashKind)" v-show="activeTab === 'analysis'" id="crash-detail-panel-analysis" role="tabpanel" aria-labelledby="crash-detail-tab-analysis" tabindex="0" :app-id="appId" :event-id="eventId" />
           </template>
           <StatusMessage v-else kind="empty" message="暂无选中的上报记录" />
@@ -362,22 +367,28 @@ onBeforeUnmount(() => {
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
+.crash-workspace.has-rail { grid-template-columns: 0 minmax(0, 1fr); }
 .crash-workspace.split { grid-template-columns: var(--reports-width) minmax(0, 1fr); }
 .crash-rail {
   position: sticky;
   top: 72px;
   height: max(360px, calc(100dvh - 104px));
+  min-width: 0;
+  z-index: 2;
+}
+.crash-rail-body {
+  height: 100%;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
 }
-.crash-rail > :deep(aside) {
+.crash-rail-body > :deep(aside) {
   height: 100%;
   min-height: 0;
   overflow-y: auto;
 }
-.split .report-toggle { left: var(--reports-width); }
+.crash-rail .crash-rail-toggle { left: 100%; }
 .crash-pane { min-width: 0; padding: var(--space-20) var(--space-20) var(--space-24) var(--space-28); overflow-wrap: break-word; }
 .crash-pane > .detail-card { padding: 0; border: 0; box-shadow: none; }
 .crash-pane h2 { border-left: 4px solid var(--primary); padding-left: var(--space-9); overflow-wrap: break-word; }
