@@ -8,7 +8,7 @@ import TruncatedId from '../components/TruncatedId.vue'
 import AppLayout from '../components/AppLayout.vue'
 import AppSelect from '../components/AppSelect.vue'
 import { ApiError, errorMessage, requestJson } from '../api/http'
-import { takeTarget } from '../api/userAnalysis'
+import { isAnrJankTarget, isMemoryTarget, takeTarget, type AnrJankTarget, type MemoryTarget } from '../api/userAnalysis'
 
 /** 筛选时间字段选项。 */
 const timeFieldOptions = [
@@ -94,7 +94,9 @@ const loading = ref(false)
 /** 提示文案。 */
 const notice = ref('')
 /** 组合入口仅在身份、类型和时间口径一致时展示解释。 */
-const context = ref<import('../api/userAnalysis').MemoryTarget>()
+const context = ref<MemoryTarget>()
+/** ANR 前序卡顿时间线入口上下文，用于控制缺省字段裁剪与 404 存储提示。 */
+const anrContext = ref<AnrJankTarget>()
 /** 完整读完才判断另一类是否缺失，草稿变动后不沿用结论。 */
 const conclusion = computed(() => {
   const target = context.value
@@ -173,7 +175,15 @@ async function load(more = false, mode = timeline.value, initializing = false) {
     const page = await requestJson<{ items: Item[], nextCursor: string | null }>(
       '/api/v1/apps/' + encodeURIComponent(appId.value) + '/user-analysis/query', {
         method: 'POST', signal: controller.signal,
-        body: JSON.stringify({ ...submitted, sessionId: context.value && !submitted.sessionId ? undefined : submitted.sessionId, from, to, view: timeline.value ? 'timeline' : 'list', cursor: cursor.value }),
+        body: JSON.stringify({
+          ...submitted,
+          sessionId: (context.value || anrContext.value) && !submitted.sessionId ? undefined : submitted.sessionId,
+          processId: anrContext.value && !submitted.processId ? undefined : submitted.processId,
+          from,
+          to,
+          view: timeline.value ? 'timeline' : 'list',
+          cursor: cursor.value,
+        }),
       })
     if (controller.signal.aborted) return
     rows.value.push(...page.items)
@@ -185,6 +195,7 @@ async function load(more = false, mode = timeline.value, initializing = false) {
         rows.value = []
         cursor.value = null
         context.value = undefined
+        anrContext.value = undefined
         form.value = defaults()
         submitted = { ...form.value }
         notice.value = '无权访问当前应用，请检查登录状态及应用权限。'
@@ -197,7 +208,9 @@ async function load(more = false, mode = timeline.value, initializing = false) {
         return
       }
       retry.value = !more
-      notice.value = context.value && error instanceof ApiError && error.status === 404 && error.code !== 'APP_NOT_FOUND' ? '当前存储模式不支持同进程时间线' : errorMessage(error)
+      notice.value = (context.value || anrContext.value) && error instanceof ApiError && error.status === 404 && error.code !== 'APP_NOT_FOUND'
+        ? (context.value ? '当前存储模式不支持同进程时间线' : '当前存储模式不支持前序卡顿时间线')
+        : errorMessage(error)
       if (more) notice.value += ' 续页失败，当前结果不完整。'
       console.warn('[用户分析] 查询失败')
     }
@@ -229,7 +242,8 @@ function reset(restore = false) {
   form.value = defaults()
   /** 同一应用的一次性预填。 */
   const target = takeTarget(appId.value)
-  context.value = target && 'deviceId' in target ? target : undefined
+  context.value = isMemoryTarget(target) ? target : undefined
+  anrContext.value = isAnrJankTarget(target) ? target : undefined
   /** 只恢复同应用的原始历史条目。 */
   const saved = history.state?.analysisQuery
   if (saved && (!restore || target || saved.appId !== appId.value)) clearSource()
@@ -251,13 +265,25 @@ function reset(restore = false) {
     console.debug('[用户分析] 已恢复详情来源筛选')
   }
   if (target) {
-    /** 发生时刻前后各一天。 */
-    const anchor = Date.parse(target.occurredAt)
-    if ('field' in target) form.value[target.field] = target.value
-    else Object.assign(form.value, { deviceId: target.deviceId, processId: target.processId,
-      types: ['memory_peak', 'memory_leak'] })
-    form.value.timeField = 'occurredAt'
-    Object.assign(form.value, windowInputs(Math.max(0, anchor - day), anchor + day))
+    if (isAnrJankTarget(target)) {
+      // ANR 前序卡顿入口自带精确发生时间窗口与当前身份范围，不附加启动 ID。
+      Object.assign(form.value, {
+        deviceId: target.deviceId,
+        processId: target.processId ?? '',
+        sessionId: '',
+        timeField: 'occurredAt',
+        types: ['anr', 'jank'],
+      }, windowInputs(Math.max(0, target.fromMs), target.toMs))
+      console.info('[用户分析] 已应用 ANR 前序卡顿时间线预填', { hasProcessId: Boolean(target.processId) })
+    } else {
+      /** 发生时刻前后各一天。 */
+      const anchor = Date.parse(target.occurredAt)
+      if ('field' in target) form.value[target.field] = target.value
+      else Object.assign(form.value, { deviceId: target.deviceId, processId: target.processId,
+        types: ['memory_peak', 'memory_leak'] })
+      form.value.timeField = 'occurredAt'
+      Object.assign(form.value, windowInputs(Math.max(0, anchor - day), anchor + day))
+    }
   }
   void load(false, !!target, true)
 }

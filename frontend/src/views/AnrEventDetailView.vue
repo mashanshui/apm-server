@@ -16,6 +16,7 @@ import { anrApi } from '../api/anrApi'
 import { errorMessage, isAbortError } from '../api/http'
 import AnrStackPanel from '../components/AnrStackPanel.vue'
 import AnrDispatchTimelinePanel from '../components/AnrDispatchTimelinePanel.vue'
+import AnrPrecursorJankPanel from '../components/AnrPrecursorJankPanel.vue'
 import AppLayout from '../components/AppLayout.vue'
 import DetailTabs from '../components/DetailTabs.vue'
 import DiagnosticLogcat from '../components/DiagnosticLogcat.vue'
@@ -317,7 +318,31 @@ onBeforeUnmount(() => {
           </section>
           <DetailTabs v-model="activeTab" :tabs="detailTabs" id-prefix="anr-detail" />
           <AnrStackPanel :package-name="event.metadata.packageName" v-show="activeTab === 'main'" :key="`${appId}-${event.metadata.eventId}-main`" id="anr-detail-panel-main" role="tabpanel" aria-labelledby="anr-detail-tab-main" tabindex="0" title="主线程 Java 栈" :event-id="event.metadata.eventId" :raw="event.anr.mainThreadStack" :truncated="event.anr.mainThreadStackTruncated" :view="event.mainThreadJava" />
-          <AnrDispatchTimelinePanel v-show="activeTab === 'dispatch'" :key="`${event.metadata.eventId}-dispatch`" id="anr-detail-panel-dispatch" role="tabpanel" aria-labelledby="anr-detail-tab-dispatch" tabindex="0" :active="activeTab === 'dispatch'" :timeline="event.anr.dispatchTimeline" :message="event.anr.message" :message-when-millis="event.anr.messageWhenMillis" />
+          <div
+            v-show="activeTab === 'dispatch'"
+            id="anr-detail-panel-dispatch"
+            role="tabpanel"
+            aria-labelledby="anr-detail-tab-dispatch"
+            tabindex="0"
+          >
+            <AnrDispatchTimelinePanel
+              :key="`${event.metadata.eventId}-dispatch`"
+              :active="activeTab === 'dispatch'"
+              :timeline="event.anr.dispatchTimeline"
+              :message="event.anr.message"
+              :message-when-millis="event.anr.messageWhenMillis"
+            />
+            <AnrPrecursorJankPanel
+              :key="`${appId}-${event.metadata.eventId}-precursor-janks`"
+              :app-id="appId"
+              :event-id="event.metadata.eventId"
+              :active="activeTab === 'dispatch'"
+              :occurred-at="event.metadata.occurredAt"
+              :captured-at="event.anr.dispatchTimeline?.capturedAt"
+              :anonymous-device-id="event.metadata.anonymousDeviceId"
+              :process-id="event.metadata.processId"
+            />
+          </div>
           <AnrStackPanel :package-name="event.metadata.packageName" v-show="activeTab === 'trace'" :key="`${appId}-${event.metadata.eventId}-trace`" id="anr-detail-panel-trace" role="tabpanel" aria-labelledby="anr-detail-tab-trace" tabindex="0" title="系统 trace（采集片段）" :event-id="event.metadata.eventId" :raw="event.anr.trace?.text" :truncated="event.anr.trace?.truncated" :part="event.anr.trace" :view="event.traceJava" trace />
           <section v-show="activeTab === 'anrInfo'" id="anr-detail-panel-anrInfo" class="panel detail-card anr-info" role="tabpanel" aria-labelledby="anr-detail-tab-anrInfo" tabindex="0"><div class="panel-header"><div><h2>ANR_INFO</h2><p>系统进程错误状态提供的详细说明。<template v-if="event.anr.anrInfo?.capturedAt != null"> 采集于 {{ captureTime(event.anr.anrInfo.capturedAt) }}。</template></p></div><AppBadge>{{ partitionText(event.anr.anrInfo) }}</AppBadge></div><pre v-if="event.anr.anrInfo?.text" class="anr-pre">{{ event.anr.anrInfo.text }}</pre><p v-else class="subtitle">未取得可展示的系统说明。</p></section>
           <DiagnosticLogcat v-show="activeTab === 'logcat'" id="anr-detail-panel-logcat" role="tabpanel" aria-labelledby="anr-detail-tab-logcat" tabindex="0" :logcat="event.anr.diagnostics?.logcat ?? null" />

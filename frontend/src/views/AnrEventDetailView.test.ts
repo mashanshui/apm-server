@@ -11,6 +11,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
 import { anrApi } from '../api/anrApi'
+import { queryUserAnalysis } from '../api/userAnalysis'
 import type { AnrEventDetail } from '../types/anr'
 import AnrEventDetailView from './AnrEventDetailView.vue'
 
@@ -22,6 +23,10 @@ const replace = vi.hoisted(() => vi.fn())
 vi.mock('../api/issueTrackingApi', () => ({ issueTrackingApi: { get: vi.fn(), members: vi.fn(), put: vi.fn() } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }), routerKey: Symbol('router'), useRoute: () => route, RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('../api/anrApi', () => ({ anrApi: { event: vi.fn(), overview: vi.fn(), events: vi.fn() } }))
+vi.mock('../api/userAnalysis', async (original) => ({
+  ...(await original<typeof import('../api/userAnalysis')>()),
+  queryUserAnalysis: vi.fn(),
+}))
 enableAutoUnmount(afterEach)
 
 /** 构造独立分区包含零值、缺失及部分还原的响应。 */
@@ -58,6 +63,7 @@ describe('ANR 详情', () => {
     vi.mocked(anrApi.overview).mockResolvedValue({ appId: 'app-1', from: '', to: '', eventCount: 1216, deviceCount: 86, issueCount: 1 })
     vi.mocked(anrApi.events).mockResolvedValue(batch(0, 50))
     vi.mocked(anrApi.event).mockResolvedValue(detail())
+    vi.mocked(queryUserAnalysis).mockResolvedValue({ items: [], nextCursor: null })
   })
 
   /** 版本来源经过切换和刷新仍能恢复原问题页。 */
@@ -372,6 +378,73 @@ describe('ANR 详情', () => {
     expect(wrapper.findAll('.report')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('restored trace')
     expect(wrapper.text()).not.toContain('1216 次')
+  })
+
+  /** 默认主线程分区不查前序卡顿；切到时序图按需加载，切换事件与会话失效立即取消并清理。 */
+  it('在消息调度时序图分区按需关联前序卡顿并在事件切换与会话失效时清理', async () => {
+    /** 合法设备摘要与进程 ID，确保面板可发起前序卡顿查询。 */
+    const deviceId = 'c'.repeat(64)
+    const processId = '33333333-3333-4333-8333-333333333333'
+    const capturedAt = Date.parse('2026-11-20T00:00:00.000Z')
+    const firstEvent = detail('event-1')
+    firstEvent.metadata.anonymousDeviceId = deviceId
+    firstEvent.metadata.processId = processId
+    firstEvent.anr.dispatchTimeline = { status: 'ok', truncated: false, capturedAt, history: [] }
+
+    const secondEvent = detail('event-2')
+    secondEvent.metadata.anonymousDeviceId = deviceId
+    secondEvent.metadata.processId = processId
+    secondEvent.anr.dispatchTimeline = { status: 'ok', truncated: false, capturedAt: capturedAt + 10_000, history: [] }
+
+    vi.mocked(anrApi.event).mockResolvedValueOnce(firstEvent).mockResolvedValueOnce(secondEvent)
+    vi.mocked(queryUserAnalysis).mockResolvedValueOnce({
+      items: [{
+        eventId: 'jank-pre-1',
+        type: 'jank',
+        deviceId,
+        sessionId: 'session',
+        processId,
+        occurredAt: capturedAt - 5_000,
+        receivedAt: capturedAt - 4_000,
+        summary: 'CheckoutActivity · 920 ms',
+        appVersion: '1',
+        deviceModel: 'Pixel',
+      }],
+      nextCursor: null,
+    })
+
+    const wrapper = renderDetail()
+    await flushPromises()
+    // 默认处于主线程 Java 栈页签，不触发前序卡顿请求。
+    expect(queryUserAnalysis).not.toHaveBeenCalled()
+
+    // 切换到消息调度时序图页签后触发按需加载并展示关联结果。
+    await wrapper.get('#anr-detail-tab-dispatch').trigger('click')
+    await flushPromises()
+    expect(queryUserAnalysis).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('#anr-detail-panel-dispatch').text()).toContain('CheckoutActivity · 920 ms')
+
+    // 切换 ANR 事件后回到主线程页签，清空上一事件的前序卡顿且不提前发新请求。
+    route.params.eventId = 'event-2'
+    route.fullPath = '/apps/app-1/anrs/events/event-2'
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('CheckoutActivity · 920 ms')
+    expect(queryUserAnalysis).toHaveBeenCalledTimes(1)
+
+    // 再次进入时序图触发在途请求，随后会话失效必须立即中止该请求并清空页面。
+    let inflightSignal: AbortSignal | undefined
+    vi.mocked(queryUserAnalysis).mockImplementationOnce((_appId, _body, signal) => {
+      inflightSignal = signal
+      return new Promise(() => {})
+    })
+    await wrapper.get('#anr-detail-tab-dispatch').trigger('click')
+    await flushPromises()
+    expect(inflightSignal?.aborted).toBe(false)
+
+    window.dispatchEvent(new Event('apm:auth-expired'))
+    await flushPromises()
+    expect(inflightSignal?.aborted).toBe(true)
+    expect(wrapper.find('#anr-detail-panel-dispatch').exists()).toBe(false)
   })
 })
 

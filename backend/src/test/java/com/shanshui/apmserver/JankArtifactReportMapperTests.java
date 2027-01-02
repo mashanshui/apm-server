@@ -47,6 +47,24 @@ class JankArtifactReportMapperTests {
         assertEquals("symbol-validation-2026-09-20", event.buildId());
     }
 
+    /**
+     * RHEA manifest 中的 UUID 启动 ID（sessionId）必须按标识原样保留，不得被自由文本脱敏替换为 [id]。
+     */
+    @Test
+    void preservesUuidSessionIdInManifest() throws Exception {
+        /** 客户端实际生成的 UUID v4 启动标识。 */
+        String sessionId = "331b5543-6fa3-4667-94b7-f41c79530f35";
+        /** 构造带 UUID 启动标识的合法 RHEA 报告。 */
+        JsonNode report = report(1_000L, 20_000_000L);
+        ((ObjectNode) report.path("sourceManifest")).put("sessionId", sessionId);
+        /** 经真实映射器生成存储事件。 */
+        JankEvent event = mapper(CrashTestSupport.ingestProperties()).map(
+                TestAppIds.id("app-session-id"), report, Instant.now(), false);
+
+        /** 启动标识应完整保留原 UUID，保证与同进程 ANR 归入同一时间线启动分组。 */
+        assertEquals(sessionId, event.sessionId());
+    }
+
     /** Jank 事件构建仍必填；缺失与非法类型不能借默认 mapping 进入存储。 */
     @Test
     void rejectsMissingBuildAndInvalidIdentity() throws Exception {

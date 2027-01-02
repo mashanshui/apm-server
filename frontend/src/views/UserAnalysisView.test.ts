@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { routerKey } from 'vue-router'
 import { ApiError, requestJson } from '../api/http'
-import { prepareTarget, takeTarget } from '../api/userAnalysis'
+import {
+  ANR_PRECURSOR_LOOKAHEAD_MS,
+  ANR_PRECURSOR_LOOKBACK_MS,
+  isValidDeviceId,
+  isValidProcessId,
+  prepareTarget,
+  resolveAnrPrecursorWindow,
+  takeTarget,
+} from '../api/userAnalysis'
 import EventIdentityFields from '../components/EventIdentityFields.vue'
 import UserAnalysisView from './UserAnalysisView.vue'
 
@@ -278,4 +286,128 @@ it('按发起次序隔离取消回调', () => {
   cancel()
   expect(takeTarget('one')?.appId).toBe('one')
   expect(takeTarget('one')).toBeUndefined()
+})
+
+describe('ANR 前序卡顿时间线预填与辅助工具', () => {
+  /** 合法的 UUID v4 进程启动 ID。 */
+  const processId = '22222222-2222-4222-8222-222222222222'
+
+  beforeEach(() => {
+    history.replaceState(null, '')
+    route.params.appId = 'one'
+    prepareTarget()
+    vi.mocked(requestJson).mockReset().mockResolvedValue({ items: [], nextCursor: null })
+  })
+
+  it('从 ANR 同进程范围跳转时预填时间线、精准窗口与 anr/jank 类型且不写存储', async () => {
+    /** ANR 采样锚点与对应窗口。 */
+    const anchorMs = Date.parse('2026-12-01T08:00:00.456Z')
+    const fromMs = anchorMs - ANR_PRECURSOR_LOOKBACK_MS
+    const toMs = anchorMs + ANR_PRECURSOR_LOOKAHEAD_MS
+    prepareTarget({ kind: 'anr-jank', appId: 'one', fromMs, toMs, deviceId: device, processId })
+    /** 挂载页面消费一次性目标。 */
+    const view = page()
+    await flushPromises()
+
+    expect(body()).toMatchObject({
+      view: 'timeline',
+      timeField: 'occurredAt',
+      from: fromMs,
+      to: toMs,
+      deviceId: device,
+      processId,
+      types: ['anr', 'jank'],
+    })
+    expect(body()).not.toHaveProperty('sessionId')
+    expect(view.findAll('nav button')[1].attributes('aria-pressed')).toBe('true')
+    expect(view.text()).not.toContain('未查到运行峰值')
+    expect(window.location.search).not.toContain(device)
+    expect(window.location.search).not.toContain(processId)
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('从 ANR 同设备范围跳转时仅预填设备摘要而不携带进程或启动 ID', async () => {
+    /** 窗口端点。 */
+    const anchorMs = Date.parse('2026-12-01T08:00:00.000Z')
+    const fromMs = anchorMs - ANR_PRECURSOR_LOOKBACK_MS
+    const toMs = anchorMs + ANR_PRECURSOR_LOOKAHEAD_MS
+    prepareTarget({ kind: 'anr-jank', appId: 'one', fromMs, toMs, deviceId: device })
+    /** 挂载页面消费一次性目标。 */
+    const view = page()
+    await flushPromises()
+
+    expect(body()).toMatchObject({
+      view: 'timeline',
+      timeField: 'occurredAt',
+      from: fromMs,
+      to: toMs,
+      deviceId: device,
+      types: ['anr', 'jank'],
+    })
+    expect(body()).not.toHaveProperty('processId')
+    expect(body()).not.toHaveProperty('sessionId')
+    expect(view.findAll('nav button')[1].attributes('aria-pressed')).toBe('true')
+  })
+
+  it('取消跳转撤销预填且禁止跨应用消费 ANR 目标', async () => {
+    /** 模拟跳转取消后撤销预填。 */
+    const cancel = prepareTarget({
+      kind: 'anr-jank',
+      appId: 'one',
+      fromMs: 10_000,
+      toMs: 75_000,
+      deviceId: device,
+      processId,
+    })
+    cancel()
+    expect(takeTarget('one')).toBeUndefined()
+
+    /** 模拟目标写入应用 one 后切到应用 two 进入用户分析。 */
+    prepareTarget({
+      kind: 'anr-jank',
+      appId: 'one',
+      fromMs: 10_000,
+      toMs: 75_000,
+      deviceId: device,
+      processId,
+    })
+    route.params.appId = 'two'
+    /** 在应用 two 中挂载页面，应回退为普通默认列表且隔离身份。 */
+    const view = page()
+    await flushPromises()
+    expect(body()).toMatchObject({ view: 'list', deviceId: '', processId: '' })
+    expect(takeTarget('one')).toBeUndefined()
+  })
+
+  it('优先使用 capturedAt 计算锚点与窗口，缺失时回退 occurredAt 并校验身份格式', () => {
+    /** 合法采样时间戳。 */
+    const captured = Date.parse('2026-12-01T08:00:00.500Z')
+    expect(resolveAnrPrecursorWindow(captured, '2026-12-01T08:00:02.000Z')).toEqual({
+      anchorMs: captured,
+      anchorSource: 'capturedAt',
+      fromMs: captured - 60_000,
+      toMs: captured + 5_000,
+    })
+    // 接近 Unix 纪元时左边界截断为 0。
+    expect(resolveAnrPrecursorWindow(12_000, null)).toEqual({
+      anchorMs: 12_000,
+      anchorSource: 'capturedAt',
+      fromMs: 0,
+      toMs: 17_000,
+    })
+    // 缺失或非法 capturedAt 时回退 occurredAt。
+    const occurred = Date.parse('2026-12-01T08:00:02.000Z')
+    expect(resolveAnrPrecursorWindow(null, '2026-12-01T08:00:02.000Z')).toEqual({
+      anchorMs: occurred,
+      anchorSource: 'occurredAt',
+      fromMs: occurred - 60_000,
+      toMs: occurred + 5_000,
+    })
+    expect(resolveAnrPrecursorWindow(-1, 'invalid')).toBeNull()
+    expect(isValidDeviceId(device)).toBe(true)
+    expect(isValidDeviceId('short')).toBe(false)
+    expect(isValidProcessId(processId)).toBe(true)
+    expect(isValidProcessId('11111111-1111-1111-8111-111111111111')).toBe(false)
+  })
 })

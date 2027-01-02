@@ -171,9 +171,11 @@ public class JankArtifactReportMapper {
             throw invalid("INVALID_JANK_MANIFEST", "versionCode 超出服务端支持范围");
         }
         try {
+            // sessionId 为标准启动标识（如 UUID v4），须按标识而非自由文本处理，避免被 UUID 脱敏规则替换为 [id]。
+            String sanitizedSessionId = sanitizer.sanitizeIdentifier(requireText(manifest, "sessionId"), 128);
             EventMetadata metadata = new EventMetadata(appId, sanitizedAppId,
                     sanitizer.sanitizeIdentifier(eventId, 128), "jank", Instant.ofEpochMilli(occurredAt), receivedAt,
-                    MANIFEST_SCHEMA_VERSION, sanitizer.sanitizeText(requireText(manifest, "sessionId"), 128),
+                    MANIFEST_SCHEMA_VERSION, sanitizedSessionId,
                     processId,
                     sanitizer.hashDeviceId(requireText(manifest, "anonymousDeviceId")),
                     identity.appVersion(), (int) versionCode, identity.buildId(),

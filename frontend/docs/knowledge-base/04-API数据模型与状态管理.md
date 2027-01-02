@@ -9,7 +9,7 @@
 | 登录、用户与应用管理 | [authApi.ts](../../src/api/authApi.ts)、[appApi.ts](../../src/api/appApi.ts)、[platformUserApi.ts](../../src/api/platformUserApi.ts)、[appMemberApi.ts](../../src/api/appMemberApi.ts) | [会话、用户与应用管理](../../../docs/api/app-api.md) |
 | 应用总览 | [HealthOverviewView.vue](../../src/views/HealthOverviewView.vue)（直连 `http.ts`） | [应用总览](../../../docs/api/health-overview-api.md) |
 | 版本质量对比 | [VersionAnalysisView.vue](../../src/views/VersionAnalysisView.vue)、[versionAnalysis.ts](../../src/views/versionAnalysis.ts)（直连 `http.ts`） | [版本质量对比](../../../docs/api/version-comparison-api.md) |
-| 用户分析 | [UserAnalysisView.vue](../../src/views/UserAnalysisView.vue)（直连 `http.ts`）、[userAnalysis.ts](../../src/api/userAnalysis.ts) | [用户分析](../../../docs/api/user-analysis-api.md) |
+| 用户分析 | [UserAnalysisView.vue](../../src/views/UserAnalysisView.vue)（直连 `http.ts`）、[userAnalysis.ts](../../src/api/userAnalysis.ts)（同时供 [AnrPrecursorJankPanel.vue](../../src/components/AnrPrecursorJankPanel.vue) 调用） | [用户分析](../../../docs/api/user-analysis-api.md) |
 | SDK 远程配置 | [sdkConfig.ts](../../src/api/sdkConfig.ts) | [配置管理](../../../docs/api/sdk-remote-config-api.md#控制台管理接口) |
 | Crash 与诊断校验 | [crashApi.ts](../../src/api/crashApi.ts)、[crashDiagnostics.ts](../../src/api/crashDiagnostics.ts) | [Crash](../../../docs/api/crash-api.md) |
 | ANR | [anrApi.ts](../../src/api/anrApi.ts) | [ANR](../../../docs/api/anr-api.md) |
@@ -82,10 +82,10 @@
 Pinia 仅管理跨页面认证与应用列表（`useSessionStore`、`useAppStore`），不持久化凭据，也不缓存业务分析查询结果；常规筛选存于 URL，单页请求状态由 composable 或页面局部管理：
 
 - **Crash**：`useCrashOverview` 管理统计与趋势，底部 `CrashIssuePanel` 独立请求页码列表；`useCrashIssueEvents` 与 `useCrashPage` 分别管理固定指纹摘要和按事件 ID 去重的上报游标页。Crash 详情页收到 401 或退出时立即中止请求、递增请求令牌并清空详情。
-- **ANR**：`src/utils/anrQuery.ts` 维护 ANR 的 URL 筛选（默认最近 24 小时、应用版本、OS、机型、判定来源）、Matrix 来源中文标签（`anrSourceLabel`）以及合法页码与排序恢复（`anrPage`）；概述/列表与双栏详情均以 `AbortController` 与请求代次隔离迟到响应。
+- **ANR**：`src/utils/anrQuery.ts` 维护 ANR 的 URL 筛选（默认最近 24 小时、应用版本、OS、机型、判定来源）、Matrix 来源中文标签（`anrSourceLabel`）以及合法页码与排序恢复（`anrPage`）；概述/列表与双栏详情均以 `AbortController` 与请求代次隔离迟到响应。详情页内嵌的 `AnrPrecursorJankPanel.vue` 仅在切入 `dispatch` 分区时经 `userAnalysis.ts` 的 `queryUserAnalysis` 懒加载前序卡顿列表，展开单条记录时按需调用 `jankApi.event` 并在组件局部按 `eventId` 缓存详情，使用独立的列表/详情 `AbortController` 与请求代次，在切换事件/范围/应用、卸载或父页会话失效时立即中止并清空。
 - **卡顿与游标恢复**：`jankQuery.ts` 维护公共/指标筛选默认值（FPS 最近 24 小时；挂起率缺失端点重建 `[todayUtcStart - 6d, todayUtcStart + 1d)`）与白名单。`useJankQuery.ts` 提供独立区域状态与 `createJankCursorQuery`（原样保存不透明游标与首次响应完整小数秒时间窗，仅同组上报续页复用）；收到 `INVALID_CURSOR` 后失效旧游标并暴露显式“重新查询”替换列表；超时/资源错误由 `jankApi` 提示缩小范围且保留其他成功区域。`useJankMetrics.ts` 对挂起率趋势单独设 `limit=500`。
 - **内存峰值与泄漏**：`useMemoryMetrics.ts` 将 summary 与 trend 拆分为独立区域，运行列表由 `MemoryRunsPanel.vue` 独立管理并消费 URL `bucketStart`。`memorySource.ts` 仅在内存中为“详情与原列表设备筛选不同”的场景保存最多 32 条随机索引引用，避免把原设备摘要复制到来源参数，跨应用导航完成或失权时由 `clearMemorySources()` 清空。
-- **用户分析与身份预填**：详情页 `EventIdentityFields.vue` 点击单个身份时暂存 `IdentityTarget`，内存高值运行/泄漏报告的 `MemoryTimelineButton.vue` 点击时暂存 `MemoryTarget`（设备摘要 + 进程 ID + `historical` 标记）。两者均由 `src/api/userAnalysis.ts` 在模块内存中单次消费（`takeTarget(appId)` 禁止跨应用复用，刷新不保留且不写入 URL）。`UserAnalysisView.vue` 进入事件详情前仅将非身份筛选写入 `history.state.analysisQuery`，返回同应用时恢复筛选，含身份或时间线视图时不自动放大范围。
+- **用户分析与身份预填**：详情页 `EventIdentityFields.vue` 点击单个身份时暂存 `IdentityTarget`，内存高值运行/泄漏报告的 `MemoryTimelineButton.vue` 点击时暂存 `MemoryTarget`（设备摘要 + 进程 ID + `historical` 标记），ANR 详情前序卡顿面板 `AnrPrecursorJankPanel.vue` 点击跳转时暂存 `AnrJankTarget`（`kind: 'anr-jank'`、发生时间半开窗 `[fromMs, toMs)`、`deviceId` 与可选 `processId`）。三者均由 `src/api/userAnalysis.ts` 在模块内存中单次消费（`takeTarget(appId)` 禁止跨应用复用，刷新不保留且不写入 URL），该模块同时封装 `queryUserAnalysis` 与 ANR 前序窗口/身份校验辅助函数。`UserAnalysisView.vue` 进入事件详情前仅将非身份筛选写入 `history.state.analysisQuery`，返回同应用时恢复筛选，含身份或时间线视图时不自动放大范围。
 - **应用总览与版本分析**：`HealthOverviewView.vue` 维护单次请求的 `AbortController`；`VersionAnalysisView.vue` 通过 `versionAnalysis.ts` 的 `usePanel` 独立管理列表、对比与问题变化三块面板的冻结 URL、取消与重试，并由 `src/utils/versionReturn.ts` 的 `versionOrigin`/`parseVersionOrigin` 仅按白名单标量键序列化与校验版本分析返回上下文（`source=versions` + `v_*`），返回目标始终固定为当前路由 `appId` 对应的 `versions` 页面，不解析任意外部路径并在应用切换时丢弃。
 - **符号表进度**：仅存在详情页内存中，按应用、版本、请求代次和 `AbortController` 隔离迟到响应；5 分钟轮询截止计入请求耗时，超时保留最后结果供手动刷新。
 
