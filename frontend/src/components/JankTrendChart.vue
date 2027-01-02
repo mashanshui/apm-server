@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import AppButton from './common/AppButton.vue'
 import { observationStyle, singleIndex, useTrendResize } from '../utils/trendDisplay'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
@@ -20,8 +19,12 @@ const element = ref<HTMLDivElement | null>(null)
 /** 当前图表实例。 */
 let chart: echarts.ECharts | null = null
 
+/** 可切换的卡顿趋势指标选项。 */
+const modes = ['次数', '影响设备', '耗时'] as const
+/** 卡顿趋势指标类型。 */
+type JankTrendMode = (typeof modes)[number]
 /** 当前指标。 */
-const mode = ref('次数')
+const mode = ref<JankTrendMode>('次数')
 /** 下钻时间桶。 */
 const emit = defineEmits<{ drill: [point: JankTrendPoint] }>()
 /** 统一键盘和图表下钻的有效桶。 */
@@ -49,12 +52,22 @@ const choiceOptions = computed(() => [
   { value: '', label: '选择时间桶查看问题' },
   ...choices.value.map((point, index) => ({ value: String(index), label: formatDateTime(point.bucketStart) })),
 ])
+/** 切换当前趋势指标并记录日志。 */
+function selectMode(next: JankTrendMode): void {
+  if (mode.value === next) return
+  mode.value = next
+  console.debug('[JankTrendChart] 切换卡顿趋势指标', { mode: next, interval: props.interval })
+}
 /** 键盘明确选择后才下钻。 */
-function drill(value: string | number) {
+function drill(value: string | number): void {
+  /** 规范化后的选项索引字符串。 */
   const raw = String(value)
   /** 仅选择列表内的有效桶。 */
   const point = choices.value[Number(raw)]
-  if (raw && point) emit('drill', point)
+  if (raw && point) {
+    console.debug('[JankTrendChart] 通过下拉选择下钻时间桶', { bucketStart: point.bucketStart, mode: mode.value })
+    emit('drill', point)
+  }
 }
 /** 各序列独立放大孤立点。 */
 function style(values: (number | null)[]) {
@@ -134,20 +147,27 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <p class="subtitle trend-zone">按 UTC 分桶，横轴与提示框显示本地时间</p>
-
-  <AppButton
-    v-for="m in ['次数', '影响设备', '耗时']"
-    :key="m"
-    :class="{ 'button-primary': mode === m }"
-    @click="mode = m"
-  >
-    {{ m }}
-  </AppButton>
-  <span v-if="choices.length" class="jank-drill-select">
-    <AppSelect model-value="" :options="choiceOptions" aria-label="下钻卡顿时间桶" size="md" @change="drill" />
-  </span>
-  <p v-else class="empty-state">当前范围没有有效观测</p>
+  <div class="trend-toolbar">
+    <p class="subtitle trend-zone">按 UTC 分桶，横轴与提示框显示本地时间</p>
+    <div class="jank-trend-controls">
+      <div class="segmented-control" role="group" aria-label="卡顿趋势指标">
+        <button
+          v-for="item in modes"
+          :key="item"
+          type="button"
+          :class="{ active: mode === item }"
+          :aria-pressed="mode === item ? 'true' : 'false'"
+          @click="selectMode(item)"
+        >
+          {{ item }}
+        </button>
+      </div>
+      <div v-if="choices.length" class="jank-drill-select">
+        <AppSelect model-value="" :options="choiceOptions" aria-label="下钻卡顿时间桶" size="md" @change="drill" />
+      </div>
+    </div>
+  </div>
+  <p v-if="!choices.length" class="empty-state">当前范围没有有效观测</p>
   <p v-for="line in readings" :key="line" class="trend-reading">{{ line }}</p>
   <div v-show="choices.length" class="chart-wrap">
     <div ref="element" class="chart" role="img" aria-label="卡顿事件与受影响设备趋势图" />
@@ -155,10 +175,43 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.trend-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-10) var(--space-14);
+  padding: 0 var(--space-20) var(--space-8);
+}
+
+.trend-toolbar .trend-zone {
+  margin: 0;
+  padding: 0;
+}
+
+.jank-trend-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+}
+
+.jank-trend-controls .segmented-control {
+  height: var(--control-md);
+  align-items: center;
+}
+
+.jank-trend-controls .segmented-control button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  white-space: nowrap;
+}
+
 .jank-drill-select {
   display: inline-flex;
   min-width: 196px;
-  margin-left: var(--space-8);
-  vertical-align: middle;
 }
 </style>
